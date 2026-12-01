@@ -81,10 +81,10 @@ final class MenuBarController: NSObject {
             guard let items = module.menuSpec?.items(), !items.isEmpty else { continue }
             if items.count == 1 {
                 let wrapped = items[0]
-                wrapped.title = "\(module.code)  \(wrapped.title)"
+                wrapped.title = "\(module.displayCode)  \(wrapped.title)"
                 menu.addItem(wrapped)
             } else {
-                let parent = NSMenuItem(title: "\(module.code)  \(module.name)", action: nil, keyEquivalent: "")
+                let parent = NSMenuItem(title: "\(module.displayCode)  \(module.name)", action: nil, keyEquivalent: "")
                 let sub = NSMenu()
                 for item in items { sub.addItem(item) }
                 parent.submenu = sub

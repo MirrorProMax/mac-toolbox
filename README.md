@@ -1,6 +1,6 @@
 # Mac 工具箱 · MacToolkit
 
-一个 macOS 菜单栏 App，用**模块化架构**把多个小工具聚合成同一 App 的多套功能。菜单栏常驻只有「工具箱」一个图标；模块可声明「独立图标」能力，开启时由宿主额外生成图标（如 02 自适应居中）。
+一个 macOS 菜单栏 App，用**模块化架构**把多个小工具聚合成同一 App 的多套功能。菜单栏常驻只有「工具箱」一个图标；模块可声明「独立图标」能力，开启时由宿主额外生成图标（如 #02 自适应居中）。
 
 > 所有模块均已脱敏：不含个人姓名、私人仓库地址、本机路径、设备标识或凭据。
 
@@ -20,12 +20,12 @@ App/                  宿主层（稳定，新增功能时无需改动）
 
 Modules/              功能模块，每个目录自带 manifest.json
   Core/               公共基础（配置、窗口操作、忽略列表、通知、设置面板公共 UI），始终编译
-  WindowReset/        01 复位窗口
-  AdaptiveCenter/     02 自适应居中
-  MediaAssistant/     03 媒体助手
-  MacExitLock/        04 退出锁
-  PDFWidthAligner/    05 PDF 宽度对齐
-  SafariImageSaver/   06 Safari 图片保存
+  WindowReset/        #01 复位窗口
+  AdaptiveCenter/     #02 自适应居中
+  MediaAssistant/     #03 媒体助手
+  MacExitLock/        #04 退出锁
+  PDFWidthAligner/    #05 PDF 宽度对齐
+  SafariImageSaver/   #06 Safari 图片保存
 ```
 
 **核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只认识 `ToolkitModule` 协议声明的能力，不 import、不硬编码任何具体模块。因此：
@@ -47,13 +47,13 @@ Modules/              功能模块，每个目录自带 manifest.json
 | `.browserExtension` | `BrowserExtensionSpec` | `BrowserExtensionPane` | 设置窗口显示统一的扩展构建 / 启用引导 |
 | `.lifecycle` | `LifecycleSpec` | `ToolkitAppDelegate` | App 启动 / 退出时执行模块动作 |
 
-**复合模块**只需声明多项能力。02 就是例子：`.menu + .settings + .statusItem + .lifecycle`。若某个模块想同时拥有独立图标和文件处理，再补一个 `.fileHandling` 并在 `FileHandlingSpec` 里给出功能实例即可，宿主侧不用改一行。
+**复合模块**只需声明多项能力。#02 就是例子：`.menu + .settings + .statusItem + .lifecycle`。若某个模块想同时拥有独立图标和文件处理，再补一个 `.fileHandling` 并在 `FileHandlingSpec` 里给出功能实例即可，宿主侧不用改一行。
 
 三种形态的现成范例：
 
-- **05 PDF 宽度对齐**：`.fileHandling + .settings` —— 接收文件并处理。
-- **02 自适应居中**：`.statusItem + .menu + .settings + .lifecycle` —— 开关控制独立图标（复合）。
-- **06 Safari 图片保存**：`.browserExtension` —— 以浏览器扩展形式出现，宿主统一渲染引导。
+- **#05 PDF 宽度对齐**：`.fileHandling + .settings` —— 接收文件并处理。
+- **#02 自适应居中**：`.statusItem + .menu + .settings + .lifecycle` —— 开关控制独立图标（复合）。
+- **#06 Safari 图片保存**：`.browserExtension` —— 以浏览器扩展形式出现，宿主统一渲染引导。
 
 ## 功能编号
 
@@ -61,20 +61,20 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 | 编号 | 功能 | 模块目录 |
 | --- | --- | --- |
-| 01 | 复位窗口 | `Modules/WindowReset` |
-| 02 | 自适应居中 | `Modules/AdaptiveCenter` |
-| 03 | 媒体助手 | `Modules/MediaAssistant` |
-| 04 | 退出锁 | `Modules/MacExitLock` |
-| 05 | PDF 宽度对齐 | `Modules/PDFWidthAligner` |
-| 06 | Safari 图片保存 | `Modules/SafariImageSaver` |
+| #01 | 复位窗口 | `Modules/WindowReset` |
+| #02 | 自适应居中 | `Modules/AdaptiveCenter` |
+| #03 | 媒体助手 | `Modules/MediaAssistant` |
+| #04 | 退出锁 | `Modules/MacExitLock` |
+| #05 | PDF 宽度对齐 | `Modules/PDFWidthAligner` |
+| #06 | Safari 图片保存 | `Modules/SafariImageSaver` |
 
-01 和 02 都带独立开关：01 开启时菜单才显示「复位窗口」按钮，02 开启时额外显示一个独立菜单栏图标。开关在各自的设置面板里；关闭时菜单会保留一个「点此开启」入口，不会找不到。
+#01 和 #02 都带独立开关：#01 开启时菜单才显示「复位窗口」按钮，#02 开启时额外显示一个独立菜单栏图标。开关在各自的设置面板里；关闭时菜单会保留一个「点此开启」入口，不会找不到。
 
-**设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 01~06 的面板只放各自模块的「是否启用」开关与业务参数。新增模块时，App 层设置无需新增任何项目。
+**设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 #01~#06 的面板只放各自模块的「是否启用」开关与业务参数。新增模块时，App 层设置无需新增任何项目。
 
 ## 构建与打包
 
-要求 macOS 14.0+（01 的窗口平滑动画使用与屏幕刷新同步的 `CADisplayLink`）。
+要求 macOS 14.0+（#01 的窗口平滑动画使用与屏幕刷新同步的 `CADisplayLink`）。
 
 ```bash
 git clone https://gitee.com/MirrorPro/mac-toolbox.git
@@ -105,8 +105,8 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 
 ## 权限与隐私
 
-- 需要辅助功能权限：01 复位、02 自适应居中、03 媒体助手（媒体键）、04 退出锁（拦截 ⌘Q）。
-- 06 Safari 扩展需在 Safari 设置中手动启用；05 需要 Python 3 + PyMuPDF（`python3 -m pip install --user pymupdf`，或用 `MACTOOLKIT_PYTHON` 指定解释器）。
+- 需要辅助功能权限：#01 复位、#02 自适应居中、#03 媒体助手（媒体键）、#04 退出锁（拦截 ⌘Q）。
+- #06 Safari 扩展需在 Safari 设置中手动启用；#05 需要 Python 3 + PyMuPDF（`python3 -m pip install --user pymupdf`，或用 `MACTOOLKIT_PYTHON` 指定解释器）。
 - 所有模块默认不联网、不上传数据；偏好只存本机 `UserDefaults`。各模块隐私说明见其 README。
 
 ## 开源前须知

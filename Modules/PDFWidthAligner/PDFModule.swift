@@ -21,7 +21,7 @@ final class PDFModule: ToolkitModule {
 private struct PDFSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("把 PDF 文件或文件夹拖到菜单栏工具箱图标，展开的收集容器会列出可用功能，选择 05 即可处理。")
+            Text("把 PDF 文件或文件夹拖到菜单栏工具箱图标，展开的收集容器会列出可用功能，选择 #05 即可处理。")
                 .foregroundStyle(.secondary)
             GroupBox("依赖状态") {
                 VStack(alignment: .leading, spacing: 6) {

@@ -14,7 +14,7 @@ struct ToolkitGeneralSettingsView: View {
             }
 
             Section("说明") {
-                Text("功能模块（01、02 …）的启用开关与参数，请在左侧选择对应编号后设置。")
+                Text("功能模块（#01、#02 …）的启用开关与参数，请在左侧选择对应编号后设置。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

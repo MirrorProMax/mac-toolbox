@@ -20,7 +20,7 @@ final class MediaAssistantModule: ToolkitModule {
 private struct MediaAssistantSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("媒体助手在后台运行，没有独立图标，操作入口在工具箱菜单的 03 项里。")
+            Text("媒体助手在后台运行，没有独立图标，操作入口在工具箱菜单的 #03 项里。")
                 .foregroundStyle(.secondary)
             GroupBox("快捷操作") {
                 HStack(spacing: 10) {

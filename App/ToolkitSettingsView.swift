@@ -60,7 +60,7 @@ struct ToolkitSettingsView: View {
                         selection.selectedCode = module.code
                     } label: {
                         HStack(spacing: 8) {
-                            Text(module.code)
+                            Text(module.displayCode)
                                 .font(.system(.body, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             Image(systemName: module.symbolName).frame(width: 20)
@@ -93,7 +93,7 @@ struct ToolkitSettingsView: View {
                 ToolkitGeneralSettingsView()
             }
         } else if let module = modules.first(where: { $0.code == selection.selectedCode }) {
-            detailPane(code: module.code, title: module.name,
+            detailPane(code: module.displayCode, title: module.name,
                        summary: module.summary, symbol: module.symbolName) {
                 capabilityPane(for: module)
             }
