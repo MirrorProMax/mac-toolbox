@@ -162,15 +162,15 @@ enum Preferences {
         return (16...60000).contains(v) ? v : animationDurationMsDefault
     }
 
-    /// 触控板反馈强度的默认档位（「强」= 调强后的 `.levelChange` × 2 脉冲，保持既有行为）。
-    static let hapticStrengthDefault = HapticStrength.strong.rawValue
+    /// 触控板反馈强度的默认档位（「轻」= `.alignment` 单脉冲，最不打扰的一档）。
+    static let hapticStrengthDefault = HapticStrength.light.rawValue
 
     /// 读取触控板反馈强度档位。
-    /// 键未写入过时按默认「强」处理 —— `integer(forKey:)` 在键不存在时返回 0（轻），
-    /// 直接映射会让旧版本升级后震动突然变弱。
+    /// 键未写入过时按默认「轻」处理 —— `integer(forKey:)` 在键不存在时返回 0，
+    /// 恰好与「轻」一致；仍显式判空，避免默认值将来改成非 0 档时静默错位。
     static var hapticStrength: HapticStrength {
-        guard UserDefaults.standard.object(forKey: hapticStrengthKey) != nil else { return .strong }
-        return HapticStrength(rawValue: UserDefaults.standard.integer(forKey: hapticStrengthKey)) ?? .strong
+        guard UserDefaults.standard.object(forKey: hapticStrengthKey) != nil else { return .light }
+        return HapticStrength(rawValue: UserDefaults.standard.integer(forKey: hapticStrengthKey)) ?? .light
     }
 
     /// 两个面积阈值的共用默认值（宽×高，逻辑分辨率² / 点²）。

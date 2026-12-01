@@ -32,6 +32,15 @@ struct AdaptiveCenterSettings: View {
                     Picker("震动强度", selection: $hapticStrengthRaw) {
                         Text("轻").tag(0); Text("中").tag(1); Text("强").tag(2)
                     }.pickerStyle(.segmented)
+                    HStack(spacing: 8) {
+                        Button("测试震动") {
+                            AdaptiveCenterManager.shared.testHaptic()
+                        }
+                        Text("点此用「中」档试一下，确认本机触控板能产生触觉。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text("震动仅在拖动窗口跨过中心磁吸范围边界时触发（进 / 出各一次）。Apple 限制：手指需正接触 Force Touch 触控板，系统可能忽略反馈；无触控板则无震动。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
 

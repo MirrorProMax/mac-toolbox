@@ -17,7 +17,7 @@ import Dispatch
 ///    （6 × 60ms ≈ 360ms）；窗口某一端已顶到可见区上 / 下边缘时不写垂直位置。
 ///    这层降频只作用于「用户按住鼠标拉伸」；系统自己的边缘动画见第 9 项，整段禁止写入。
 /// 4. 拖动窗口**穿越**中心磁吸范围的边界 —— **进入或离开都震动一下**
-///    （反馈强度在设置里三档可选：轻 / 中 / 强，默认「强」），让用户知道窗口刚进 / 刚出范围；
+///    （反馈强度在设置里三档可选：轻 / 中 / 强，默认「轻」），让用户知道窗口刚进 / 刚出范围；
 ///    进入后松开鼠标 → 吸附到中心。判定只看窗口是否跨越边界，与窗口当前是否已居中、
 ///    是否被锁定、是否被记录为「用户定位」无关。
 /// 5. **例外**：系统级临时浮层完全不参与 —— 菜单栏的控制中心 / 通知中心 / 各类菜单、
@@ -117,15 +117,13 @@ final class AdaptiveCenterManager {
     // MARK: - 磁吸震动（三档可选）
     /// 反馈模式与脉冲数由设置里的「震动强度」决定（见 `Preferences.hapticStrength` /
     /// `HapticStrength`）：轻 = `.alignment` × 1，中 = `.generic` × 2，
-    /// 强 = `.levelChange` × 2（默认，即调强后的既有行为）。
+    /// 强 = `.levelChange` × 2。默认「轻」。
     ///
     /// Apple 的 `perform(_:performanceTime:)` **没有强度参数**，只有 `generic` / `alignment` /
     /// `levelChange` 三种 `FeedbackPattern`，力度由系统按设备与用户偏好决定；这里用
     /// 「模式 + 脉冲数」组合成三档可感知强弱。`.alignment` 是 Apple 刻意最轻的对齐反馈，
     /// `.levelChange` 是更 firm 的离散档位 detent。不连发 3 次以上（Apple 警告过度反馈
     /// 会被当成故障、促使用户彻底关闭触觉反馈）。
-    /// 脉冲间隔（秒）：80ms，两下连起来像一次更饱满的反馈，而不是两次独立提示。
-    private let hapticPulseInterval: TimeInterval = 0.08
     /// 两次「边界穿越」反馈之间的最短间隔（秒）。窗口正好压在磁吸边界上手抖时，
     /// 会连续进 / 出范围；不加冷却会连震成一片（Apple 也警告过度反馈会被当成故障）。
     /// 0.15s 足够滤掉抖动，又不影响正常拖过边界再拖回来的两次独立反馈。
@@ -819,7 +817,9 @@ final class AdaptiveCenterManager {
             // 冷却只挡边界抖动造成的连震；状态无论是否震动都跟着更新，
             // 否则下一次判定会基于过期状态，出现漏报或重复报。
             let now = Date()
-            if now.timeIntervalSince(lastBoundaryHapticAt) >= hapticBoundaryCooldown {
+            let gap = now.timeIntervalSince(lastBoundaryHapticAt)
+            Diag.log("haptic boundary cross: \(inSnapZone)->\(inside) gap=\(String(format: "%.3f", gap))s cooldown=\(hapticBoundaryCooldown)s")
+            if gap >= hapticBoundaryCooldown {
                 fireSnapHaptic()
                 lastBoundaryHapticAt = now
             }
@@ -835,24 +835,36 @@ final class AdaptiveCenterManager {
 
     /// 触发一次范围边界反馈（进入或离开磁吸范围各一次）。
     ///
-    /// 模式与脉冲数来自设置里的「震动强度」三档（见 `HapticStrength`），默认「强」。
+    /// 模式与脉冲数来自设置里的「震动强度」三档（见 `HapticStrength`），默认「轻」。
     /// 每次都重新取 `defaultPerformer`（Apple 要求：它会随输入设备 / 辅助功能设置 / 用户偏好变化）；
     /// 只在状态翻转（进 / 出边界）时调用一次，并受 `hapticBoundaryCooldown` 冷却。
     /// 进 / 出用同一个模式，不区分方向；拉伸窗口、系统级浮层与过小窗口不会误触发。
     /// - Note: Apple 文档提醒系统可能覆盖该调用 —— 例如用户没有触摸触控板时，
     ///   Force Touch 触控板不会提供反馈；无 Force Touch 硬件时完全无感，属正常降级。
     private func fireSnapHaptic() {
-        let strength = Preferences.hapticStrength
+        performHaptic(Preferences.hapticStrength, source: "boundary")
+    }
+
+    /// 供设置面板「测试震动」调用：用中档反馈，验证本机触控板是否能产生触觉。
+    /// 与边界反馈走同一条执行路径，只是强度固定为「中」、来源标记不同。
+    func testHaptic() {
+        performHaptic(.medium, source: "test")
+    }
+
+    /// 统一的触觉执行入口。
+    ///
+    /// 关键：Apple 规定 `perform` 只能在「响应用户主动操作」时调用。此前中 / 强档的
+    /// 第二脉冲用 `asyncAfter` 延迟 80ms，脱离了当前事件上下文，会被系统抑制 ——
+    /// 表现就是「选了中 / 强还是没感觉」。改为在同一同步块内连发，让系统自己排队。
+    ///
+    /// 系统仍可能整体覆盖调用（用户手指不在 Force Touch 触控板上、或没有触控板时），
+    /// 这属于 Apple 的硬性行为，无法从代码绕过；设置面板已就地说明。
+    private func performHaptic(_ strength: HapticStrength, source: String) {
+        let performer = NSHapticFeedbackManager.defaultPerformer
         let pattern = strength.pattern
-        for i in 0..<strength.pulseCount {
-            let delay = hapticPulseInterval * Double(i)
-            if delay == 0 {
-                NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
-                }
-            }
+        Diag.log("haptic fire[\(source)]: strength=\(strength.rawValue) pattern=\(pattern.rawValue) pulses=\(strength.pulseCount) active=\(NSApp.isActive)")
+        for _ in 0..<strength.pulseCount {
+            performer.perform(pattern, performanceTime: .now)
         }
     }
 
