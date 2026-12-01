@@ -24,6 +24,20 @@ enum Preferences {
     static let portraitAdaptiveKey = "portraitAdaptive"
     /// 亮度控制（#03）开关：决定亮度键接管与亮度菜单项是否生效。
     static let brightnessEnabledKey = "brightnessEnabled"
+    /// 家庭灯亮度跟随（#03 内）开关。需先配置快捷指令，默认关闭。
+    static let homeLightFollowEnabledKey = "homeLightFollowEnabled"
+    /// 读取目标灯亮度的快捷指令名称，该指令需输出一个 0~100 的数字。
+    static let homeLightShortcutNameKey = "homeLightShortcutName"
+    /// 灯亮度映射下限 / 上限（百分比，默认 30 / 100）。
+    static let homeLightMinKey = "homeLightMin"
+    static let homeLightMaxKey = "homeLightMax"
+    /// 显示器亮度映射下限 / 上限（百分比，默认 0 / 100）。
+    static let homeDisplayMinKey = "homeDisplayMin"
+    static let homeDisplayMaxKey = "homeDisplayMax"
+    /// 快捷指令轮询间隔（毫秒，默认 1500，范围 300~10000）。
+    static let homeLightPollKey = "homeLightPollMs"
+    /// 跟随的目标显示器稳定键（EDID vendor-serial）；空 = 光标所在显示器。
+    static let homeLightDisplayKey = "homeLightDisplayKey"
     /// 音量控制（#07）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
     static let volumeEnabledKey = "volumeEnabled"
     /// 推出键锁屏（#08）开关：决定是否监听 K380 等外接键盘的推出键长按。
@@ -177,6 +191,54 @@ enum Preferences {
     static func setBrightnessEnabled(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: brightnessEnabledKey)
         NotificationCenter.default.post(name: .toolboxBrightnessDidChange, object: nil)
+    }
+
+    // MARK: - 家庭灯亮度跟随（#03 内）
+
+    static let homeLightFollowEnabledDefault = false
+    static let homeLightMinDefault = 30
+    static let homeLightMaxDefault = 100
+    static let homeDisplayMinDefault = 0
+    static let homeDisplayMaxDefault = 100
+    static let homeLightPollDefault = 1500
+    static let homeLightPollMin = 300
+    static let homeLightPollMax = 10000
+
+    static var homeLightFollowEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: homeLightFollowEnabledKey) != nil else {
+            return homeLightFollowEnabledDefault
+        }
+        return UserDefaults.standard.bool(forKey: homeLightFollowEnabledKey)
+    }
+
+    static func setHomeLightFollowEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: homeLightFollowEnabledKey)
+        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
+    }
+
+    static var homeLightShortcutName: String {
+        UserDefaults.standard.string(forKey: homeLightShortcutNameKey) ?? ""
+    }
+
+    static var homeLightDisplayStableKey: String {
+        UserDefaults.standard.string(forKey: homeLightDisplayKey) ?? ""
+    }
+
+    private static func clampedPercent(_ key: String, _ fallback: Int) -> Int {
+        guard UserDefaults.standard.object(forKey: key) != nil else { return fallback }
+        return min(100, max(0, UserDefaults.standard.integer(forKey: key)))
+    }
+
+    static var homeLightMin: Int { clampedPercent(homeLightMinKey, homeLightMinDefault) }
+    static var homeLightMax: Int { clampedPercent(homeLightMaxKey, homeLightMaxDefault) }
+    static var homeDisplayMin: Int { clampedPercent(homeDisplayMinKey, homeDisplayMinDefault) }
+    static var homeDisplayMax: Int { clampedPercent(homeDisplayMaxKey, homeDisplayMaxDefault) }
+
+    static var homeLightPollMs: Int {
+        guard UserDefaults.standard.object(forKey: homeLightPollKey) != nil else {
+            return homeLightPollDefault
+        }
+        return min(homeLightPollMax, max(homeLightPollMin, UserDefaults.standard.integer(forKey: homeLightPollKey)))
     }
 
     static func setVolumeEnabled(_ enabled: Bool) {

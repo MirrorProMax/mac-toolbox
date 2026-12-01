@@ -97,6 +97,25 @@ final class NativeLevel {
         return next
     }
 
+    /// 按 0~100 百分比直接设置亮度（#03 家庭灯跟随用）。
+    /// 与 setLevel 共用同一套平滑动画与 DDC 写入路径，但不量化成 16 档，
+    /// 让灯亮度连续变化时显示器也能连续跟随。
+    @discardableResult
+    func setPercent(_ percent: Int, on display: DisplayDevice) -> Int {
+        guard channel == .brightness else { return percent }
+        let p = min(100, Swift.max(0, percent))
+        let key = defaultsKey(for: display)
+        let maxValue = maxima[key] ?? 100
+        let value = Int(round(Double(p) * Double(maxValue) / 100.0))
+        let level = Int(round(Double(p) * Double(Self.levelCount) / 100.0))
+        queue.sync {
+            self.levels[key] = level
+            UserDefaults.standard.set(level, forKey: key)
+        }
+        writeValue(value, key: key, display: display)
+        return p
+    }
+
     /// 静音切换（音量通道用）：降到 0，再按恢复上一次非零档位。
     func toggleMute(on display: DisplayDevice) {
         guard channel == .volume else { return }
@@ -110,21 +129,25 @@ final class NativeLevel {
     }
 
     private func apply(_ level: Int, on display: DisplayDevice) {
-        queue.async {
-            let key = self.defaultsKey(for: display)
-            let maxValue = self.maxima[key] ?? 100
-            let target = Self.ddcValue(for: level, max: maxValue)
+        let key = defaultsKey(for: display)
+        let maxValue = maxima[key] ?? 100
+        let target = Self.ddcValue(for: level, max: maxValue)
+        writeValue(target, key: key, display: display)
+    }
 
-            // 音量保持瞬时写入；亮度在「平滑变化」开启时渐变到目标档位。
+    /// 把 DDC 值写到显示器；音量为瞬时写入，亮度在「平滑变化」开启时渐变。
+    /// setLevel（16 档）与 setPercent（连续百分比）共用此路径，避免两套动画互相覆盖。
+    private func writeValue(_ value: Int, key: String, display: DisplayDevice) {
+        queue.async {
             guard self.channel == .brightness, Preferences.smoothAnimation else {
                 self.animationID += 1
                 self.animationTimer?.cancel()
                 self.animationTimer = nil
-                _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: target, on: display.id)
-                self.animatedValues[key] = target
+                _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: value, on: display.id)
+                self.animatedValues[key] = value
                 return
             }
-            self.animateBrightness(to: target, key: key, display: display)
+            self.animateBrightness(to: value, key: key, display: display)
         }
     }
 

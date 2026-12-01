@@ -27,7 +27,7 @@
 | `DDCController.swift` | 纯 IOKit DDC/CI：IOAVService I2C 读写、EDID 配对、VCP 读写 | #03 #07 |
 | `DisplayResolver.swift` | 光标所在显示器 → `CGDirectDisplayID` / 名称 | #03 #07 菜单与监听 |
 | `DisplayAudioGate.swift` | 判断默认音频输出是否为当前显示器（HDMI/DP 回传），纯函数 `matches` 可自测 | #07 |
-| `NativeLevel.swift` | 16 档逻辑模型、档位持久化、亮度 smootherstep 渐变、静音恢复 | #03 #07 |
+| `NativeLevel.swift` | 16 档逻辑模型、档位持久化、亮度 smootherstep 渐变、静音恢复、按百分比直写 | #03 #07 |
 | `LevelKeyEngine.swift` | 按键手感：单击 ±1、连发节奏、按下瞬间锁定目标显示器、到顶停写 | #03 #07 |
 | `KeyMonitor.swift` | CGEventTap 捕获 Apple 键盘亮度/音量/静音键（keycode 144/145/160/161/158） | #03 #07 |
 | `HIDKeyMonitor.swift` | IOHIDManager 捕获 K380 等 Consumer Control 键（usage 0x6F/0x70/0xE9/0xEA/0xE2） | #03 #07 |
@@ -45,6 +45,11 @@
 | `narrowWidthSourceKey` / `minimumWidthKey` | `.halfScreenWidth`(0) / `1710` | 窄窗口模式与最小宽度保底 |
 | `portraitAdaptiveKey` | `false` | 高>宽时优先竖屏布局 |
 | `brightnessEnabledKey` / `volumeEnabledKey` | `true` / `true` | #03/#07 通道开关 |
+| `homeLightFollowEnabledKey` | `false` | #03 内家庭灯跟随，需先配置快捷指令才打开 |
+| `homeLightShortcutNameKey` / `homeLightDisplayKey` | `""` / `""` | 读取灯亮度的快捷指令名；目标显示器 stableKey，空 = 光标所在 |
+| `homeLightMinKey` / `homeLightMaxKey` | `30` / `100` | 灯亮度映射区间（百分比） |
+| `homeDisplayMinKey` / `homeDisplayMaxKey` | `0` / `100` | 显示器亮度映射区间（百分比） |
+| `homeLightPollKey` | `1500`ms | 快捷指令轮询间隔，clamp 300~10000 |
 | `smoothAnimationKey` / `animationDurationKey` | `true` / `200`ms | **#01 窗口动画与 #03 亮度渐变共用**；时长合法区间 `16...60000`，越界回落 200 |
 | `hapticStrengthKey` | `.light`(0) | #02 磁吸震动，默认轻；`HapticStrength` rawValue 是持久化契约不可改 |
 | `ignoreResetAreaKey` / `ignoreAdaptiveCenterAreaKey` | `240000` | 两功能各自独立的面积阈值（≤ 阈值跳过，0 = 不启用） |
@@ -52,7 +57,7 @@
 | `ignoredAppsKey` | 见下 | `[IgnoredApp]` JSON；默认含 iPhone 镜像 `com.apple.ScreenContinuity`，仅勾 `skipReset` |
 
 - 派生读取：`effectiveMargin`、`narrowWidth(for:)`、`windowAreaThreshold(for:)`、`snapRatio`、`ignoredApp(for:)`。
-- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`；**`setAdaptiveCenter` 不发通知**，由 #02 模块自己发 `.toolboxAdaptiveCenterDidChange`。
+- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`、`setHomeLightFollowEnabled`→`.toolboxHomeLightFollowDidChange`；**`setAdaptiveCenter` 不发通知**，由 #02 模块自己发 `.toolboxAdaptiveCenterDidChange`。
 - 持久化键格式是兼容契约，不可改：`windowMode.<bundleID>`、`effectiveFrame.<mode>.<bundleID>`（值 `"x,y,w,h"`）、`NativeLevel.<channel>.<stableKey>`（stableKey = `"%04X-%08X"` vendor+serial）。
 - 迁移：旧键 `minimumWindowArea` 保留不删（便于回滚）；两新键各自判断「已存在（含显式 0）不动」；`ignoredApps` 显式空数组必须保持为空；读取按 Bundle ID 去重。
 - 类型：`NarrowWidthSource`(0/1)、`WindowMode`(0/1，rawValue 不可改)、`HapticStrength`(0/1/2 → pattern `.alignment/.generic/.levelChange`，脉冲 1/2/2)、`IgnoredApp: Codable`（两个 bool 为 true = 对应功能不生效）、`IgnoreFeature`(.reset/.adaptiveCenter/...)。
@@ -69,7 +74,7 @@
 
 ### DDC / 按键 / 音频（#03/#07 共用）
 - `DDCController`：私有 `@_silgen_name` 调 IOAVService；排除内建屏；chip 地址 0x37，MCDP29XX 用 0xB7；VCP `0x10` 亮度、`0x62` 音量；`setVCP` 读→clamp→写→回读，`writeVCPOnly` 单次写供高频动画/连发；串行 queue；回复校验失败重试一次。
-- `NativeLevel`：16 档（0=全灭/静音，默认 8）；`ddcValue` 1~15 取区间中点、16 对齐满值；亮度渐变 20ms `DispatchSourceTimer` + `animationID` 代际检查（新目标接管、旧回调自退，从当前实际写入值续接）；音量永远瞬时写。
+- `NativeLevel`：16 档（0=全灭/静音，默认 8）；`ddcValue` 1~15 取区间中点、16 对齐满值；亮度渐变 20ms `DispatchSourceTimer` + `animationID` 代际检查（新目标接管、旧回调自退，从当前实际写入值续接）；音量永远瞬时写。`setLevel`（档位）与 `setPercent`（0~100 连续百分比，#03 家庭灯跟随用）都汇入 `writeValue`，**不要再抄一份动画逻辑**；`setPercent` 同步档位缓存但写入不量化到 16 档。
 - `LevelKeyEngine`：单击立即 ±1，连发间隔 140ms→50ms 递减，`newPressGap=0.45s`、`releaseTimeout=1.5s`（K380 长按只发按下/抬起各一次），按下瞬间锁定目标显示器，到顶/到底停写。
 - `KeyMonitor` / `HIDKeyMonitor`：`enabledChannels` 是放行开关，未启用通道事件放行给系统（CGEvent 路径返回原 event，HID 路径直接 return）；音量键还需过 `DisplayAudioGate.isDisplayOutput` 双重门槛。
 - `AudioMonitor`：目标名硬编码 `"HomePod"`；`wasTarget`/`gone` 持久化；仅「曾为默认→掉线→重现」才自动切回，用户手动切走（目标仍在线）则放弃意图；唤醒/解锁延迟 2s 检查；`switchToTargetManually()` 不改状态机。

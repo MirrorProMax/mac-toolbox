@@ -22,7 +22,7 @@
   - `Modules/Core/` — 公共基础（配置、窗口操作、忽略列表、通知、设置 UI、菜单工厂、DDC/按键/音频共享引擎），始终编译
   - `Modules/WindowReset/`（#01）— 复位窗口
   - `Modules/AdaptiveCenter/`（#02）— 自适应居中，复合模块：独立图标由宿主按 `.statusItem` 能力统一管理
-  - `Modules/BrightnessControl/`（#03）— 亮度控制（DDC 亮度 + 平滑渐变）
+  - `Modules/BrightnessControl/`（#03）— 亮度控制（DDC 亮度 + 平滑渐变 + 家庭灯亮度跟随）
   - `Modules/MacExitLock/`（#04）— 退出锁（拦截 ⌘Q）
   - `Modules/PDFWidthAligner/`（#05）— PDF 宽度对齐（原生 PDFKit，零外部依赖）
   - `Modules/SafariImageSaver/`（#06）— Safari Option+点击保存图片扩展
