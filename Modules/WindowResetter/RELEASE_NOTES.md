@@ -23,8 +23,8 @@ macOS 菜单栏小工具：左键点一下把当前焦点窗口按规则摆正�
 ## 安装与首次运行
 
 1. 要求 macOS 13.0 或更高，把 `窗口复位器.app` 放进「应用程序」。
-2. **首次打开**：默认发布版本未使用 Apple Developer ID 签名与公证。浏览器下载后 macOS 会提示「无法验证开发者」，在访达中 **右键 → 打开 → 打开**（或到「系统设置 › 隐私与安全性」点「仍要打开」）；放行一次后系统会记住例外，之后双击正常。想免掉这一步，见仓库 [README 的「终端一键安装」小节](https://github.com/your-org/window-resetter#readme)（`curl` 下载不写入隔离属性，双击即可直接启动）。不是文件损坏。
+2. **首次打开**：默认发布版本未使用 Apple Developer ID 签名与公证。浏览器下载后 macOS 会提示「无法验证开发者」，在访达中 **右键 → 打开 → 打开**（或到「系统设置 › 隐私与安全性」点「仍要打开」）；放行一次后系统会记住例外，之后双击正常。想免掉这一步，见仓库 [README 的「终端一键安装」小节](https://github.com/your-org/mac-toolkit/tree/main/Modules/WindowResetter#readme)（`curl` 下载不写入隔离属性，双击即可直接启动）。不是文件损坏。
 3. 首次启动后到「系统设置 › 隐私与安全性 › 辅助功能」勾选「窗口复位器」，否则无法读取 / 调整窗口；替换 App 后可能需要重新授权。
 4. 菜单栏：左键复位 / 切换窗口，右键打开设置、关于、退出。「吸附率」等子项只在「自适应居中」开关打开时显示。
 
-详见仓库 [README](https://github.com/your-org/window-resetter#readme) 与 [PRIVACY.md](https://github.com/your-org/window-resetter/blob/main/PRIVACY.md)。
+详见仓库 [README](https://github.com/your-org/mac-toolkit/tree/main/Modules/WindowResetter#readme) 与 [PRIVACY.md](https://github.com/your-org/mac-toolkit/blob/main/Modules/WindowResetter/PRIVACY.md)。

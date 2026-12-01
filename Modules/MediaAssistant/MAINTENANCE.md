@@ -214,11 +214,11 @@ $HS -c 'print(hs.audiodevice.defaultOutputDevice():name())'
 ## 10. Git / 开源状态
 
 - 仓库目录：`.`
-- remote：`https://github.com/your-org/media-assistant.git`
+- remote：`https://github.com/your-org/mac-toolkit.git`
 - 分支：`master`（本地初始化默认分支）
 - 全局 Git 身份未配置；已在**仓库本地**设置 `user.name=your-org`、`user.email=opensource@example.com`，push 前请确认。
 - 已完成：初始化 + 首次提交 `a02b2d8`（`feat: 媒体助手 v1.0.0 初始版本（HomePod 仅恢复 + 亮度键控制）`）、文档提交 `b92f10e`。
 - 2026-12-01：HTTPS remote 下 `git pull` 因 gitee 凭证缺失失败（`could not read Username for 'https://github.com'`；`credential.helper=osxkeychain` 但 keychain 无 gitee 条目）。
-- 解决：本机已有 gitee SSH 密钥且认证通过，remote 已从 HTTPS 改为 `https://github.com/your-org/media-assistant.git`。`git fetch` 确认远程为空仓（首次推送），无需合并。
-- **已完成**：`git push -u origin master` 完成首次推送并建立 upstream；push 前本地身份 `your-org` / `opensource@example.com` 与 gitee 账户一致。
+- 解决：本机已配置代码托管平台 SSH 密钥且认证通过，remote 已从 HTTPS 改为 `https://github.com/your-org/mac-toolkit.git`。`git fetch` 确认远程为空仓（首次推送），无需合并。
+- **已完成**：`git push -u origin master` 完成首次推送并建立 upstream；push 前本地身份 `your-org` / `opensource@example.com` 与代码托管平台账户一致。
 - 后续正常流程：`git pull` / `git push` 走 SSH，无需再输入凭证。

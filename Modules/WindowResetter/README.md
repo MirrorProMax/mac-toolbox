@@ -34,7 +34,7 @@
 
 ## 下载安装（推荐）
 
-到 [GitHub Releases](https://github.com/your-org/window-resetter/releases) 下载最新版：
+到 [GitHub Releases](https://github.com/your-org/mac-toolkit/releases) 下载最新版：
 
 下载文件使用 ASCII 文件名，与 `SHA256SUMS.txt` 中的名称一致，可直接校验。
 
