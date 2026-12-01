@@ -1,0 +1,96 @@
+# AGENT.md — Core 公共基础模块（#00）
+
+本文件是 `Modules/Core/` 的模块级协作约定。修改本目录或任何依赖它的功能前先读完。公共基础**始终参与编译**、不属于可插拔功能编号；宿主 `App/` 与全部 feature 模块都依赖它。
+
+## 1. 身份与编译边界
+
+- `manifest.json`：`code = "00"`、`kind = "core"`、`moduleClass = null`、`resources = []`。
+- `kind = "core"` 的模块由 `scripts/gen_modules.py` **无条件加入编译**，`--modules` 参数无法关闭它；不要在这里放只给某个功能用的东西。
+- `sources` 是编译白名单（19 个文件）：**新增本目录的 Swift 文件必须同时登记到 `manifest.json` 的 `sources`**，否则不会参与编译。
+- 硬约束：**feature 模块之间禁止互相 import**。任何两个以上功能共用的代码必须下沉到这里（例如 #03 亮度与 #07 音量共用的 DDC/按键/音频引擎）。
+- 宿主不 import 本目录的类，但会调用本目录的 `Preferences`、`IgnoredAppsStore`、`MenuItemFactory`、`WindowManager` 等；改这些公开 API 要同步检查 `App/`。
+
+## 2. 文件职责表
+
+| 文件 | 职责 | 谁在用 |
+| --- | --- | --- |
+| `Preferences.swift` | 所有 UserDefaults 键、默认值、读取器与写入器；忽略列表/窗口模式等类型定义 | 全部模块 + 宿主 |
+| `Notifications.swift` | 4 个 `Notification.Name` 常量 | #01/#02/#03/#07 + 宿主 |
+| `WindowManager.swift` | AX 窗口中心化布局核心：取焦点窗口、目标帧计算、写位置/尺寸、平滑动画 | #01 #02 及宿主 |
+| `StageManagerDetector.swift` | 判断 macOS 台前调度是否开启 | `Preferences.effectiveMargin` |
+| `IgnoredAppsStore.swift` | 忽略 App 列表的单例模型（`ObservableObject`），增删改查与持久化 | 设置 UI、#01、#02 |
+| `IgnoredAppsSection.swift` | 忽略列表的共享 SwiftUI 组件（按功能取 `IgnoreFeature`） | #01 #02 #04 的设置面板 |
+| `SettingsUI.swift` | `NumberRow` / `integerFormatter` / `settingsUnitNote` / `PermissionStatusView` | 所有设置面板 |
+| `MenuItemFactory.swift` | `NSMenuItem.info(_:)` / `.action(_:target:action:)` 工厂 | #03 #04 #07 菜单 |
+| `DebugLog.swift` | HID 原始上报与跳档日志（`/tmp/media_assistant_hid_events.log`，上限 256KB 自动清） | #03 #07 按键引擎 |
+| `Diag.swift` | `os_log` 诊断（subsystem `com.example.mactoolkit.windowresetter`）+ 窗口 PID/CG 帧匹配 | #01 #02 |
+| `DDCController.swift` | 纯 IOKit DDC/CI：IOAVService I2C 读写、EDID 配对、VCP 读写 | #03 #07 |
+| `DisplayResolver.swift` | 光标所在显示器 → `CGDirectDisplayID` / 名称 | #03 #07 菜单与监听 |
+| `DisplayAudioGate.swift` | 判断默认音频输出是否为当前显示器（HDMI/DP 回传），纯函数 `matches` 可自测 | #07 |
+| `NativeLevel.swift` | 16 档逻辑模型、档位持久化、亮度 smootherstep 渐变、静音恢复 | #03 #07 |
+| `LevelKeyEngine.swift` | 按键手感：单击 ±1、连发节奏、按下瞬间锁定目标显示器、到顶停写 | #03 #07 |
+| `KeyMonitor.swift` | CGEventTap 捕获 Apple 键盘亮度/音量/静音键（keycode 144/145/160/161/158） | #03 #07 |
+| `HIDKeyMonitor.swift` | IOHIDManager 捕获 K380 等 Consumer Control 键（usage 0x6F/0x70/0xE9/0xEA/0xE2） | #03 #07 |
+| `AudioMonitor.swift` | HomePod「仅恢复型」状态机 + 唤醒/解锁延迟检查 | #07 |
+| `MediaLevelService.swift` | #03/#07 双通道统一运行时：`start(brightnessAvailable:volumeAvailable:)` / `reconfigure()` / 菜单动作 | #03 #07 + 宿主 |
+
+## 3. Preferences：关键键与默认值（改前必读）
+
+所有键集中在 `Preferences`，`UserDefaults.standard`。**未写入与显式 0/false 必须区分**：多处先判断 `object(forKey:) != nil` 再取值，正是为了让用户显式设 0 生效；不要改成「取到 0 就用默认」。
+
+| 键常量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `stageManagerDetectKey` / `marginKey` | `true` / `245` | 台前调度预留；`effectiveMargin` 由开关 + 系统状态共同决定，允许显式 0 |
+| `windowResetKey` / `adaptiveCenterKey` | `true` / `true` | #01 独立按钮显示、#02 后台监听 |
+| `narrowWidthSourceKey` / `minimumWidthKey` | `.halfScreenWidth`(0) / `1710` | 窄窗口模式与最小宽度保底 |
+| `portraitAdaptiveKey` | `false` | 高>宽时优先竖屏布局 |
+| `brightnessEnabledKey` / `volumeEnabledKey` | `true` / `true` | #03/#07 通道开关 |
+| `smoothAnimationKey` / `animationDurationKey` | `true` / `200`ms | **#01 窗口动画与 #03 亮度渐变共用**；时长合法区间 `16...60000`，越界回落 200 |
+| `hapticStrengthKey` | `.light`(0) | #02 磁吸震动，默认轻；`HapticStrength` rawValue 是持久化契约不可改 |
+| `ignoreResetAreaKey` / `ignoreAdaptiveCenterAreaKey` | `240000` | 两功能各自独立的面积阈值（≤ 阈值跳过，0 = 不启用） |
+| `snapRatioPercentKey` | `8` | #02 中心磁吸范围占可见区宽/高的百分比，clamp 1~20 |
+| `ignoredAppsKey` | 见下 | `[IgnoredApp]` JSON；默认含 iPhone 镜像 `com.apple.ScreenContinuity`，仅勾 `skipReset` |
+
+- 派生读取：`effectiveMargin`、`narrowWidth(for:)`、`windowAreaThreshold(for:)`、`snapRatio`、`ignoredApp(for:)`。
+- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`；**`setAdaptiveCenter` 不发通知**，由 #02 模块自己发 `.toolboxAdaptiveCenterDidChange`。
+- 持久化键格式是兼容契约，不可改：`windowMode.<bundleID>`、`effectiveFrame.<mode>.<bundleID>`（值 `"x,y,w,h"`）、`NativeLevel.<channel>.<stableKey>`（stableKey = `"%04X-%08X"` vendor+serial）。
+- 迁移：旧键 `minimumWindowArea` 保留不删（便于回滚）；两新键各自判断「已存在（含显式 0）不动」；`ignoredApps` 显式空数组必须保持为空；读取按 Bundle ID 去重。
+- 类型：`NarrowWidthSource`(0/1)、`WindowMode`(0/1，rawValue 不可改)、`HapticStrength`(0/1/2 → pattern `.alignment/.generic/.levelChange`，脉冲 1/2/2)、`IgnoredApp: Codable`（两个 bool 为 true = 对应功能不生效）、`IgnoreFeature`(.reset/.adaptiveCenter/...)。
+- **忽略列表优先于面积阈值**：列表里的 App 直接跳过，不再叠加面积规则；未列出的才走面积阈值。
+
+## 4. 关键机制
+
+### WindowManager（#01/#02 共用）
+- 主入口 `adjustCurrentWindow()`（#01 点图标）、`targetFrame(for:frame:visible:screen:margin:)`（记忆模式目标布局）、`applyLayout(_:to:mode:bundleID:)`。
+- 读：`focusedWindow()`、`getFrame()`、`readStableFrame`（同步阻塞、0.8s/25ms，**只用于显式动作**，禁止进 60ms 轮询）。
+- 写：`setPosition`、`setVerticalFill`、`setHorizontalFill`；写尺寸仅用于贴边补齐与首次摆正。
+- 平滑动画：`NSScreen.displayLink` + `CADisplayLink` + `smootherstep(t)=t³(t(6t-15)+10)`，像素对齐去重；部署目标 macOS 14.0 下限即为此。中途再次触发先 `finishPendingAnimation()` 跳终点，避免中间帧污染判定。
+- Cocoa↔AX 的 y 翻转用 `NSScreen.screens[0]` 高度；`isCenterAligned` 门禁必须放最外层（窄模式 `byAspect` 是 `||` 兜底）。
+
+### DDC / 按键 / 音频（#03/#07 共用）
+- `DDCController`：私有 `@_silgen_name` 调 IOAVService；排除内建屏；chip 地址 0x37，MCDP29XX 用 0xB7；VCP `0x10` 亮度、`0x62` 音量；`setVCP` 读→clamp→写→回读，`writeVCPOnly` 单次写供高频动画/连发；串行 queue；回复校验失败重试一次。
+- `NativeLevel`：16 档（0=全灭/静音，默认 8）；`ddcValue` 1~15 取区间中点、16 对齐满值；亮度渐变 20ms `DispatchSourceTimer` + `animationID` 代际检查（新目标接管、旧回调自退，从当前实际写入值续接）；音量永远瞬时写。
+- `LevelKeyEngine`：单击立即 ±1，连发间隔 140ms→50ms 递减，`newPressGap=0.45s`、`releaseTimeout=1.5s`（K380 长按只发按下/抬起各一次），按下瞬间锁定目标显示器，到顶/到底停写。
+- `KeyMonitor` / `HIDKeyMonitor`：`enabledChannels` 是放行开关，未启用通道事件放行给系统（CGEvent 路径返回原 event，HID 路径直接 return）；音量键还需过 `DisplayAudioGate.isDisplayOutput` 双重门槛。
+- `AudioMonitor`：目标名硬编码 `"HomePod"`；`wasTarget`/`gone` 持久化；仅「曾为默认→掉线→重现」才自动切回，用户手动切走（目标仍在线）则放弃意图；唤醒/解锁延迟 2s 检查；`switchToTargetManually()` 不改状态机。
+
+### MediaLevelService（多路隔离的唯一收口）
+- `start(brightnessAvailable:, volumeAvailable:)` 两个标志用 `||` 取并集；`reconfigure()` 算 `available && Preferences.xxxEnabled` → `enabledChannels` 同时赋给两个 monitor；`AudioMonitor` 只在音量通道启用时启动。
+- 单独打包 #03 或 #07 时，另一路的键必须放行给系统。**不要**简化成单个「媒体总开关」或无条件 start。
+
+## 5. 不可随意改动 / 踩坑清单
+
+1. **宿主源码列表在 `build.sh` 硬编码**；新增 `App/` 下 Swift 文件要同步改那里。Core 文件只在 `manifest.json` 登记。
+2. 命令行 `swiftc` 无 SwiftUI 宏插件：`@State` 不可用，状态容器统一 `ObservableObject + @ObservedObject` 单例（见 `IgnoredAppsStore`、`ExitLockModule`）；`@AppStorage` 可用，但写入后要调 `Preferences.setXxx` 才发通知即时刷新。
+3. 台前调度判据：`/usr/bin/defaults read com.apple.WindowManager GloballyEnabled`，读到明确值即返回；`AutoHide` 不是台前调度开关。
+4. 签名身份必须稳定：固定自签名 `MacToolkit Local Signing`（私钥只进钥匙串、禁止入库），ad-hoc 的 cdhash 每次变会让 TCC 授权静默失效；App 固定安装到 `/Applications/Mac 工具箱.app`。容器**不得**带 `com.apple.developer.web-extension` entitlement（Launch failed 163），签名禁止 `--deep`。
+5. `Info.plist` 的 `NSAccessibilityUsageDescription` 与 `main.swift` 的 `.accessory` / `LSUIElement` 必须保留。
+6. `gen_modules.py` docstring 写 `resources.txt`，实际产出与 `build.sh` 读的是 `resources.tsv`；`build/.generated/` 是产物禁止手改。
+7. 忽略列表 UI 的 `addCandidates` 排除自身 App 与已存在项，`addFromFile` 用 NSOpenPanel 读 Bundle ID。
+
+## 6. 修改指引与验证
+
+- 改公共偏好/类型 → 全局搜索该键的所有读写点，确认默认值、clamp、通知、持久化格式一致。
+- 改窗口/DDC/按键引擎 → 在真实硬件上验证：#01 平滑复位、#02 居中与震动、#03 亮度渐变、#07 HomePod 切回；看菜单信息行与 `/tmp/mactoolkit_media_status.txt`（每 2s 刷新）。
+- 编译验证：`./build.sh --modules all`，以及 `--modules 01,05`、`03`、`07`、`03,07` 等组合必须 0 error/0 warning（验证 Core 无 feature 交叉引用）。
+- 脱敏红线见仓库根 `AGENT.md` 第 2 节：禁止真实姓名、个人路径（`/Users/<用户名>/...`）、设备 UID、凭据入库。

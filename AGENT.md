@@ -17,6 +17,7 @@
 - **Safari 扩展内嵌**：`#06` 的 `.appex` 由 `build.sh` 编译后塞进 `Contents/PlugIns/`，工具箱自身即容器 App。签名分层：扩展 ad-hoc（Safari「允许未签名扩展」识别），容器用固定自签名证书。**容器绝对不能带 `com.apple.developer.web-extension` entitlement**——那是受限 entitlement，自签名带上会被系统拒绝启动（Launch failed 163）；本地开发靠 Safari 开发者设置里的「允许未签名扩展」开关，无需 Apple 开发者账号。选择性打包不含 `06` 时不内嵌。
 - **跨模块共用代码必须放 `Modules/Core/`**（如窗口操作 `WindowManager`、配置 `Preferences`、设置面板公共 UI `SettingsUI.swift`、菜单项工厂 `MenuItemFactory.swift`、DDC/按键/音频引擎 `DDCController` / `KeyMonitor` / `NativeLevel` / `AudioMonitor` / `MediaLevelService`）。禁止在 feature 模块间直接互相引用，否则选择性打包会编译失败。新增设置面板前先看 `SettingsUI.swift` 是否已有可复用组件（`NumberRow` / `PermissionStatusView` / `integerFormatter` / `settingsUnitNote`）。
 - **多路功能共用一套引擎时，用 Core 的运行时服务按能力开关隔离**：`MediaLevelService` 让 #03 亮度与 #07 音量共用 DDC/按键引擎，但通过 `start(brightnessAvailable:volumeAvailable:)` 登记本次构建包含哪些模块，再结合各自的 Preferences 开关决定接管哪些键。单独打包其中一路时，另一路的键放行给系统。新增同类拆分功能照此模式。
+- **每个模块目录都有自己的 `AGENT.md`**：进入某个模块前必须先读它，里面写清了该模块的编号、能力/spec、源文件职责、偏好键、核心算法、踩坑与验证方式。本文件只讲跨模块通用约定，模块细节以各自的 `AGENT.md` 为准。
 - 当前模块：
   - `Modules/Core/` — 公共基础（配置、窗口操作、忽略列表、通知、设置 UI、菜单工厂、DDC/按键/音频共享引擎），始终编译
   - `Modules/WindowReset/`（#01）— 复位窗口
