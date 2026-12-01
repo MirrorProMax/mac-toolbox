@@ -220,6 +220,12 @@ enum Preferences {
         UserDefaults.standard.string(forKey: homeLightShortcutNameKey) ?? ""
     }
 
+    /// 切换跟随的快捷指令后立即重载，不必等下一次轮询。
+    static func setHomeLightShortcutName(_ name: String) {
+        UserDefaults.standard.set(name, forKey: homeLightShortcutNameKey)
+        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
+    }
+
     static var homeLightDisplayStableKey: String {
         UserDefaults.standard.string(forKey: homeLightDisplayKey) ?? ""
     }

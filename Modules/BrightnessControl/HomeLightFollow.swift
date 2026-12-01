@@ -23,6 +23,9 @@ final class HomeLightFollowService: ObservableObject {
     /// 供设置面板下拉选择的快捷指令名称与外接显示器。
     @Published private(set) var shortcutNames: [String] = []
     @Published private(set) var displays: [DisplayDevice] = []
+    /// 快捷指令搜索弹层的状态。放在单例里，避免轮询状态刷新时弹层被重建关闭。
+    @Published var shortcutPickerQuery = ""
+    @Published var shortcutPickerPresented = false
 
     private let queue = DispatchQueue(label: "com.example.mactoolkit.homelight", qos: .utility)
     private var timer: DispatchSourceTimer?
@@ -108,6 +111,9 @@ final class HomeLightFollowService: ObservableObject {
                 .split(separator: "\n")
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
+                // 默认按名称排序：localizedStandardCompare 是本地化自然序，
+                // 「指令2」排在「指令10」前面，中文与英文名混排也符合系统习惯。
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             DispatchQueue.main.async { self.shortcutNames = names }
         }
     }

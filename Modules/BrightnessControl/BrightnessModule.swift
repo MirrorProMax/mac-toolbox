@@ -99,12 +99,19 @@ private struct BrightnessSettings: View {
                     Text("macOS 普通 App 无法直接读取家庭配件（HomeKit 需要开发者签名）。请先在「快捷指令」建一条指令：添加「获取家庭状态 / Get the state of Home」→ 配件选目标灯（灯组选其中一盏）→ 状态选「亮度」，并把结果作为指令输出。本工具会定时读取这个 0~100 的数字。")
                         .font(.caption).foregroundStyle(.secondary)
 
-                    HStack(spacing: 8) {
-                        Picker("快捷指令", selection: $shortcutName) {
-                            Text("未选择").tag("")
-                            ForEach(follow.shortcutNames, id: \.self) { Text($0).tag($0) }
-                        }
-                        Button("刷新") { follow.refreshShortcutNames() }
+                    SearchableShortcutPicker(
+                        selection: Binding(
+                            get: { shortcutName },
+                            set: { value in
+                                shortcutName = value
+                                Preferences.setHomeLightShortcutName(value)
+                            }
+                        ),
+                        names: follow.shortcutNames,
+                        query: $follow.shortcutPickerQuery,
+                        isPresented: $follow.shortcutPickerPresented
+                    ) {
+                        follow.refreshShortcutNames()
                     }
 
                     Picker("目标显示器", selection: $displayKey) {
@@ -142,5 +149,93 @@ private struct BrightnessSettings: View {
             PermissionStatusView()
             Spacer()
         }
+    }
+}
+
+/// 快捷指令选择器：按钮 + 可搜索弹层。
+/// 搜索状态由 HomeLightFollowService 单例持有，避免轮询刷新时弹层被重建。
+private struct SearchableShortcutPicker: View {
+    @Binding var selection: String
+    let names: [String]
+    @Binding var query: String
+    @Binding var isPresented: Bool
+    let onRefresh: () -> Void
+
+    /// 按名称本地化自然排序，再按输入过滤（中英文、数字混排都符合系统习惯）。
+    private var filtered: [String] {
+        let sorted = names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return sorted }
+        return sorted.filter { $0.localizedCaseInsensitiveContains(q) }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button {
+                query = ""
+                isPresented = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                    Text(selection.isEmpty ? "未选择" : selection)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.down")
+                }
+                .frame(minWidth: 210, alignment: .leading)
+            }
+            .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("搜索快捷指令…", text: $query)
+                        .textFieldStyle(.roundedBorder)
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 2) {
+                            shortcutRow(title: "未选择", value: "")
+                            ForEach(filtered, id: \.self) { name in
+                                shortcutRow(title: name, value: name)
+                            }
+                            if filtered.isEmpty {
+                                Text("没有匹配的快捷指令")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .padding(.vertical, 12)
+                            }
+                        }
+                    }
+                    .frame(width: 300, height: 260)
+
+                    HStack {
+                        Text("共 \(filtered.count) 条").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("取消") { isPresented = false }
+                    }
+                }
+                .padding(12)
+            }
+
+            Button("刷新") { onRefresh() }
+        }
+    }
+
+    private func shortcutRow(title: String, value: String) -> some View {
+        Button {
+            selection = value
+            isPresented = false
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark")
+                    .frame(width: 14)
+                    .opacity(selection == value ? 1 : 0)
+                Text(title).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 4)
+        }
+        .buttonStyle(.plain)
     }
 }

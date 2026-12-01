@@ -58,7 +58,7 @@
 | `ignoredAppsKey` | 见下 | `[IgnoredApp]` JSON；默认含 iPhone 镜像 `com.apple.ScreenContinuity`，仅勾 `skipReset` |
 
 - 派生读取：`effectiveMargin`、`narrowWidth(for:)`、`windowAreaThreshold(for:)`、`snapRatio`、`ignoredApp(for:)`。
-- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`、`setHomeLightFollowEnabled`→`.toolboxHomeLightFollowDidChange`；**`setAdaptiveCenter` 不发通知**，由 #02 模块自己发 `.toolboxAdaptiveCenterDidChange`。
+- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`、`setHomeLightFollowEnabled`→`.toolboxHomeLightFollowDidChange`、`setHomeLightShortcutName`→`.toolboxHomeLightFollowDidChange`（切换跟随的快捷指令后立刻重载）；**`setAdaptiveCenter` 不发通知**，由 #02 模块自己发 `.toolboxAdaptiveCenterDidChange`。
 - 持久化键格式是兼容契约，不可改：`windowMode.<bundleID>`、`effectiveFrame.<mode>.<bundleID>`（值 `"x,y,w,h"`）、`NativeLevel.<channel>.<stableKey>`（stableKey = `"%04X-%08X"` vendor+serial）。
 - 迁移：旧键 `minimumWindowArea` 保留不删（便于回滚）；两新键各自判断「已存在（含显式 0）不动」；`ignoredApps` 显式空数组必须保持为空；读取按 Bundle ID 去重。
 - 类型：`NarrowWidthSource`(0/1)、`WindowMode`(0/1，rawValue 不可改)、`HapticStrength`(0/1/2 → pattern `.alignment/.generic/.levelChange`，脉冲 1/2/2)、`IgnoredApp: Codable`（两个 bool 为 true = 对应功能不生效）、`IgnoreFeature`(.reset/.adaptiveCenter/...)。

@@ -20,7 +20,7 @@
 - `GroupBox("亮度变化")`：
   - `平滑变化` Toggle → `smoothAnimationKey`（默认 `true`），**与 #01 窗口动画共用**，帮助文字已注明。
   - 开启时 `NumberRow("动画时长", unit:"毫秒", fieldWidth:70)` → `animationDurationKey`（默认 200，范围 16~60000，越界回落 200）。
-- `GroupBox("家庭灯亮度跟随")`：开关绑定 `homeLightFollowEnabledKey`（默认 **关闭**，需先配置快捷指令），`onChange` 必须走 `Preferences.setHomeLightFollowEnabled` 发 `.toolboxHomeLightFollowDidChange`。其余为快捷指令下拉（`shortcuts list`）、目标显示器下拉（空 = 光标所在）、灯最暗/最亮（默认 30/100）、显示器最暗/最亮（默认 0/100）、读取间隔（默认 1500ms）、状态文本与「立即应用」按钮。`.onAppear` 刷新快捷指令与显示器列表（命令行 swiftc 下不能用 `@State`，状态放 `HomeLightFollowService` 的 `@Published`）。
+- `GroupBox("家庭灯亮度跟随")`：开关绑定 `homeLightFollowEnabledKey`（默认 **关闭**，需先配置快捷指令），`onChange` 必须走 `Preferences.setHomeLightFollowEnabled` 发 `.toolboxHomeLightFollowDidChange`。快捷指令选择器是 `SearchableShortcutPicker`：按钮弹出搜索框 + 过滤列表，列表按 `localizedStandardCompare` 名称自然排序，支持中英文/子串不区分大小写搜索，选中即写偏好并发通知；旁边「刷新」重新跑 `shortcuts list`。其余为目标显示器下拉（空 = 光标所在）、灯最暗/最亮（默认 30/100）、显示器最暗/最亮（默认 0/100）、读取间隔（默认 1500ms）、状态文本与「立即应用」按钮。`.onAppear` 刷新快捷指令与显示器列表（命令行 swiftc 下不用 `@State`，状态放 `HomeLightFollowService` 的 `@Published`）。
 - `PermissionStatusView()`：显示辅助功能授权状态。
 
 ## 3. 核心算法（在 `Modules/Core/`，本模块只负责开关与 UI）
@@ -41,7 +41,7 @@
 - **只从灯读、不回写灯**，不存在灯 ↔ 显示器反馈回路。
 
 **实现要点**：
-- 单例 `HomeLightFollowService: ObservableObject`，`@Published` 有 `statusText / lastLampBrightness / shortcutNames / displays`；后台串行 `queue` + `DispatchSourceTimer`，默认 1500ms（300~10000）。
+- 单例 `HomeLightFollowService: ObservableObject`，`@Published` 有 `statusText / lastLampBrightness / shortcutNames / displays`，另有 `shortcutPickerQuery / shortcutPickerPresented` 供搜索弹层使用（必须放单例里：状态每秒刷新会重建设置面板 View，局部状态会丢）。`shortcutNames` 在 `refreshShortcutNames()` 里已按 `localizedStandardCompare` 排序，UI 侧再排一次保险。后台串行 `queue` + `DispatchSourceTimer`，默认 1500ms（300~10000）。
 - `start/stop` 注册/注销 `.toolboxHomeLightFollowDidChange` 与 `.toolboxBrightnessDidChange`；`reconfigureLocked()` 每次重建定时器并立即 `pollLocked()`。**每个轮询周期都重新读 Preferences**，所以区间/显示器/指令名改动无需额外通知；开关改动必须发通知以便立即停表。
 - `pollLocked()` 用 `busy` 防重入；`runProcess` 必须先 `readDataToEndOfFile()` 再 `waitUntilExit()`，否则管道写满会死锁。
 - `firstPercent`：优先取带 `%` 的数字，其次取第一个 0~100 整数；避免灯名带数字（如「落地灯组2 80%」）时取错。输出解析失败（如「此快捷指令需要解锁Mac。」）只更新状态，不改亮度。
