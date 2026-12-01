@@ -21,7 +21,7 @@ final class AdaptiveCenterModule: ToolkitModule {
     let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(AdaptiveCenterSettings()) }
 
     let statusItemSpec: StatusItemSpec? = StatusItemSpec(
-        symbolName: "circle.grid.2x2",
+        symbolName: "macwindow",
         toolTip: "自适应居中已开启 · 点击复位窗口",
         enabledKey: Preferences.adaptiveCenterKey,
         enabledDefault: Preferences.adaptiveCenterDefault,
