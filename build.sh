@@ -43,7 +43,7 @@ APP_NAME="Mac 工具箱"
 BUNDLE_ID="com.example.mactoolkit.app"
 VERSION="1.0.0"
 BUILD_VERSION="1"
-MIN_OS="13.0"
+MIN_OS="14.0"
 TARGET_ARCH="$(uname -m)"
 
 echo "==> 解析模块清单（$MODULES_ARG）"

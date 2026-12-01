@@ -2,6 +2,7 @@ import Cocoa
 import Foundation
 import CoreGraphics
 import ApplicationServices
+import QuartzCore
 
 /// 使用 Accessibility API 调整“当前置顶（焦点）窗口”的位置与大小。
 struct WindowManager {
@@ -432,11 +433,53 @@ struct WindowManager {
 
     // MARK: - 平滑变化（逐帧动画）
 
-    /// 正在进行的动画。保存目标帧，供中途再次触发时先「跳到终点」再判定。
-    /// `onFinish` 在动画真正到位后调用（含被 `finishPendingAnimation` 提前收尾的情况），
-    /// 用于回读并记忆有效布局帧。
-    private static var pendingAnimation: (window: AXUIElement, target: CGRect, timer: Timer,
-                                          onFinish: (() -> Void)?)?
+    /// displayLink 的回调载体。macOS 上 `CADisplayLink` 只能由 `NSScreen.displayLink` 创建，
+    /// 需要一个 NSObject 承载 selector；它同时持有动画闭包，避免被释放。
+    private final class DisplayLinkTarget: NSObject {
+        var onTick: ((CADisplayLink) -> Void)?
+        @objc func tick(_ link: CADisplayLink) { onTick?(link) }
+    }
+
+    /// 一次正在进行的动画。全部几何量在启动时一次性算好（AX 坐标），逐帧只做插值+写入，
+    /// 不再读屏幕、不再翻转坐标、不再分配 Timer。
+    private final class FrameAnimation {
+        let window: AXUIElement
+        let fromAX: CGRect
+        let toAX: CGRect
+        let toCocoa: CGRect
+        let duration: TimeInterval
+        let onFinish: (() -> Void)?
+        let target = DisplayLinkTarget()
+        var link: CADisplayLink?
+        var startedAt: CFTimeInterval?       // 用 displayLink 自己的时钟，单调且与刷新对齐
+        var lastAX: CGRect?                  // 上一帧写入值：像素未变则跳过 AX 调用
+
+        init(window: AXUIElement, from: CGRect, to: CGRect,
+             duration: TimeInterval, onFinish: (() -> Void)?) {
+            self.window = window
+            // 坐标翻转与屏幕读取只做一次；动画期间全程在 AX 坐标系插值。
+            let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+            func toAXCoords(_ r: CGRect) -> CGRect {
+                CGRect(x: r.origin.x, y: primaryHeight - (r.origin.y + r.height),
+                       width: r.width, height: r.height)
+            }
+            self.fromAX = toAXCoords(from)
+            self.toAX = toAXCoords(to)
+            self.toCocoa = to
+            self.duration = duration
+            self.onFinish = onFinish
+        }
+
+        func stop() {
+            link?.invalidate()
+            link = nil
+            target.onTick = nil
+        }
+    }
+
+    /// 正在进行的动画。中途再次触发时先「跳到终点」再判定，避免中间帧污染布局判定。
+    /// `onFinish` 在动画真正到位后调用（含被提前收尾的情况），用于回读并记忆有效布局帧。
+    private static var pendingAnimation: FrameAnimation?
 
     /// 按开关决定立即设置还是平滑过渡；两种方式到位后都强制做一次收尾居中（兜底）。
     /// - Parameters:
@@ -467,14 +510,17 @@ struct WindowManager {
     /// 这样随后读到的帧是完整的目标布局，「是否已在目标」的判定不会被中间帧干扰。
     private static func finishPendingAnimation() {
         guard let pending = pendingAnimation else { return }
-        pending.timer.invalidate()
+        pending.stop()
         pendingAnimation = nil
-        setFrame(pending.window, pending.target)
+        setFrame(pending.window, pending.toCocoa)
         pending.onFinish?()
     }
 
-    /// 在 durationMs 内，用 ease-in-out 逐帧插值设置窗口的位置与尺寸。
-    /// 进度按真实经过时间计算，即使掉帧也能在设定时长内完成。
+    /// 在 durationMs 内把窗口从 from 平滑移动到 to。
+    ///
+    /// 用 displayLink 与屏幕刷新同步（不再用固定 60Hz Timer）——主线程繁忙时 Timer 会被
+    /// RunLoop 合并、丢帧，表现为一卡一卡；displayLink 每帧只回调一次，节奏稳定。
+    /// 进度按 displayLink 时钟算，即使掉帧也能在设定时长内到位。
     private static func animateFrame(_ window: AXUIElement,
                                      from: CGRect,
                                      to: CGRect,
@@ -482,42 +528,69 @@ struct WindowManager {
                                      onFinish: (() -> Void)? = nil) {
         finishPendingAnimation()
         let duration = TimeInterval(durationMs) / 1000.0
-        guard duration > 0 else {
+        guard duration > 0, let screen = NSScreen.main ?? NSScreen.screens.first else {
             setFrame(window, to)
             recenterAfterAdjust(window, target: to)
             onFinish?()
             return
         }
 
-        let startedAt = Date()
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { t in
-            let progress = min(1, max(0, Date().timeIntervalSince(startedAt) / duration))
-            let eased = easeInOut(CGFloat(progress))
-            let step = CGRect(
-                x: from.origin.x + (to.origin.x - from.origin.x) * eased,
-                y: from.origin.y + (to.origin.y - from.origin.y) * eased,
-                width: from.width + (to.width - from.width) * eased,
-                height: from.height + (to.height - from.height) * eased
-            )
-            WindowManager.setFrame(window, step)
-            if progress >= 1 {
-                t.invalidate()
-                WindowManager.setFrame(window, to)   // 保证终点精确
-                // 动画走完后补最后一步：无条件把窗口按实际尺寸居中（兜底）。
-                WindowManager.recenterAfterAdjust(window, target: to)
-                WindowManager.pendingAnimation = nil
-                onFinish?()
-            }
+        let anim = FrameAnimation(window: window, from: from, to: to,
+                                  duration: duration, onFinish: onFinish)
+        anim.target.onTick = { [weak anim] link in
+            guard let anim else { return }
+            WindowManager.step(anim, link)
         }
-        RunLoop.main.add(timer, forMode: .common)
-        pendingAnimation = (window, to, timer, onFinish)
+        let link = screen.displayLink(target: anim.target,
+                                      selector: #selector(DisplayLinkTarget.tick(_:)))
+        anim.link = link
+        pendingAnimation = anim
+        link.add(to: .main, forMode: .common)
     }
 
-    /// ease-in-out 二次缓动：起步和收尾慢，中间快。
-    private static func easeInOut(_ t: CGFloat) -> CGFloat {
-        if t <= 0.5 { return 2 * t * t }
-        let u = 1 - t
-        return 1 - 2 * u * u
+    /// 单个刷新帧：插值 -> 像素对齐 -> 仅在变化时写 AX -> 到位后收尾。
+    /// 像素对齐（取整到 1pt）能跳过大量重复写入，减少跨进程 AX 调用次数。
+    private static func step(_ anim: FrameAnimation, _ link: CADisplayLink) {
+        if anim.startedAt == nil { anim.startedAt = link.timestamp }
+        let elapsed = link.timestamp - anim.startedAt!
+        let progress = min(1, max(0, elapsed / anim.duration))
+        let eased = smootherstep(CGFloat(progress))
+
+        let ax = CGRect(
+            x: (anim.fromAX.origin.x + (anim.toAX.origin.x - anim.fromAX.origin.x) * eased).rounded(),
+            y: (anim.fromAX.origin.y + (anim.toAX.origin.y - anim.fromAX.origin.y) * eased).rounded(),
+            width: (anim.fromAX.width + (anim.toAX.width - anim.fromAX.width) * eased).rounded(),
+            height: (anim.fromAX.height + (anim.toAX.height - anim.fromAX.height) * eased).rounded()
+        )
+        if ax != anim.lastAX {
+            writeAXFrame(anim.window, ax)
+            anim.lastAX = ax
+        }
+
+        guard progress >= 1 else { return }
+        anim.stop()
+        pendingAnimation = nil
+        setFrame(anim.window, anim.toCocoa)        // 终点精确对齐
+        // 动画走完后补最后一步：无条件按实际尺寸居中（兜底）。
+        recenterAfterAdjust(anim.window, target: anim.toCocoa)
+        anim.onFinish?()
+    }
+
+    /// 直接写 AX 坐标的 position + size（调用方保证已是 AX 坐标系）。
+    private static func writeAXFrame(_ window: AXUIElement, _ ax: CGRect) {
+        var point = ax.origin
+        var size = ax.size
+        guard let posVal = AXValueCreate(.cgPoint, &point),
+              let sizeVal = AXValueCreate(.cgSize, &size) else { return }
+        AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, posVal as CFTypeRef)
+        AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeVal as CFTypeRef)
+    }
+
+    /// 五次 smootherstep：一阶、二阶导数在两端都为 0，起步和收尾没有加速度突变。
+    /// 比原来的二次 ease-in-out 在 t=0.5 处的「顿一下」明显更顺。
+    private static func smootherstep(_ t: CGFloat) -> CGFloat {
+        let x = min(1, max(0, t))
+        return x * x * x * (x * (x * 6 - 15) + 10)
     }
 
     /// 保持原尺寸，在给定可用区域内居中（窗口比区域大时则左/上对齐，保证不超出边界）。

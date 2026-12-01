@@ -74,6 +74,8 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 ## 构建与打包
 
+要求 macOS 14.0+（01 的窗口平滑动画使用与屏幕刷新同步的 `CADisplayLink`）。
+
 ```bash
 git clone https://gitee.com/MirrorPro/mac-toolbox.git
 cd mac-toolkit
