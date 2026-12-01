@@ -60,6 +60,7 @@
 - `Modules/WindowResetter/.github/workflows/release.yml.example` 是发布工作流模板，改回 `.yml` 启用前必须核对 Secrets 名称为占位符，且不含任何真实凭据。
 - 整合层已落地在 `App/`（统一 App 外壳、带编号的总设置界面、模块调度）；模块源码仍以复用方式参与编译，不为整合而复制第二份。
 - **签名身份必须稳定**：`build.sh` 优先用本机固定自签名证书 `MacToolkit Local Signing`（由 `scripts/setup-signing.sh` 生成，私钥只进钥匙串、禁止入库），其次才 ad-hoc。禁止把 ad-hoc 当默认发布方式——其 cdhash 每次构建都变，会让辅助功能等 TCC 授权静默失效、反复弹框。CI / 发布时用 `SIGN_IDENTITY` 指定 Developer ID 证书。
+- **安装位置固定**：`build.sh` 构建后自动安装到 `/Applications/Mac 工具箱.app` 并替换旧实例。TCC 授权同时绑定签名身份与 App 路径，禁止让用户从 `build/` 等临时目录运行正式 App，否则路径变化会导致授权再次失效。
 
 ## 5. 发布前检查清单
 

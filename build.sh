@@ -140,5 +140,18 @@ fi
 echo "==> designated requirement:"
 codesign -d -r- "$APP_DIR" 2>&1 | grep designated
 
-echo "==> 完成：$APP_DIR"
+# 安装到「应用程序」目录：让 App 像普通 macOS 应用一样出现在启动台/应用程序里。
+# TCC 授权还绑定 App 路径，固定装到 /Applications 才不会因运行位置变化而再次失效。
+# 先退出正在运行的旧实例（仅按 bundle id 精确匹配本 App），再替换，避免占用导致拷贝失败。
+INSTALLED="/Applications/$APP_NAME.app"
+if pgrep -f "$APP_NAME.app/Contents/MacOS/$EXEC" >/dev/null 2>&1; then
+  echo "==> 退出正在运行的旧实例"
+  pkill -f "$APP_NAME.app/Contents/MacOS/$EXEC" 2>/dev/null || true
+  sleep 1
+fi
+echo "==> 安装到 /Applications：$INSTALLED"
+rm -rf "$INSTALLED"
+cp -R "$APP_DIR" "$INSTALLED"
+
+echo "==> 完成：$INSTALLED"
 echo "    首次运行后请到 系统设置 › 隐私与安全性 › 辅助功能 勾选「Mac 工具箱」。"

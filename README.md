@@ -36,11 +36,11 @@
 ```bash
 git clone https://github.com/your-org/mac-toolkit.git
 cd mac-toolkit
-./build.sh                  # 本机架构，产物：build/Mac 工具箱.app
+./build.sh                  # 本机架构，安装到 /Applications/Mac 工具箱.app
 ./build.sh --universal      # 发布用：arm64 + x86_64 双架构
 ```
 
-构建会编译 `App/` 下的统一外壳与 `Modules/` 中可复用的 Swift 源码，并把 PDF 对齐脚本打包进 App。首次运行需在「系统设置 › 隐私与安全性 › 辅助功能」勾选「Mac 工具箱」。
+构建会编译 `App/` 下的统一外壳与 `Modules/` 中可复用的 Swift 源码，把 PDF 对齐脚本打包进 App，然后**自动安装到「应用程序」目录**（启动时退出旧实例再替换）。首次运行需在「系统设置 › 隐私与安全性 › 辅助功能」勾选「Mac 工具箱」。
 
 ### 代码签名与权限持久化（重要）
 
