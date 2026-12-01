@@ -85,6 +85,7 @@ FRAMEWORKS=(
   -framework ApplicationServices -framework ServiceManagement
   -framework Foundation -framework IOKit -framework CoreAudio
   -framework AVFoundation -framework UniformTypeIdentifiers
+  -framework PDFKit
 )
 
 mkdir -p "$BUILD"

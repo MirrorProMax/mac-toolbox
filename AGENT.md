@@ -22,7 +22,7 @@
   - `Modules/AdaptiveCenter/`（#02）— 自适应居中，复合模块：独立图标由宿主按 `.statusItem` 能力统一管理
   - `Modules/MediaAssistant/`（#03）— 媒体助手（DDC + HomePod 恢复）
   - `Modules/MacExitLock/`（#04）— 退出锁（拦截 ⌘Q）
-  - `Modules/PDFWidthAligner/`（#05）— PDF 宽度对齐（Python + PyMuPDF）
+  - `Modules/PDFWidthAligner/`（#05）— PDF 宽度对齐（原生 PDFKit，零外部依赖）
   - `Modules/SafariImageSaver/`（#06）— Safari Option+点击保存图片扩展
 
 ## 2. 脱敏红线（必须遵守）

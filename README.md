@@ -108,7 +108,7 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 ## 权限与隐私
 
 - 需要辅助功能权限：#01 复位、#02 自适应居中、#03 媒体助手（媒体键）、#04 退出锁（拦截 ⌘Q）。
-- #06 Safari 扩展已内嵌在工具箱里，需在 Safari 设置中启用一次（首次勾「允许未签名扩展」）；#05 需要 Python 3 + PyMuPDF（`python3 -m pip install --user pymupdf`，或用 `MACTOOLKIT_PYTHON` 指定解释器）。
+- #06 Safari 扩展已内嵌在工具箱里，需在 Safari 设置中启用一次（首次勾「允许未签名扩展」）；#05 PDF 宽度对齐用原生 PDFKit 实现，已编译进 App，**无需 Python / PyMuPDF 等任何外部依赖**。
 - 所有模块默认不联网、不上传数据；偏好只存本机 `UserDefaults`。各模块隐私说明见其 README。
 
 ## 开源前须知
