@@ -1,19 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// 05 PDF 宽度对齐模块。文件功能由 PDFWidthAlignFeature 提供。
+/// 05 PDF 宽度对齐模块。能力：文件处理 + 设置。
+/// 拖入文件后宿主从 fileHandlingSpec 取出功能，弹出功能选择列表。
 final class PDFModule: ToolkitModule {
     let code = "05"
     let name = "PDF 宽度对齐"
     let symbolName = "rectangle.on.rectangle.angled"
     let summary = "把 PDF 每页按最宽页等比对齐。把文件拖到菜单栏图标即可使用。"
+    let capabilities: ModuleCapabilities = [.fileHandling, .settings]
 
-    private let feature = PDFWidthAlignFeature()
+    let fileHandlingSpec: FileHandlingSpec
+    let settingsSpec = SettingsSpec { AnyView(PDFSettings()) }
 
-    func fileFeatures() -> [FileFeature] { [feature] }
-
-    func settingsView() -> AnyView? {
-        AnyView(PDFSettings())
+    init() {
+        self.fileHandlingSpec = FileHandlingSpec(features: [PDFWidthAlignFeature()])
     }
 }
 

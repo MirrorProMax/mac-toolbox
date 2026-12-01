@@ -76,10 +76,9 @@ final class MenuBarController: NSObject {
         menu.addItem(title)
         menu.addItem(.separator())
 
-        // 遍历已编译模块，每个模块贡献自己的菜单项，宿主统一加编号。
-        for module in ModuleRegistry.shared.modules {
-            let items = module.menuItems()
-            guard !items.isEmpty else { continue }
+        // 只接入声明了「菜单」能力的模块，宿主统一加编号。
+        for module in ModuleRegistry.shared.modules(with: .menu) {
+            guard let items = module.menuSpec?.items(), !items.isEmpty else { continue }
             if items.count == 1 {
                 let wrapped = items[0]
                 wrapped.title = "\(module.code)  \(wrapped.title)"

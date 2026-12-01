@@ -8,12 +8,14 @@ final class SettingsSelection: ObservableObject {
     private init() {}
 }
 
-/// 工具箱总设置窗口：左侧是已编译模块列表（带编号），右侧是该模块的设置面板。
-/// 本类不认识任何具体模块，全部由 ModuleRegistry 驱动。
+/// 工具箱总设置窗口。只列出声明了「设置」或「浏览器扩展」能力的模块，
+/// 右侧内容由能力决定：设置面板来自模块，扩展引导由宿主统一渲染。
 struct ToolkitSettingsView: View {
     @ObservedObject private var selection = SettingsSelection.shared
 
-    private var modules: [ToolkitModule] { ModuleRegistry.shared.modules }
+    private var modules: [ToolkitModule] {
+        ModuleRegistry.shared.modules(with: [.settings, .browserExtension])
+    }
 
     var body: some View {
         HSplitView {
@@ -39,6 +41,9 @@ struct ToolkitSettingsView: View {
                     Image(systemName: module.symbolName).frame(width: 20)
                     Text(module.name)
                     Spacer(minLength: 4)
+                    if module.capabilities.contains(.browserExtension) {
+                        Image(systemName: "puzzlepiece.extension").foregroundStyle(.secondary)
+                    }
                 }
                 .padding(.vertical, 5).padding(.horizontal, 6)
                 .background(
@@ -66,18 +71,60 @@ struct ToolkitSettingsView: View {
                     }
                 }
                 Divider()
-                if let pane = module.settingsView() {
-                    pane
-                } else {
-                    Text("该模块没有可配置项。")
-                        .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                capabilityPane(for: module)
             }
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
-            Text("当前构建没有已启用的模块。")
+            Text("当前构建没有带设置项的模块。")
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// App 层按能力决定右侧显示什么：浏览器扩展走统一引导，其余走模块自己的设置面板。
+    @ViewBuilder
+    private func capabilityPane(for module: ToolkitModule) -> some View {
+        if module.capabilities.contains(.browserExtension), let spec = module.browserExtensionSpec {
+            BrowserExtensionPane(spec: spec)
+        } else if let pane = module.settingsSpec?.view() {
+            pane
+        } else {
+            Text("该模块没有可配置项。")
+                .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// 浏览器扩展能力的统一呈现。模块只提供 BrowserExtensionSpec，不写界面。
+private struct BrowserExtensionPane: View {
+    let spec: BrowserExtensionSpec
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(spec.detail).foregroundStyle(.secondary)
+
+            GroupBox("启用步骤") {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(spec.steps.enumerated()), id: \.offset) { index, step in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("\(index + 1).").foregroundStyle(.secondary)
+                            Text(step)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+            }
+
+            GroupBox("构建") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(spec.modulePath).font(.system(.callout, design: .monospaced))
+                    Text(spec.buildCommand).font(.system(.callout, design: .monospaced))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+            }
+            Spacer()
         }
     }
 }

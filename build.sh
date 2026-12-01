@@ -55,6 +55,7 @@ SOURCES=(
   "$APP_SRC/main.swift"
   "$APP_SRC/ToolkitAppDelegate.swift"
   "$APP_SRC/ToolkitModule.swift"
+  "$APP_SRC/StatusItemManager.swift"
   "$GEN/GeneratedModules.swift"
   "$APP_SRC/MenuBarController.swift"
   "$APP_SRC/DropCollectorPanel.swift"

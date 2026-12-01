@@ -1,42 +1,119 @@
 import AppKit
 import SwiftUI
 
-/// 功能模块的统一契约。App 宿主只依赖本协议，不 import 任何具体模块。
-///
-/// 新增功能 = 新建一个 `Modules/<名字>/` 目录，写好 `manifest.json`，
-/// 让模块类实现本协议的四个能力（菜单 / 设置 / 文件功能 / 生命周期），
-/// build.sh 会自动发现并注册，App 层代码无需改动。
-protocol ToolkitModule: AnyObject {
-    /// 两位编号，如 "01"。与 manifest.json 中的 code 一致。
-    var code: String { get }
-    /// 功能名称。
-    var name: String { get }
-    /// 菜单与设置里显示的 SF Symbol 名。
-    var symbolName: String { get }
-    /// 一句话说明，显示在设置窗口右侧。
-    var summary: String { get }
+// MARK: - 能力契约
+//
+// 模块通过 capabilities 声明「我会怎样影响 App」，App 宿主只按能力接入，
+// 不认识任何具体模块。一个模块可以同时声明多项能力（复合模块），
+// 例如「独立菜单栏图标 + 接收文件」。
 
-    /// 工具箱菜单里贡献的项（不含编号标题，宿主统一加编号）。
-    func menuItems() -> [NSMenuItem]
+/// 模块可影响宿主的方式。新增能力时在这里加一项并在宿主侧补一个消费者。
+struct ModuleCapabilities: OptionSet {
+    let rawValue: Int
 
-    /// 设置窗口右侧的面板；返回 nil 表示该模块没有设置项。
-    func settingsView() -> AnyView?
-
-    /// 该模块支持处理的文件类型；空数组表示不接收拖放文件。
-    func fileFeatures() -> [FileFeature]
-
-    /// 模块随 App 启动 / 退出。图标、监听器等自有资源由模块自行管理。
-    func start()
-    func stop()
+    /// 在工具箱主菜单贡献菜单项。
+    static let menu = ModuleCapabilities(rawValue: 1 << 0)
+    /// 在总设置窗口贡献设置面板。
+    static let settings = ModuleCapabilities(rawValue: 1 << 1)
+    /// 接收拖入工具箱图标的文件并处理。
+    static let fileHandling = ModuleCapabilities(rawValue: 1 << 2)
+    /// 开启时在菜单栏生成带功能的独立图标。
+    static let statusItem = ModuleCapabilities(rawValue: 1 << 3)
+    /// 以浏览器扩展形态存在，由宿主提供引导入口。
+    static let browserExtension = ModuleCapabilities(rawValue: 1 << 4)
+    /// 需要在 App 启动 / 退出时执行动作。
+    static let lifecycle = ModuleCapabilities(rawValue: 1 << 5)
 }
 
-// 多数模块不需要全部能力，提供默认空实现，模块只覆写自己需要的部分。
+/// 「独立菜单栏图标」能力的声明。图标由宿主的 StatusItemManager 统一创建 / 移除。
+struct StatusItemSpec {
+    let symbolName: String
+    let toolTip: String
+    /// 开关键：nil 表示常驻；非 nil 时按 UserDefaults 布尔值决定是否显示。
+    let enabledKey: String?
+    /// 键未写入时的默认开关值。
+    let enabledDefault: Bool
+    /// 开关变化通知，宿主监听后即时刷新图标。
+    let changeNotification: Notification.Name?
+    /// 左键点击图标执行的功能。
+    let onClick: () -> Void
+    /// 可选：图标的菜单。提供后左键改为弹菜单，onClick 不再直接触发。
+    let menuProvider: (() -> NSMenu)?
+
+    init(symbolName: String, toolTip: String,
+         enabledKey: String? = nil, enabledDefault: Bool = true,
+         changeNotification: Notification.Name? = nil,
+         onClick: @escaping () -> Void,
+         menuProvider: (() -> NSMenu)? = nil) {
+        self.symbolName = symbolName
+        self.toolTip = toolTip
+        self.enabledKey = enabledKey
+        self.enabledDefault = enabledDefault
+        self.changeNotification = changeNotification
+        self.onClick = onClick
+        self.menuProvider = menuProvider
+    }
+}
+
+/// 「浏览器扩展」能力的声明。宿主据此渲染统一的引导面板。
+struct BrowserExtensionSpec {
+    let browserName: String
+    let extensionName: String
+    let detail: String
+    let steps: [String]
+    /// 相对仓库根目录的模块路径，用于展示与复制。
+    let modulePath: String
+    /// 构建命令（在模块子目录内执行）。
+    let buildCommand: String
+}
+
+/// 菜单能力的实现入口。闭包按宿主约定在打开菜单时调用。
+struct MenuSpec {
+    let items: () -> [NSMenuItem]
+}
+
+/// 设置能力的实现入口。
+struct SettingsSpec {
+    let view: () -> AnyView?
+}
+
+/// 文件处理能力的实现入口。
+struct FileHandlingSpec {
+    let features: [FileFeature]
+}
+
+/// 生命周期能力的实现入口。
+struct LifecycleSpec {
+    let start: () -> Void
+    let stop: () -> Void
+}
+
+// MARK: - 模块契约
+
+/// 功能模块只需描述身份 + 能力集合 + 各能力的实现入口。
+/// 所有能力默认关闭，模块声明哪项就实现哪项。
+protocol ToolkitModule: AnyObject {
+    var code: String { get }
+    var name: String { get }
+    var symbolName: String { get }
+    var summary: String { get }
+    var capabilities: ModuleCapabilities { get }
+
+    var menuSpec: MenuSpec? { get }
+    var settingsSpec: SettingsSpec? { get }
+    var fileHandlingSpec: FileHandlingSpec? { get }
+    var statusItemSpec: StatusItemSpec? { get }
+    var browserExtensionSpec: BrowserExtensionSpec? { get }
+    var lifecycleSpec: LifecycleSpec? { get }
+}
+
 extension ToolkitModule {
-    func menuItems() -> [NSMenuItem] { [] }
-    func settingsView() -> AnyView? { nil }
-    func fileFeatures() -> [FileFeature] { [] }
-    func start() {}
-    func stop() {}
+    var menuSpec: MenuSpec? { nil }
+    var settingsSpec: SettingsSpec? { nil }
+    var fileHandlingSpec: FileHandlingSpec? { nil }
+    var statusItemSpec: StatusItemSpec? { nil }
+    var browserExtensionSpec: BrowserExtensionSpec? { nil }
+    var lifecycleSpec: LifecycleSpec? { nil }
 }
 
 /// 模块注册表：由 build.sh 生成的 `GeneratedModules.swift` 填充。
@@ -48,7 +125,6 @@ final class ModuleRegistry {
 
     private init() {}
 
-    /// 由 GeneratedModules.install(into:) 在启动时调用一次。
     func install(_ modules: [ToolkitModule]) {
         self.modules = modules.sorted { $0.code < $1.code }
     }
@@ -57,8 +133,13 @@ final class ModuleRegistry {
         modules.first { $0.code == code }
     }
 
-    /// 汇总所有模块的文件功能，供拖放容器使用。
+    /// 宿主按能力取模块：菜单、设置、图标、文件、扩展、生命周期都走这里。
+    func modules(with capability: ModuleCapabilities) -> [ToolkitModule] {
+        modules.filter { $0.capabilities.contains(capability) }
+    }
+
+    /// 汇总所有「文件处理」能力模块提供的功能，供拖放容器使用。
     func allFileFeatures() -> [FileFeature] {
-        modules.flatMap { $0.fileFeatures() }
+        modules(with: .fileHandling).flatMap { $0.fileHandlingSpec?.features ?? [] }
     }
 }

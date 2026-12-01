@@ -5,6 +5,7 @@ import SwiftUI
 /// 功能的行为（菜单、设置、图标、监听）全部由 ModuleRegistry 中的模块自己实现。
 final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
+    private var statusItemManager: StatusItemManager?
     private var settingsWC: NSWindowController?
     private var aboutWC: NSWindowController?
 
@@ -21,16 +22,21 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
         menuBarController = MenuBarController(appDelegate: self)
         IgnoredAppsStore.shared.reload()
 
-        // 启动所有模块；模块自行管理图标、监听器与权限。
-        for module in ModuleRegistry.shared.modules {
-            module.start()
+        // 独立图标由宿主统一管理；模块只声明 StatusItemSpec。
+        statusItemManager = StatusItemManager()
+        statusItemManager?.start()
+
+        // 只启动声明了生命周期能力的模块。
+        for module in ModuleRegistry.shared.modules(with: .lifecycle) {
+            module.lifecycleSpec?.start()
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        for module in ModuleRegistry.shared.modules {
-            module.stop()
+        for module in ModuleRegistry.shared.modules(with: .lifecycle) {
+            module.lifecycleSpec?.stop()
         }
+        statusItemManager?.stop()
         NotificationCenter.default.removeObserver(self)
     }
 

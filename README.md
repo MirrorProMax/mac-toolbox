@@ -1,6 +1,6 @@
 # Mac 工具箱 · MacToolkit
 
-一个 macOS 菜单栏 App，用**模块化架构**把多个小工具聚合成同一 App 的多套功能。菜单栏常驻只有「工具箱」一个图标；开启「自适应居中」时额外显示一个居中图标（由 02 模块自己管理）。
+一个 macOS 菜单栏 App，用**模块化架构**把多个小工具聚合成同一 App 的多套功能。菜单栏常驻只有「工具箱」一个图标；模块可声明「独立图标」能力，开启时由宿主额外生成图标（如 02 自适应居中）。
 
 > 所有模块均已脱敏：不含个人姓名、私人仓库地址、本机路径、设备标识或凭据。
 
@@ -8,15 +8,16 @@
 
 ```
 App/                  宿主层（稳定，新增功能时无需改动）
-  ToolkitModule.swift     模块协议：菜单 / 设置 / 文件功能 / 生命周期
-  MenuBarController.swift 菜单栏菜单与拖放（遍历模块生成）
-  ToolkitSettingsView.swift 设置窗口（遍历模块生成）
-  FileFeature.swift       文件功能协议与注册表
-  ModuleRegistry.swift    模块注册表
-  GeneratedModules.swift  构建期自动生成（不入库）
+  ToolkitModule.swift     能力定义 ModuleCapabilities + 模块协议 + 注册表
+  StatusItemManager.swift 独立菜单栏图标的统一创建 / 移除
+  MenuBarController.swift 主菜单：消费 .menu 能力
+  ToolkitSettingsView.swift 设置窗口：消费 .settings / .browserExtension
+  DropCollectorPanel.swift 拖放文件收集容器
+  FileFeature.swift       文件功能协议；消费 .fileHandling
+  build/.generated/GeneratedModules.swift  构建期生成（不入库）
 
 Modules/              功能模块，每个目录自带 manifest.json
-  Core/               公共基础（配置、忽略列表、通知），始终编译
+  Core/               公共基础（配置、窗口操作、忽略列表、通知），始终编译
   WindowReset/        01 复位当前窗口
   AdaptiveCenter/     02 自适应居中
   MediaAssistant/     03 媒体助手
@@ -26,11 +27,32 @@ Modules/              功能模块，每个目录自带 manifest.json
 Legacy/               历史独立工程归档（不参与编译）
 ```
 
-**核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只依赖 `ToolkitModule` 协议，不 import、不硬编码任何具体模块。因此：
+**核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只认识 `ToolkitModule` 协议声明的能力，不 import、不硬编码任何具体模块。因此：
 
 - **打包时选模块**：`./build.sh --modules 01,05` 就得到只含这两个功能的 App。
-- **新增功能 = 加模块**：建一个 `Modules/<名字>/`，写 `manifest.json`，让模块类实现 `ToolkitModule`，编译即可出现在菜单和设置里，App 层代码零改动。
-- **文件层面完全拆分**：01/02 各自独立目录、独立源码、独立设置面板，不再共用。
+- **新增功能 = 加模块**：建一个 `Modules/<名字>/`，写 `manifest.json`，让模块类声明能力与实现入口，App 层代码零改动。
+- **共用代码放 Core**：配置、忽略列表、窗口操作工具在 `Modules/Core/`，任何编号组合都能独立编译。
+
+## 能力体系：模块如何参与 App
+
+`App/ToolkitModule.swift` 定义 `ModuleCapabilities`，宿主的每个通道只消费自己负责的能力：
+
+| 能力 | 模块提供 | 宿主消费方 | 效果 |
+| --- | --- | --- | --- |
+| `.menu` | `MenuSpec` | `MenuBarController` | 工具箱菜单出现带编号的功能项 |
+| `.settings` | `SettingsSpec` | `ToolkitSettingsView` | 设置窗口左侧出现该编号，右侧显示模块面板 |
+| `.fileHandling` | `FileHandlingSpec` | `FileFeatureRegistry` / 拖放容器 | 拖文件到工具箱图标后可选为处理方式 |
+| `.statusItem` | `StatusItemSpec` | `StatusItemManager` | 开关开启时额外生成一个独立菜单栏图标 |
+| `.browserExtension` | `BrowserExtensionSpec` | `BrowserExtensionPane` | 设置窗口显示统一的扩展构建 / 启用引导 |
+| `.lifecycle` | `LifecycleSpec` | `ToolkitAppDelegate` | App 启动 / 退出时执行模块动作 |
+
+**复合模块**只需声明多项能力。02 就是例子：`.menu + .settings + .statusItem + .lifecycle`。若某个模块想同时拥有独立图标和文件处理，再补一个 `.fileHandling` 并在 `FileHandlingSpec` 里给出功能实例即可，宿主侧不用改一行。
+
+三种形态的现成范例：
+
+- **05 PDF 宽度对齐**：`.fileHandling + .settings` —— 接收文件并处理。
+- **02 自适应居中**：`.statusItem + .menu + .settings + .lifecycle` —— 开关控制独立图标（复合）。
+- **06 Safari 图片保存**：`.browserExtension` —— 以浏览器扩展形式出现，宿主统一渲染引导。
 
 ## 功能编号
 
@@ -63,7 +85,7 @@ SIGN_IDENTITY="..." ./build.sh      # 指定 Developer ID 证书
 
 ### 分发定制版
 
-把「App 宿主（`App/` + `build.sh` + `scripts/`）+ 你需要的模块目录 + `Modules/Core/`」发给对方，对方执行 `./build.sh --modules 01,05` 即可生成只含这些功能的 App。也可以使用 `MODULES` 之外的任意编号组合。Core 是公共基础，任何时候都必须包含（脚本已自动包含，无需在 `--modules` 里写）。
+把「App 宿主（`App/` + `build.sh` + `scripts/`）+ 你需要的模块目录 + `Modules/Core/`」发给对方，对方执行 `./build.sh --modules 01,05` 即可生成只含这些功能的 App。`--modules` 接受任意有效编号组合（如只打包 `02,05` 得到「独立图标 + 文件处理」的复合形态；只打包 `06` 得到纯浏览器扩展引导）。Core 是公共基础，脚本始终自动包含，不需要写在 `--modules` 里。
 
 ### 代码签名与权限持久化（重要）
 

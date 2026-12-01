@@ -1,23 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// 04 退出锁模块。
+/// 04 退出锁模块。能力：菜单 + 设置 + 生命周期。
 final class ExitLockModule: ToolkitModule {
     let code = "04"
     let name = "退出锁"
     let symbolName = "lock"
     let summary = "拦截 Cmd+Q，需要确认后才退出，避免误操作。"
+    let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
-    func start() { ExitLockService.shared.start() }
-    func stop() { ExitLockService.shared.stop() }
-
-    func menuItems() -> [NSMenuItem] {
-        ExitLockService.shared.menuItems()
-    }
-
-    func settingsView() -> AnyView? {
-        AnyView(ExitLockSettings())
-    }
+    let menuSpec = MenuSpec { ExitLockService.shared.menuItems() }
+    let settingsSpec = SettingsSpec { AnyView(ExitLockSettings()) }
+    let lifecycleSpec = LifecycleSpec(
+        start: { ExitLockService.shared.start() },
+        stop: { ExitLockService.shared.stop() }
+    )
 }
 
 private struct ExitLockSettings: View {

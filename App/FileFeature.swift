@@ -1,7 +1,8 @@
 import AppKit
 import Foundation
 
-/// 一个「可接收文件」的功能。新增文件类功能时实现本协议并在 `FileFeatureRegistry` 注册即可。
+/// 一个「可接收文件」的功能。新增文件类功能时实现本协议，并让所属模块声明
+/// `.fileHandling` 能力、在 `FileHandlingSpec` 中提供实例即可，宿主无需改动。
 protocol FileFeature: AnyObject {
     /// 稳定标识，用于菜单项 target / 日志。
     var id: String { get }

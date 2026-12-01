@@ -5,7 +5,6 @@
   "summary": "把当前窗口复位到预设尺寸与位置。",
   "kind": "feature",
   "sources": [
-    "WindowManager.swift",
     "WindowResetModule.swift",
     "WindowResetSettings.swift"
   ],

@@ -1,23 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// 03 媒体助手模块。
+/// 03 媒体助手模块。能力：菜单 + 设置 + 生命周期。
 final class MediaAssistantModule: ToolkitModule {
     let code = "03"
     let name = "媒体助手"
     let symbolName = "speaker.wave.2"
     let summary = "用显示器 OSD 控制外接显示器的亮度与音量，音频切走时自动切回。"
+    let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
-    func start() { MediaAssistantService.shared.start() }
-    func stop() { MediaAssistantService.shared.stop() }
-
-    func menuItems() -> [NSMenuItem] {
-        MediaAssistantService.shared.menuItems()
-    }
-
-    func settingsView() -> AnyView? {
-        AnyView(MediaAssistantSettings())
-    }
+    let menuSpec = MenuSpec { MediaAssistantService.shared.menuItems() }
+    let settingsSpec = SettingsSpec { AnyView(MediaAssistantSettings()) }
+    let lifecycleSpec = LifecycleSpec(
+        start: { MediaAssistantService.shared.start() },
+        stop: { MediaAssistantService.shared.stop() }
+    )
 }
 
 private struct MediaAssistantSettings: View {

@@ -5,6 +5,7 @@
   "summary": "所有模块共享的配置与工具。",
   "kind": "core",
   "sources": [
+    "WindowManager.swift",
     "Preferences.swift",
     "StageManagerDetector.swift",
     "Diag.swift",
