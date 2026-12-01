@@ -14,6 +14,8 @@ enum Preferences {
     static let stageManagerDetectKey = "stageManagerDetectEnabled"
     /// 是否开机自动启动。
     static let launchKey = "launchAtLogin"
+    /// 复位当前窗口开关（决定工具箱菜单里是否显示「复位当前窗口」按钮）。
+    static let windowResetKey = "windowReset"
     /// 自适应居中开关（常驻监听窗口激活 / 跨屏 / 拖动 / 拉伸）。
     static let adaptiveCenterKey = "adaptiveCenter"
     /// 窄窗口模式的宽度取值方式（见 `NarrowWidthSource`）。
@@ -93,6 +95,21 @@ enum Preferences {
     static var narrowWidthSource: NarrowWidthSource {
         let raw = UserDefaults.standard.integer(forKey: narrowWidthSourceKey)
         return NarrowWidthSource(rawValue: raw) ?? .halfScreenWidth
+    }
+
+    /// 复位当前窗口开关的默认值（默认开启，菜单里显示复位按钮）。
+    static let windowResetDefault = true
+
+    /// 复位当前窗口开关（默认开启）。键未写入过时按默认值处理。
+    static var windowReset: Bool {
+        guard UserDefaults.standard.object(forKey: windowResetKey) != nil else {
+            return windowResetDefault
+        }
+        return UserDefaults.standard.bool(forKey: windowResetKey)
+    }
+
+    static func setWindowReset(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: windowResetKey)
     }
 
     /// 自适应居中开关的默认值（默认开启）。
