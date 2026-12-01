@@ -21,7 +21,6 @@ struct WindowResetSettings: View {
     }()
 
     @AppStorage(Preferences.windowResetKey) private var windowReset = Preferences.windowResetDefault
-    @AppStorage(Preferences.launchKey) private var launchAtLogin = false
     @AppStorage(Preferences.ignoreResetAreaKey) private var ignoreResetArea = Preferences.windowAreaDefault
     @AppStorage(Preferences.portraitAdaptiveKey) private var portraitAdaptive = false
     @AppStorage(Preferences.narrowWidthSourceKey) private var narrowWidthSourceRaw = 0
@@ -50,13 +49,6 @@ struct WindowResetSettings: View {
             Section("开关") {
                 Toggle("复位当前窗口", isOn: $windowReset)
                     .help("开启后菜单栏才显示「复位当前窗口」按钮；关闭时该按钮隐藏。")
-            }
-
-            Section("启动") {
-                Toggle("开机自动启动", isOn: Binding(
-                    get: { launchAtLogin },
-                    set: { v in launchAtLogin = v; LoginItemManager.setLaunchAtLogin(v) }
-                )).help("随 macOS 登录时自动启动本应用。")
             }
 
             Section {

@@ -9,7 +9,6 @@
     "Preferences.swift",
     "StageManagerDetector.swift",
     "Diag.swift",
-    "LoginItemManager.swift",
     "IgnoredAppsStore.swift",
     "IgnoredAppsSection.swift",
     "Notifications.swift"

@@ -11,7 +11,9 @@ App/                  宿主层（稳定，新增功能时无需改动）
   ToolkitModule.swift     能力定义 ModuleCapabilities + 模块协议 + 注册表
   StatusItemManager.swift 独立菜单栏图标的统一创建 / 移除
   MenuBarController.swift 主菜单：消费 .menu 能力
-  ToolkitSettingsView.swift 设置窗口：消费 .settings / .browserExtension
+  ToolkitSettingsView.swift 设置窗口：App 通用项 + 消费 .settings / .browserExtension
+  ToolkitGeneralSettingsView.swift App 级设置面板（开机启动等）
+  LoginItemManager.swift   App 级登录项（SMAppService）
   DropCollectorPanel.swift 拖放文件收集容器
   FileFeature.swift       文件功能协议；消费 .fileHandling
   build/.generated/GeneratedModules.swift  构建期生成（不入库）
@@ -68,6 +70,8 @@ Legacy/               历史独立工程归档（不参与编译）
 | 06 | Safari 图片保存 | `Modules/SafariImageSaver` |
 
 01 和 02 都带独立开关：01 开启时菜单才显示「复位当前窗口」按钮，02 开启时额外显示一个独立菜单栏图标。开关在各自的设置面板里；关闭时菜单会保留一个「点此开启」入口，不会找不到。
+
+**设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 01~06 的面板只放各自模块的「是否启用」开关与业务参数。新增模块时，App 层设置无需新增任何项目。
 
 ## 构建与打包
 

@@ -60,7 +60,9 @@ SOURCES=(
   "$APP_SRC/MenuBarController.swift"
   "$APP_SRC/DropCollectorPanel.swift"
   "$APP_SRC/FileFeature.swift"
+  "$APP_SRC/LoginItemManager.swift"
   "$APP_SRC/ToolkitSettingsView.swift"
+  "$APP_SRC/ToolkitGeneralSettingsView.swift"
 )
 while IFS= read -r line; do
   [ -n "$line" ] && SOURCES+=("$line")

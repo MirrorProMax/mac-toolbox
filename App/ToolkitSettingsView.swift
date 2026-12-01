@@ -8,10 +8,12 @@ final class SettingsSelection: ObservableObject {
     private init() {}
 }
 
-/// 工具箱总设置窗口。只列出声明了「设置」或「浏览器扩展」能力的模块，
-/// 右侧内容由能力决定：设置面板来自模块，扩展引导由宿主统一渲染。
+/// 工具箱总设置窗口。左侧分两段：
+/// - App：整个应用的设置（如开机启动），由宿主自己渲染；
+/// - 功能模块：只显示声明了「设置」或「浏览器扩展」能力的模块。
 struct ToolkitSettingsView: View {
     @ObservedObject private var selection = SettingsSelection.shared
+    private let appEntryCode = "__app__"
 
     private var modules: [ToolkitModule] {
         ModuleRegistry.shared.modules(with: [.settings, .browserExtension])
@@ -23,62 +25,106 @@ struct ToolkitSettingsView: View {
             detail.frame(minWidth: 480, idealWidth: 560)
         }
         .onAppear {
-            if !modules.contains(where: { $0.code == selection.selectedCode }) {
-                selection.selectedCode = modules.first?.code ?? ""
+            if selection.selectedCode != appEntryCode,
+               !modules.contains(where: { $0.code == selection.selectedCode }) {
+                selection.selectedCode = modules.first?.code ?? appEntryCode
             }
         }
     }
 
     private var featureList: some View {
-        List(modules, id: \.code) { module in
+        List {
             Button {
-                selection.selectedCode = module.code
+                selection.selectedCode = appEntryCode
             } label: {
                 HStack(spacing: 8) {
-                    Text(module.code)
+                    Text("App")
                         .font(.system(.body, design: .monospaced))
                         .foregroundStyle(.secondary)
-                    Image(systemName: module.symbolName).frame(width: 20)
-                    Text(module.name)
+                    Image(systemName: "gearshape").frame(width: 20)
+                    Text("应用设置")
                     Spacer(minLength: 4)
-                    if module.capabilities.contains(.browserExtension) {
-                        Image(systemName: "puzzlepiece.extension").foregroundStyle(.secondary)
-                    }
                 }
                 .padding(.vertical, 5).padding(.horizontal, 6)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(selection.selectedCode == module.code ? Color.accentColor.opacity(0.18) : Color.clear)
+                        .fill(selection.selectedCode == appEntryCode ? Color.accentColor.opacity(0.18) : Color.clear)
                 )
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            Section("功能模块") {
+                ForEach(modules, id: \.code) { module in
+                    Button {
+                        selection.selectedCode = module.code
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(module.code)
+                                .font(.system(.body, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                            Image(systemName: module.symbolName).frame(width: 20)
+                            Text(module.name)
+                            Spacer(minLength: 4)
+                            if module.capabilities.contains(.browserExtension) {
+                                Image(systemName: "puzzlepiece.extension").foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 5).padding(.horizontal, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(selection.selectedCode == module.code ? Color.accentColor.opacity(0.18) : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
         .listStyle(.sidebar)
     }
 
     @ViewBuilder
     private var detail: some View {
-        if let module = modules.first(where: { $0.code == selection.selectedCode }) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 14) {
-                    Text(module.code)
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.accentColor)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(module.name).font(.title2.bold())
-                        Text(module.summary).font(.callout).foregroundStyle(.secondary)
-                    }
-                }
-                Divider()
+        if selection.selectedCode == appEntryCode {
+            detailPane(code: "App", title: "应用设置",
+                       summary: "整个工具箱的通用设置，与具体功能模块无关。",
+                       symbol: "gearshape") {
+                ToolkitGeneralSettingsView()
+            }
+        } else if let module = modules.first(where: { $0.code == selection.selectedCode }) {
+            detailPane(code: module.code, title: module.name,
+                       summary: module.summary, symbol: module.symbolName) {
                 capabilityPane(for: module)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             Text("当前构建没有带设置项的模块。")
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// 统一的详情区标题 + 内容布局。
+    private func detailPane<Content: View>(code: String, title: String, summary: String,
+                                           symbol: String,
+                                           @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 14) {
+                Text(code)
+                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Image(systemName: symbol).foregroundStyle(.secondary)
+                        Text(title).font(.title2.bold())
+                    }
+                    Text(summary).font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            Divider()
+            content()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// App 层按能力决定右侧显示什么：浏览器扩展走统一引导，其余走模块自己的设置面板。

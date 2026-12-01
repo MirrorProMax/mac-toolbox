@@ -12,8 +12,6 @@ enum Preferences {
     static let marginDefault = 245
     /// 「台前调度检测」开关（默认开启）：开 → 按系统台前调度状态决定是否预留；关 → 一律不预留。
     static let stageManagerDetectKey = "stageManagerDetectEnabled"
-    /// 是否开机自动启动。
-    static let launchKey = "launchAtLogin"
     /// 复位当前窗口开关（决定工具箱菜单里是否显示「复位当前窗口」按钮）。
     static let windowResetKey = "windowReset"
     /// 自适应居中开关（常驻监听窗口激活 / 跨屏 / 拖动 / 拉伸）。

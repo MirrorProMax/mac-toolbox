@@ -1,7 +1,9 @@
 import Foundation
 import ServiceManagement
 
-/// 通过 SMAppService 管理“开机自动启动”（登录项）。
+/// App 级「开机自动启动」（登录项）。
+/// 这是整个工具箱应用的设置，与任何功能模块无关，因此归 App 层所有。
+/// 状态直接以系统的 SMAppService 为准，不在 UserDefaults 里另存一份。
 struct LoginItemManager {
     static func setLaunchAtLogin(_ enabled: Bool) {
         do {
