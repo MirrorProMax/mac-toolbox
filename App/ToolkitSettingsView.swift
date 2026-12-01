@@ -162,13 +162,11 @@ private struct BrowserExtensionPane: View {
                 .padding(8)
             }
 
-            GroupBox("构建") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(spec.modulePath).font(.system(.callout, design: .monospaced))
-                    Text(spec.buildCommand).font(.system(.callout, design: .monospaced))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
+            GroupBox("扩展位置（已随工具箱内置）") {
+                Text(spec.embeddedPath)
+                    .font(.system(.callout, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
             }
             Spacer()
         }

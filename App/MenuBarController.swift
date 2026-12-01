@@ -76,19 +76,26 @@ final class MenuBarController: NSObject {
         menu.addItem(title)
         menu.addItem(.separator())
 
-        // 只接入声明了「菜单」能力的模块，宿主统一加编号。
-        for module in ModuleRegistry.shared.modules(with: .menu) {
-            guard let items = module.menuSpec?.items(), !items.isEmpty else { continue }
-            if items.count == 1 {
-                let wrapped = items[0]
-                wrapped.title = "\(module.displayCode)  \(wrapped.title)"
-                menu.addItem(wrapped)
+        // 全部模块都在菜单里露面：有 menuSpec 的展开自身功能项，没有的（如文件处理、
+        // 浏览器扩展）给一条「打开设置…」，点开即可在设置窗口里用。宿主统一加编号。
+        for module in ModuleRegistry.shared.modules {
+            if let items = module.menuSpec?.items(), !items.isEmpty {
+                if items.count == 1 {
+                    let wrapped = items[0]
+                    wrapped.title = "\(module.displayCode)  \(wrapped.title)"
+                    menu.addItem(wrapped)
+                } else {
+                    let parent = NSMenuItem(title: "\(module.displayCode)  \(module.name)", action: nil, keyEquivalent: "")
+                    let sub = NSMenu()
+                    for item in items { sub.addItem(item) }
+                    parent.submenu = sub
+                    menu.addItem(parent)
+                }
             } else {
-                let parent = NSMenuItem(title: "\(module.displayCode)  \(module.name)", action: nil, keyEquivalent: "")
-                let sub = NSMenu()
-                for item in items { sub.addItem(item) }
-                parent.submenu = sub
-                menu.addItem(parent)
+                let item = NSMenuItem(title: "\(module.displayCode)  \(module.name) · 打开设置…",
+                                      action: #selector(showSettings), keyEquivalent: "")
+                item.target = self
+                menu.addItem(item)
             }
         }
 

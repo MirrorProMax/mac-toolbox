@@ -14,6 +14,7 @@
 - **新增功能 = 加模块**：建目录 + `manifest.json` + 实现 `ToolkitModule` 的类（声明 `capabilities` 并提供对应 spec）。禁止为新增功能修改 `App/` 宿主代码；禁止在宿主里硬编码功能编号或类名。新增能力时先在 `ModuleCapabilities` 加一项，再在宿主侧补 consumer。
 - **功能编号**写在模块的 `manifest.json` 和模块类的 `code` 属性里（纯数字，如 `01`）；菜单与设置统一显示协议给出的 `displayCode`（带 # 前缀，如 `#01`）。#01–#06 已分配，新增顺延。
 - 文件类功能实现 `App/FileFeature.swift` 的 `FileFeature` 协议，在所属模块的 `FileHandlingSpec` 中提供，拖放容器自动列出。
+- **Safari 扩展内嵌**：`#06` 的 `.appex` 由 `build.sh` 编译后塞进 `Contents/PlugIns/`，工具箱自身即容器 App。签名分层：扩展 ad-hoc（Safari「允许未签名扩展」识别），容器用固定自签名证书。**容器绝对不能带 `com.apple.developer.web-extension` entitlement**——那是受限 entitlement，自签名带上会被系统拒绝启动（Launch failed 163）；本地开发靠 Safari 开发者设置里的「允许未签名扩展」开关，无需 Apple 开发者账号。选择性打包不含 `06` 时不内嵌。
 - **跨模块共用代码必须放 `Modules/Core/`**（如窗口操作 `WindowManager`、配置 `Preferences`、设置面板公共 UI `SettingsUI.swift`、菜单项工厂 `MenuItemFactory.swift`）。禁止在 feature 模块间直接互相引用，否则选择性打包会编译失败。新增设置面板前先看 `SettingsUI.swift` 是否已有可复用组件（`NumberRow` / `PermissionStatusView` / `integerFormatter` / `settingsUnitNote`）。
 - 当前模块：
   - `Modules/Core/` — 公共基础（配置、窗口操作、忽略列表、通知、设置 UI、菜单工厂），始终编译

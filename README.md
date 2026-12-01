@@ -44,7 +44,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 | `.settings` | `SettingsSpec` | `ToolkitSettingsView` | 设置窗口左侧出现该编号，右侧显示模块面板 |
 | `.fileHandling` | `FileHandlingSpec` | `FileFeatureRegistry` / 拖放容器 | 拖文件到工具箱图标后可选为处理方式 |
 | `.statusItem` | `StatusItemSpec` | `StatusItemManager` | 开关开启时额外生成一个独立菜单栏图标 |
-| `.browserExtension` | `BrowserExtensionSpec` | `BrowserExtensionPane` | 设置窗口显示统一的扩展构建 / 启用引导 |
+| `.browserExtension` | `BrowserExtensionSpec` | `BrowserExtensionPane` | 构建时把 `.appex` 内嵌进工具箱，设置窗口显示启用引导 |
 | `.lifecycle` | `LifecycleSpec` | `ToolkitAppDelegate` | App 启动 / 退出时执行模块动作 |
 
 **复合模块**只需声明多项能力。#02 就是例子：`.menu + .settings + .statusItem + .lifecycle`。若某个模块想同时拥有独立图标和文件处理，再补一个 `.fileHandling` 并在 `FileHandlingSpec` 里给出功能实例即可，宿主侧不用改一行。
@@ -53,7 +53,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 - **#05 PDF 宽度对齐**：`.fileHandling + .settings` —— 接收文件并处理。
 - **#02 自适应居中**：`.statusItem + .menu + .settings + .lifecycle` —— 开关控制独立图标（复合）。
-- **#06 Safari 图片保存**：`.browserExtension` —— 以浏览器扩展形式出现，宿主统一渲染引导。
+- **#06 Safari 图片保存**：`.browserExtension` —— 扩展随工具箱一起构建并内嵌（`Contents/PlugIns/`），装一次 App 即可在 Safari 启用，宿主统一渲染引导。
 
 ## 功能编号
 
@@ -86,11 +86,11 @@ cd mac-toolkit
 SIGN_IDENTITY="..." ./build.sh      # 指定 Developer ID 证书
 ```
 
-构建自动：解析清单 → 收集模块源码 → 生成注册表 → `swiftc` 编译 → 用固定证书签名 → 安装到「应用程序」（先退出旧实例再替换）。
+构建自动：解析清单 → 收集模块源码 → 生成注册表 → `swiftc` 编译 → 用固定证书签名 → 安装到「应用程序」（先退出旧实例再替换）。打包含 `#06` 时，脚本额外把 Safari 扩展编成 `.appex` 内嵌到 `Contents/PlugIns/`——**扩展随工具箱一起装，不再需要单独构建 OptionClickSaver.app**。扩展用 ad-hoc 签名，首次需在 Safari 开发者设置里勾「允许未签名扩展」。
 
 ### 分发定制版
 
-把「App 宿主（`App/` + `build.sh` + `scripts/`）+ 你需要的模块目录 + `Modules/Core/`」发给对方，对方执行 `./build.sh --modules 01,05` 即可生成只含这些功能的 App。`--modules` 接受任意有效编号组合（如只打包 `02,05` 得到「独立图标 + 文件处理」的复合形态；只打包 `06` 得到纯浏览器扩展引导）。Core 是公共基础，脚本始终自动包含，不需要写在 `--modules` 里。
+把「App 宿主（`App/` + `build.sh` + `scripts/`）+ 你需要的模块目录 + `Modules/Core/`」发给对方，对方执行 `./build.sh --modules 01,05` 即可生成只含这些功能的 App。`--modules` 接受任意有效编号组合（如只打包 `02,05` 得到「独立图标 + 文件处理」的复合形态；只打包 `06` 得到一个内嵌 Safari 扩展的纯容器 App）。Core 是公共基础，脚本始终自动包含，不需要写在 `--modules` 里。
 
 ### 代码签名与权限持久化（重要）
 
@@ -106,7 +106,7 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 ## 权限与隐私
 
 - 需要辅助功能权限：#01 复位、#02 自适应居中、#03 媒体助手（媒体键）、#04 退出锁（拦截 ⌘Q）。
-- #06 Safari 扩展需在 Safari 设置中手动启用；#05 需要 Python 3 + PyMuPDF（`python3 -m pip install --user pymupdf`，或用 `MACTOOLKIT_PYTHON` 指定解释器）。
+- #06 Safari 扩展已内嵌在工具箱里，需在 Safari 设置中启用一次（首次勾「允许未签名扩展」）；#05 需要 Python 3 + PyMuPDF（`python3 -m pip install --user pymupdf`，或用 `MACTOOLKIT_PYTHON` 指定解释器）。
 - 所有模块默认不联网、不上传数据；偏好只存本机 `UserDefaults`。各模块隐私说明见其 README。
 
 ## 开源前须知

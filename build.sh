@@ -46,9 +46,21 @@ BUILD_VERSION="1"
 MIN_OS="14.0"
 TARGET_ARCH="$(uname -m)"
 
+# Safari 扩展（#06）：作为内嵌 App Extension 编进工具箱，装一次 App 即可在 Safari 启用。
+SAFARI_SRC="$MOD/SafariImageSaver/OptionClickSaver"
+SAFARI_APPEX="$CONTENTS/PlugIns/SafariExtension.appex"
+
 echo "==> 解析模块清单（$MODULES_ARG）"
 python3 "$ROOT/scripts/gen_modules.py" \
   --modules "$MODULES_ARG" --out "$GEN" --root "$ROOT"
+
+# 本次是否包含 06（Safari 扩展）——决定要不要内嵌 appex。
+INCLUDES_SAFARI=0
+if [ "$MODULES_ARG" = "all" ]; then
+  INCLUDES_SAFARI=1
+else
+  case ",$MODULES_ARG," in *,06,*) INCLUDES_SAFARI=1 ;; esac
+fi
 
 # App 宿主源码（固定）+ 生成注册表 + 各模块源码（来自清单）
 SOURCES=(
@@ -112,18 +124,64 @@ while IFS=$'\t' read -r src name; do
   [ -n "$src" ] && cp "$src" "$RESOURCES/$name"
 done < "$GEN/resources.tsv"
 
+# 内嵌 Safari Web Extension（#06）：工具箱本身就是扩展容器，装一次 App 即可。
+if [ "$INCLUDES_SAFARI" = "1" ]; then
+  echo "==> 编译并内嵌 Safari 扩展（SafariExtension.appex）"
+  APPEX="$SAFARI_APPEX"
+  APPEX_MACOS="$APPEX/Contents/MacOS"
+  APPEX_RES="$APPEX/Contents/Resources"
+  mkdir -p "$APPEX_MACOS" "$APPEX_RES"
+
+  compile_appex() {
+    local arch="$1" out="$2"
+    swiftc -O -target "$arch-apple-macosx13.0" \
+      -framework Foundation -framework AppKit -framework SafariServices -framework Photos \
+      -Xlinker -e -Xlinker _NSExtensionMain \
+      "$SAFARI_SRC/OptionClickSaver/AppSettings.swift" \
+      "$SAFARI_SRC/SafariExtension/SafariWebExtensionHandler.swift" \
+      -o "$out"
+  }
+
+  if [ "$ARCH_MODE" = "universal" ]; then
+    mkdir -p "$BUILD/.universal"
+    compile_appex arm64 "$BUILD/.universal/appex-arm64"
+    compile_appex x86_64 "$BUILD/.universal/appex-x86_64"
+    lipo -create -output "$APPEX_MACOS/SafariExtension" \
+      "$BUILD/.universal/appex-arm64" "$BUILD/.universal/appex-x86_64"
+  else
+    compile_appex "$TARGET_ARCH" "$APPEX_MACOS/SafariExtension"
+  fi
+  chmod +x "$APPEX_MACOS/SafariExtension"
+
+  # 生成 appex 的 Info.plist（替换 Xcode 变量），bundle id 挂到工具箱下面。
+  sed -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/'"$BUNDLE_ID"'.extension/g' \
+      "$SAFARI_SRC/SafariExtension/Info.plist" > "$APPEX/Contents/Info.plist"
+  cp "$SAFARI_SRC/SafariExtension/Resources/"* "$APPEX_RES/"
+fi
+
 # 签名身份优先级：指定证书 > 固定自签名证书 > ad-hoc
 LOCAL_SIGN_NAME="MacToolkit Local Signing"
+SIGN_ARGS=()
 if [ -n "${SIGN_IDENTITY:-}" ]; then
   echo "==> 签名（指定证书：$SIGN_IDENTITY）"
-  codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_DIR"
+  SIGN_ARGS=(--force --options runtime --timestamp --sign "$SIGN_IDENTITY")
 elif security find-certificate -a -c "$LOCAL_SIGN_NAME" "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1; then
   echo "==> 签名（固定自签名证书；TCC 授权跨构建稳定）"
-  codesign --force --deep --sign "$LOCAL_SIGN_NAME" "$APP_DIR"
+  SIGN_ARGS=(--force --sign "$LOCAL_SIGN_NAME")
 else
   echo "==> 签名（ad-hoc；辅助功能授权会随每次构建失效，建议运行 scripts/setup-signing.sh）"
-  codesign --force --deep --sign - "$APP_DIR"
+  SIGN_ARGS=(--force --sign -)
 fi
+
+# 分层签名：扩展用 ad-hoc（Safari「允许未签名扩展」识别的就是 ad-hoc 签名），
+# 容器用固定自签名证书（保持辅助功能 TCC 授权稳定）。
+# 不能用 --deep，否则容器 entitlements 会覆盖扩展的 sandbox/group 权限。
+if [ "$INCLUDES_SAFARI" = "1" ]; then
+  echo "==> 签名内嵌扩展（ad-hoc）"
+  codesign --force --sign - --entitlements "$SAFARI_SRC/SafariExtension/SafariExtension.entitlements" "$APPEX"
+fi
+codesign "${SIGN_ARGS[@]}" --entitlements "$APP_SRC/Toolkit.entitlements" "$APP_DIR"
+
 echo "==> designated requirement:"
 codesign -d -r- "$APP_DIR" 2>&1 | grep designated
 

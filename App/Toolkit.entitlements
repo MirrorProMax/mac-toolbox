@@ -2,17 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>com.apple.security.app-sandbox</key>
-	<true/>
+	<!-- 不声明 com.apple.developer.web-extension：那是受限 entitlement，
+	     自签名容器带上它会被系统拒绝启动。扩展走 Safari「允许未签名扩展」识别。 -->
+	<!-- 与内嵌扩展共享「保存位置」设置 -->
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.com.optionclicksaver.app</string>
 	</array>
-	<key>com.apple.security.files.downloads.read-write</key>
-	<true/>
-	<key>com.apple.security.network.client</key>
-	<true/>
-	<key>com.apple.security.personal-information.photos-library</key>
-	<true/>
 </dict>
 </plist>

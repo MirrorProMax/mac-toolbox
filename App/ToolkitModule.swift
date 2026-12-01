@@ -55,10 +55,8 @@ struct StatusItemSpec {
 struct BrowserExtensionSpec {
     let detail: String
     let steps: [String]
-    /// 相对仓库根目录的模块路径，用于展示与复制。
-    let modulePath: String
-    /// 构建命令（在模块子目录内执行）。
-    let buildCommand: String
+    /// 扩展内嵌在容器 App 里的路径（仅展示用）。
+    let embeddedPath: String
 }
 
 /// 菜单能力的实现入口。闭包按宿主约定在打开菜单时调用。
