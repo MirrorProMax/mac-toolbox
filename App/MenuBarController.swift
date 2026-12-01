@@ -90,12 +90,14 @@ final class MenuBarController: NSObject {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        let title = NSMenuItem(title: "Mac 工具箱", action: nil, keyEquivalent: "")
+        let title = NSMenuItem(title: "Mac 工具箱 · 功能一览", action: nil, keyEquivalent: "")
         title.isEnabled = false
         menu.addItem(title)
         menu.addItem(.separator())
 
-        let reset = NSMenuItem(title: "复位当前窗口", action: #selector(resetWindow), keyEquivalent: "r")
+        // 每项标题都带统一编号，与「设置」窗口中的编号一一对应。
+        let reset = NSMenuItem(title: ToolboxFeature.windowReset.menuTitle,
+                               action: #selector(resetWindow), keyEquivalent: "r")
         reset.target = self
         menu.addItem(reset)
 
@@ -106,7 +108,7 @@ final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
-        let media = NSMenuItem(title: "媒体助手", action: nil, keyEquivalent: "")
+        let media = NSMenuItem(title: ToolboxFeature.mediaAssistant.menuTitle, action: nil, keyEquivalent: "")
         let mediaMenu = NSMenu()
         for item in MediaAssistantService.shared.menuItems() {
             item.target = MediaAssistantService.shared
@@ -115,7 +117,7 @@ final class MenuBarController: NSObject {
         media.submenu = mediaMenu
         menu.addItem(media)
 
-        let lock = NSMenuItem(title: "退出锁", action: nil, keyEquivalent: "")
+        let lock = NSMenuItem(title: ToolboxFeature.exitLock.menuTitle, action: nil, keyEquivalent: "")
         let lockMenu = NSMenu()
         for item in ExitLockService.shared.menuItems() {
             item.target = ExitLockService.shared
@@ -124,13 +126,13 @@ final class MenuBarController: NSObject {
         lock.submenu = lockMenu
         menu.addItem(lock)
 
-        menu.addItem(.separator())
+        let pdf = NSMenuItem(title: ToolboxFeature.pdfWidthAlign.menuTitle + "（拖入文件）",
+                             action: #selector(showFileDropHint), keyEquivalent: "")
+        pdf.target = self
+        menu.addItem(pdf)
 
-        let dropHint = NSMenuItem(title: "拖入文件以选择功能…", action: nil, keyEquivalent: "")
-        dropHint.isEnabled = false
-        menu.addItem(dropHint)
-
-        let safari = NSMenuItem(title: "Safari 图片保存扩展说明", action: #selector(showSafariGuide), keyEquivalent: "")
+        let safari = NSMenuItem(title: ToolboxFeature.safariImageSaver.menuTitle + " 说明",
+                                action: #selector(showSafariGuide), keyEquivalent: "")
         safari.target = self
         menu.addItem(safari)
 
@@ -157,7 +159,8 @@ final class MenuBarController: NSObject {
     }
 
     private var adaptiveTitle: String {
-        Preferences.adaptiveCenter ? "✓ 自适应居中：开启（点此关闭）" : "自适应居中：关闭（点此开启）"
+        let base = ToolboxFeature.adaptiveCenter.menuTitle
+        return Preferences.adaptiveCenter ? "✓ \(base)：开启（点此关闭）" : "\(base)：关闭（点此开启）"
     }
 
     // MARK: - Actions
@@ -174,6 +177,15 @@ final class MenuBarController: NSObject {
     @objc private func adaptiveChanged() {
         // 由 AppDelegate 负责增删独立图标，这里只刷新菜单（下次打开时读取最新值）。
         _ = adaptiveTitle
+    }
+
+    @objc private func showFileDropHint() {
+        let alert = NSAlert()
+        alert.messageText = ToolboxFeature.pdfWidthAlign.menuTitle
+        alert.informativeText = "把 PDF 文件或文件夹拖到菜单栏上的工具箱图标，容器展开后选择「\(ToolboxFeature.pdfWidthAlign.name)」即可处理。"
+        alert.addButton(withTitle: "知道了")
+        alert.alertStyle = .informational
+        alert.runModal()
     }
 
     @objc private func showSettings() {

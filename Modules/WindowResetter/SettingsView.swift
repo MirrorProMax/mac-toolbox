@@ -46,6 +46,9 @@ final class IgnoredAppsStore: ObservableObject {
 }
 
 struct SettingsView: View {
+    /// 嵌入工具箱总设置窗口时为 true：不设固定尺寸，由外层容器决定布局。
+    var embedded: Bool = false
+
     /// 时长输入框只允许 16~60000 毫秒的整数。
     private let msFormatter: NumberFormatter = {
         let f = NumberFormatter()
@@ -209,7 +212,7 @@ struct SettingsView: View {
         add(IgnoredApp(bundleID: id, name: name, skipAdaptiveCenter: true, skipReset: true))
     }
 
-    var body: some View {
+    private var formContent: some View {
         // 排序原则：运行时逻辑链上越早参与判断、越能覆盖下游设置的项，位置越靠前。
         // 启动（独立分组）→ 窗口面积（两个独立阈值）→ 忽略的 App（优先级高于面积规则）
         // → 自适应居中（吸附率 / 震动强度）→ 竖屏自适应 → 窄窗口模式 → 最小宽度
@@ -374,8 +377,16 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560, height: windowHeight)
-        .padding()
+    }
+
+    var body: some View {
+        if embedded {
+            formContent
+        } else {
+            formContent
+                .frame(width: 560, height: windowHeight)
+                .padding()
+        }
     }
 
     /// 设置窗口高度：两处条件显示的控件与「忽略的 App」列表行数都会改变行数。

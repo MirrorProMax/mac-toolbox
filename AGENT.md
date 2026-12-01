@@ -7,7 +7,9 @@
 - 本仓库是一个**面向开源**的 macOS 工具集合（Monorepo），目标是把多个独立小工具逐步整合为一个 App 的多套功能。
 - 每个独立工具放在 `Modules/<模块名>/` 下，保留原有目录结构、构建脚本、README 与许可证。
 - 统一 App 外壳在 `App/`，构建脚本为根目录 `build.sh`；菜单栏常驻只有主图标，自适应居中按需额外显示图标。
-- 新增「文件类功能」时实现 `App/FileFeature.swift` 的 `FileFeature` 协议，并在 `FileFeatureRegistry` 注册；拖放容器会自动列出候选功能。
+- **功能编号体系**：每套功能在 `App/ToolboxFeature.swift` 的 `ToolboxFeature` 枚举里有唯一编号（01–06），菜单、总设置窗口、文件功能选择弹窗共用，禁止在别处硬编码编号。新增功能时在此追加 case，编号顺延，并同步更新菜单与设置面板。
+- 总设置窗口 `App/ToolkitSettingsView.swift` 左侧按编号列出功能，右侧显示对应设置；菜单和设置中的编号必须一致。
+- 新增「文件类功能」时实现 `App/FileFeature.swift` 的 `FileFeature` 协议，并在 `FileFeatureRegistry` 注册；拖放容器会自动列出候选功能，其编号取自 `ToolboxFeature`。
 - 当前模块：
   - `Modules/WindowResetter/` — 窗口复位器（Swift / AppKit，菜单栏工具）
   - `Modules/MediaAssistant/` — 媒体助手（Swift，音量/亮度 DDC 控制 + HomePod 输出恢复）
@@ -56,7 +58,7 @@
   3. 必要的 `.gitignore`
   4. 不依赖本机绝对路径的构建脚本
 - `Modules/WindowResetter/.github/workflows/release.yml.example` 是发布工作流模板，改回 `.yml` 启用前必须核对 Secrets 名称为占位符，且不含任何真实凭据。
-- 各模块保持独立，暂不做跨模块代码合并；整合层（统一 App 外壳、统一设置界面、模块调度）以后放在根目录或 `App/` 下，具体方案需先与用户确认。
+- 整合层已落地在 `App/`（统一 App 外壳、带编号的总设置界面、模块调度）；模块源码仍以复用方式参与编译，不为整合而复制第二份。
 
 ## 5. 发布前检查清单
 

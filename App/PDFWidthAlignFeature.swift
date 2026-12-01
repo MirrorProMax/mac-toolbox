@@ -58,6 +58,25 @@ final class PDFWidthAlignFeature: FileFeature {
         }
     }
 
+    /// 供总设置窗口展示依赖状态。
+    static var dependencySummary: String {
+        let path = findPython()
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: path)
+        probe.arguments = ["-c", "import fitz"]
+        let null = FileHandle.nullDevice
+        probe.standardOutput = null
+        probe.standardError = null
+        do {
+            try probe.run()
+            probe.waitUntilExit()
+            if probe.terminationStatus == 0 {
+                return "已就绪：\(path)（PyMuPDF 可用）"
+            }
+        } catch { /* 落到下方提示 */ }
+        return "未就绪：\(path) 缺少 PyMuPDF。请执行 python3 -m pip install --user pymupdf"
+    }
+
     /// 找一个带 PyMuPDF 的 python3：先试环境变量指定，再试常见路径。
     private static func findPython() -> String {
         var candidates: [String] = []

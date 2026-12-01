@@ -40,6 +40,8 @@ TARGET_ARCH="$(uname -m)"
 SOURCES=(
   "$APP_SRC/main.swift"
   "$APP_SRC/ToolkitAppDelegate.swift"
+  "$APP_SRC/ToolboxFeature.swift"
+  "$APP_SRC/ToolkitSettingsView.swift"
   "$APP_SRC/MenuBarController.swift"
   "$APP_SRC/DropCollectorPanel.swift"
   "$APP_SRC/FileFeature.swift"

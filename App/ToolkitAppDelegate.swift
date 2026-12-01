@@ -71,9 +71,10 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
     @objc func showSettings() {
         IgnoredAppsStore.shared.reload()
         if settingsWC == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
+            let window = NSWindow(contentViewController: NSHostingController(rootView: ToolkitSettingsView()))
             window.title = "Mac 工具箱设置"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.setContentSize(NSSize(width: 820, height: 620))
             window.center()
             settingsWC = NSWindowController(window: window)
         }

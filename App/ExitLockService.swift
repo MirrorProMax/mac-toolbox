@@ -183,6 +183,12 @@ final class ExitLockService: NSObject, PreferencesCoordinator {
 
     // MARK: - 菜单动作
 
+    /// 供总设置窗口调用。
+    func showPreferences() { openPreferences() }
+
+    /// 供总设置窗口调用。
+    func showDiagnosticLog() { openDiagnosticLog() }
+
     @objc private func openPreferences() {
         guard let settings else { return }
         if preferencesWC == nil {
