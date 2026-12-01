@@ -20,7 +20,8 @@ enum LevelChannel: String {
 /// - 键盘只改变逻辑档位 0...16（与 macOS 音量 OSD 的 16 格一致）；
 /// - 显示器 DDC 值对齐到该档区间的中点，避免贴边跳变；
 /// - OSD 只在目标显示器上显示 16 格；
-/// - 档位按显示器 EDID 标识分别持久化，并启动时按实际 DDC 值校准。
+/// - 档位按显示器 EDID 标识分别持久化，并启动时按实际 DDC 值校准；
+/// - 亮度档位之间走 DDC 值渐变（与 #01 窗口动画共用开关与时长），音量仍是瞬时写入。
 /// 仍走纯硬件 DDC/CI，不做软件调光/软件音量。
 final class NativeLevel {
     static let brightness = NativeLevel(channel: .brightness)
@@ -34,6 +35,11 @@ final class NativeLevel {
     private var levels: [String: Int] = [:]
     private var maxima: [String: Int] = [:]
     private var lastNonZero: [String: Int] = [:]
+    /// 亮度平滑动画当前实际写入的 DDC 值（按显示器），作为下一段动画的起点。
+    private var animatedValues: [String: Int] = [:]
+    private var animationTimer: DispatchSourceTimer?
+    /// 每次启动新动画递增；旧 timer 已入队的回调据此自行退出，不会覆盖新动画。
+    private var animationID = 0
 
     private init(channel: LevelChannel) {
         self.channel = channel
@@ -63,9 +69,11 @@ final class NativeLevel {
                   v.max > 0 else { return }
             let mapped = Int(round(Double(v.current) * Double(Self.levelCount) / Double(v.max)))
             let newLevel = min(Self.levelCount, Swift.max(0, mapped))
-            self.levels[defaultsKey(for: display)] = newLevel
-            self.maxima[self.defaultsKey(for: display)] = v.max
-            UserDefaults.standard.set(newLevel, forKey: self.defaultsKey(for: display))
+            let key = defaultsKey(for: display)
+            self.levels[key] = newLevel
+            self.maxima[key] = v.max
+            self.animatedValues[key] = v.current
+            UserDefaults.standard.set(newLevel, forKey: key)
         }
     }
 
@@ -103,11 +111,68 @@ final class NativeLevel {
 
     private func apply(_ level: Int, on display: DisplayDevice) {
         queue.async {
-            // 每档只做一次轻量 VCP 写；完整回读约 100ms，会把连发压慢
-            let maxValue = self.maxima[self.defaultsKey(for: display)] ?? 100
+            let key = self.defaultsKey(for: display)
+            let maxValue = self.maxima[key] ?? 100
             let target = Self.ddcValue(for: level, max: maxValue)
-            _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: target, on: display.id)
+
+            // 音量保持瞬时写入；亮度在「平滑变化」开启时渐变到目标档位。
+            guard self.channel == .brightness, Preferences.smoothAnimation else {
+                self.animationID += 1
+                self.animationTimer?.cancel()
+                self.animationTimer = nil
+                _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: target, on: display.id)
+                self.animatedValues[key] = target
+                return
+            }
+            self.animateBrightness(to: target, key: key, display: display)
         }
+    }
+
+    /// 在设定时长内把 DDC 值从当前实际值缓动到目标值。按住键连发时，新目标
+    /// 接管正在进行的动画，从当前值继续过渡，不会跳回起点。
+    private func animateBrightness(to target: Int, key: String, display: DisplayDevice) {
+        animationTimer?.cancel()
+        animationID += 1
+        let id = animationID
+
+        // 没有起点缓存（首次读取 DDC 失败）时直接写目标值，不能因「起点=终点」漏掉这次写入。
+        let start = animatedValues[key] ?? target
+        guard start != target else {
+            animatedValues[key] = target
+            animationTimer = nil
+            _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: target, on: display.id)
+            return
+        }
+
+        let duration = max(0.016, Double(Preferences.animationDurationMs) / 1000)
+        let startedAt = Date()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(20))
+        var lastWritten = start
+        timer.setEventHandler { [weak self] in
+            // 只认最新一段动画；已入队的旧回调直接退出，不覆盖新目标。
+            guard let self, self.animationID == id else { return }
+            let elapsed = Date().timeIntervalSince(startedAt)
+            let t = min(1.0, elapsed / duration)
+            let eased = Self.smootherstep(t)
+            let value = Int(round(Double(start) + Double(target - start) * eased))
+            if value != lastWritten {
+                _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: value, on: display.id)
+                lastWritten = value
+                self.animatedValues[key] = value
+            }
+            if t >= 1 {
+                self.animationTimer?.cancel()
+                self.animationTimer = nil
+            }
+        }
+        animationTimer = timer
+        timer.resume()
+    }
+
+    /// 与 #01 窗口动画相同的五次方缓动：首尾速度为零，中段平滑加速。
+    private static func smootherstep(_ t: Double) -> Double {
+        t * t * t * (t * (t * 6 - 15) + 10)
     }
 
     /// 0 档 = VCP 0；第 n 档（1...15）取区间中点；16 档对齐满值。

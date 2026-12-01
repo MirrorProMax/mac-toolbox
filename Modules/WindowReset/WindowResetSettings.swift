@@ -55,7 +55,7 @@ struct WindowResetSettings: View {
 
             Section("窗口动画") {
                 Toggle("平滑变化", isOn: $smoothAnimation)
-                    .help("窗口移动与拉伸在设定时长内平滑完成；只改变到达方式，不影响布局规则。")
+                    .help("窗口移动与拉伸、#03 按键调节亮度都在设定时长内平滑完成；只改变到达方式，不影响布局与档位规则。")
                 if smoothAnimation {
                     NumberRow("动画时长", value: $animationDurationMs, formatter: msFormatter,
                               unit: "毫秒", help: "默认 200，范围 16~60000。")
