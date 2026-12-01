@@ -116,7 +116,7 @@ final class AudioMonitor {
                                                 &address, 0, nil,
                                                 UInt32(MemoryLayout<AudioObjectID>.size), &id)
         if status != noErr {
-            NSLog("媒体助手: 切换默认输出失败 status=\(status)")
+            NSLog("工具箱媒体: 切换默认输出失败 status=\(status)")
         }
     }
 
@@ -214,16 +214,16 @@ final class AudioMonitor {
             gone = false
         } else {
             if target == nil {
-                if wasTarget && !gone { NSLog("媒体助手: HomePod已断开 (\(reason))，当前: \(currentName ?? "nil")") }
+                if wasTarget && !gone { NSLog("工具箱媒体: HomePod已断开 (\(reason))，当前: \(currentName ?? "nil")") }
                 if wasTarget { gone = true }
             } else {
                 if gone {
-                    NSLog("媒体助手: HomePod重新出现，自动切回 (\(reason))")
+                    NSLog("工具箱媒体: HomePod重新出现，自动切回 (\(reason))")
                     setDefaultOutput(target!)
                     gone = false
                     wasTarget = true
                 } else if wasTarget {
-                    NSLog("媒体助手: 检测到手动切换输出，放弃恢复意图 (\(reason)): \(currentName ?? "nil")")
+                    NSLog("工具箱媒体: 检测到手动切换输出，放弃恢复意图 (\(reason)): \(currentName ?? "nil")")
                     wasTarget = false
                 }
             }

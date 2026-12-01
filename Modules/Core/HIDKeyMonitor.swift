@@ -15,6 +15,8 @@ final class HIDKeyMonitor {
 
     private var manager: IOHIDManager?
     private(set) var isRunning = false
+    /// 本次构建 + 用户开关实际启用的通道；未启用的键一律放行给系统。
+    var enabledChannels: Set<LevelChannel> = []
 
     private init() {}
 
@@ -45,7 +47,7 @@ final class HIDKeyMonitor {
         IOHIDManagerScheduleWithRunLoop(mgr, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         let opened = IOHIDManagerOpen(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
         guard opened == kIOReturnSuccess else {
-            NSLog("媒体助手: IOHIDManagerOpen 失败 (\(opened))")
+            NSLog("工具箱媒体: IOHIDManagerOpen 失败 (\(opened))")
             IOHIDManagerUnscheduleFromRunLoop(mgr, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
             return
         }
@@ -64,6 +66,13 @@ final class HIDKeyMonitor {
 
     private func handle(usage: UInt32, value: Int) {
         DebugLog.line("HID usage=0x\(String(format: "%02X", usage)) value=\(value)")
+        let isBrightnessKey = [0x6F, 0x70].contains(usage)
+        let channel: LevelChannel = isBrightnessKey ? .brightness : .volume
+        guard enabledChannels.contains(channel) else {
+            DebugLog.line("PASS disabled channel=\(channel.rawValue) usage=0x\(String(format: "%02X", usage))")
+            return
+        }
+
         if value == 1 {
             guard let display = DisplayResolver.target() else { return }
             switch usage {

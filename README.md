@@ -19,20 +19,21 @@ App/                  宿主层（稳定，新增功能时无需改动）
   build/.generated/GeneratedModules.swift  构建期生成（不入库）
 
 Modules/              功能模块，每个目录自带 manifest.json
-  Core/               公共基础（配置、窗口操作、忽略列表、通知、设置面板公共 UI），始终编译
+  Core/               公共基础（配置、窗口操作、忽略列表、通知、设置公共 UI、DDC/按键/音频共享引擎），始终编译
   WindowReset/        #01 复位窗口
   AdaptiveCenter/     #02 自适应居中
-  MediaAssistant/     #03 媒体助手
+  BrightnessControl/  #03 亮度控制
   MacExitLock/        #04 退出锁
   PDFWidthAligner/    #05 PDF 宽度对齐
   SafariImageSaver/   #06 Safari 图片保存
+  VolumeControl/      #07 音量控制
 ```
 
 **核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只认识 `ToolkitModule` 协议声明的能力，不 import、不硬编码任何具体模块。因此：
 
 - **打包时选模块**：`./build.sh --modules 01,05` 就得到只含这两个功能的 App。
 - **新增功能 = 加模块**：建一个 `Modules/<名字>/`，写 `manifest.json`，让模块类声明能力与实现入口，App 层代码零改动。
-- **共用代码放 Core**：配置、忽略列表、窗口操作工具在 `Modules/Core/`，任何编号组合都能独立编译。
+- **共用代码放 Core**：配置、忽略列表、窗口操作工具、以及 DDC/CI 显示控制、按键引擎、音频监听都在 `Modules/Core/`，任何编号组合都能独立编译。#03 与 #07 共用这套引擎，但各自有独立开关、菜单和设置，单独打包时不会接管对方的功能键。
 
 ## 能力体系：模块如何参与 App
 
@@ -63,14 +64,17 @@ Modules/              功能模块，每个目录自带 manifest.json
 | --- | --- | --- |
 | #01 | 复位窗口 | `Modules/WindowReset` |
 | #02 | 自适应居中 | `Modules/AdaptiveCenter` |
-| #03 | 媒体助手 | `Modules/MediaAssistant` |
+| #03 | 亮度控制 | `Modules/BrightnessControl` |
 | #04 | 退出锁 | `Modules/MacExitLock` |
 | #05 | PDF 宽度对齐 | `Modules/PDFWidthAligner` |
 | #06 | Safari 图片保存 | `Modules/SafariImageSaver` |
+| #07 | 音量控制 | `Modules/VolumeControl` |
 
 #01 和 #02 都带独立开关：菜单里的 #01 是开关（带勾选状态），控制菜单栏上那个独立的「复位窗口」按钮是否显示——复位动作本身就在菜单栏上完成，菜单里不重复放按钮。#02 开关只控制自适应居中的后台监听。两处开关与各自设置面板里的 Toggle 同步。
 
-**设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 #01~#06 的面板只放各自模块的「是否启用」开关与业务参数。新增模块时，App 层设置无需新增任何项目。
+#03 与 #07 各自带独立开关：#03 管亮度键接管与平滑渐变，#07 管音量 / 静音键与 HomePod 自动切回。关掉其中一个不影响另一个；只打包一个模块时，另一个的键会放行给系统。
+
+**设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 #01~#07 的面板只放各自模块的「是否启用」开关与业务参数。新增模块时，App 层设置无需新增任何项目。
 
 **平滑变化**：#01 窗口动画与 #03 亮度渐变共用 `smoothAnimation` 开关和 `animationDurationMs` 时长（默认开启、200ms），在 #01 和 #03 的设置面板都能调整。亮度按 DDC 值缓动到目标档位，连发时新目标接管正在进行的动画；音量仍是瞬时写入。
 
@@ -107,7 +111,7 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 
 ## 权限与隐私
 
-- 需要辅助功能权限：#01 复位、#02 自适应居中、#03 媒体助手（媒体键）、#04 退出锁（拦截 ⌘Q）。
+- 需要辅助功能权限：#01 复位、#02 自适应居中、#03 亮度控制（亮度键）、#04 退出锁（拦截 ⌘Q）、#07 音量控制（音量键）。
 - #06 Safari 扩展已内嵌在工具箱里，需在 Safari 设置中启用一次（首次勾「允许未签名扩展」）；#05 PDF 宽度对齐用原生 PDFKit 实现，已编译进 App，**无需 Python / PyMuPDF 等任何外部依赖**。
 - 所有模块默认不联网、不上传数据；偏好只存本机 `UserDefaults`。各模块隐私说明见其 README。
 

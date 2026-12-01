@@ -22,6 +22,10 @@ enum Preferences {
     static let minimumWidthKey = "minimumWidth"
     /// 竖屏自适应开关。
     static let portraitAdaptiveKey = "portraitAdaptive"
+    /// 亮度控制（#03）开关：决定亮度键接管与亮度菜单项是否生效。
+    static let brightnessEnabledKey = "brightnessEnabled"
+    /// 音量控制（#07）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
+    static let volumeEnabledKey = "volumeEnabled"
     /// 平滑变化开关。
     static let smoothAnimationKey = "smoothAnimation"
     /// 平滑变化时长（毫秒，默认 200）。
@@ -139,6 +143,36 @@ enum Preferences {
     /// 竖屏自适应开关（默认关闭；关闭时一切按原有逻辑计算）。
     static var portraitAdaptive: Bool {
         UserDefaults.standard.bool(forKey: portraitAdaptiveKey)
+    }
+
+    /// 亮度控制默认开启；音量控制默认开启。独立按键，互不影响。
+    static let brightnessEnabledDefault = true
+    static let volumeEnabledDefault = true
+
+    /// 亮度控制开关（默认开启）。
+    static var brightnessEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: brightnessEnabledKey) != nil else {
+            return brightnessEnabledDefault
+        }
+        return UserDefaults.standard.bool(forKey: brightnessEnabledKey)
+    }
+
+    /// 音量控制开关（默认开启）。
+    static var volumeEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: volumeEnabledKey) != nil else {
+            return volumeEnabledDefault
+        }
+        return UserDefaults.standard.bool(forKey: volumeEnabledKey)
+    }
+
+    static func setBrightnessEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: brightnessEnabledKey)
+        NotificationCenter.default.post(name: .toolboxBrightnessDidChange, object: nil)
+    }
+
+    static func setVolumeEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: volumeEnabledKey)
+        NotificationCenter.default.post(name: .toolboxVolumeDidChange, object: nil)
     }
 
     /// 平滑变化开关的默认值（默认开启）。

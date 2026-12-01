@@ -13,7 +13,17 @@
     "IgnoredAppsSection.swift",
     "SettingsUI.swift",
     "MenuItemFactory.swift",
-    "Notifications.swift"
+    "Notifications.swift",
+    "DebugLog.swift",
+    "DDCController.swift",
+    "DisplayResolver.swift",
+    "DisplayAudioGate.swift",
+    "NativeLevel.swift",
+    "LevelKeyEngine.swift",
+    "KeyMonitor.swift",
+    "HIDKeyMonitor.swift",
+    "AudioMonitor.swift",
+    "MediaLevelService.swift"
   ],
   "resources": [],
   "moduleClass": null

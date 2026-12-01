@@ -11,6 +11,9 @@ final class KeyMonitor {
     private var runLoopSource: CFRunLoopSource?
     var isRunning = false
 
+    /// 本次构建 + 用户开关实际启用的通道。空集合时不启动；未启用的键一律放行给系统。
+    var enabledChannels: Set<LevelChannel> = []
+
     /// NX_SYSDEFINED = 14（Apple 键盘媒体键事件），CGEventType 未暴露命名常量。
     private let systemDefinedType = CGEventType(rawValue: 14)!
 
@@ -31,7 +34,7 @@ final class KeyMonitor {
                                               KeyMonitor.shared.handle(type: type, event: event)
                                           },
                                           userInfo: nil) else {
-            NSLog("媒体助手: CGEventTap 建立失败（辅助功能未授权？）")
+            NSLog("工具箱媒体: CGEventTap 建立失败（辅助功能未授权？）")
             return
         }
         eventTap = tap
@@ -88,6 +91,11 @@ final class KeyMonitor {
         }
 
         let isBrightness = brightnessUp || brightnessDown
+        // 通道未启用（未打包该模块，或用户关掉）→ 放行给系统，不抢别的功能的键。
+        let channel: LevelChannel = isBrightness ? .brightness : .volume
+        guard enabledChannels.contains(channel) else {
+            return Unmanaged.passRetained(event)
+        }
         // 音量键只在「光标位于支持 DDC 的显示器」且「默认音频输出就是该显示器」时才接管；
         // 否则放行给系统，让系统调整 HomePod / AirPods / 扬声器等真实输出设备。
         if !isBrightness {

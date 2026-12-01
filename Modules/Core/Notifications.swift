@@ -5,4 +5,8 @@ extension Notification.Name {
     static let toolboxAdaptiveCenterDidChange = Notification.Name("ToolboxAdaptiveCenterDidChange")
     /// 复位窗口开关变化：宿据此即时增删菜单栏独立复位按钮。
     static let toolboxWindowResetDidChange = Notification.Name("ToolboxWindowResetDidChange")
+    /// 亮度控制（#03）开关变化：媒体运行时据此即时启停亮度键接管。
+    static let toolboxBrightnessDidChange = Notification.Name("ToolboxBrightnessDidChange")
+    /// 音量控制（#07）开关变化：媒体运行时据此即时启停音量键与 HomePod 恢复。
+    static let toolboxVolumeDidChange = Notification.Name("ToolboxVolumeDidChange")
 }
