@@ -5,7 +5,7 @@ import SwiftUI
 final class WindowResetModule: ToolkitModule {
     let code = "01"
     let name = "复位窗口"
-    let symbolName = "rectangle.center.inset.filled"
+    let symbolName = "macwindow"
     let summary = "把当前窗口复位到预设尺寸与位置。"
     let capabilities: ModuleCapabilities = [.menu, .settings]
 

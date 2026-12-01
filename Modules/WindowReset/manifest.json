@@ -1,7 +1,7 @@
 {
   "code": "01",
   "name": "复位窗口",
-  "symbol": "rectangle.center.inset.filled",
+  "symbol": "macwindow",
   "summary": "把当前窗口复位到预设尺寸与位置。",
   "kind": "feature",
   "sources": [
