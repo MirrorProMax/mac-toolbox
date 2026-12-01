@@ -120,13 +120,25 @@ sed -e 's/$(EXECUTABLE_NAME)/'"$EXEC"'/g' \
 # 随 App 打包 PDF 对齐脚本
 cp "$MOD/PDFWidthAligner/pdf_width_align.py" "$RESOURCES/pdf_width_align.py"
 
+# 签名身份优先级：
+#   1) SIGN_IDENTITY 环境变量显式指定（发布时用 Developer ID）
+#   2) 钥匙串中的固定自签名证书（本地开发，保证 TCC 授权跨构建不失效）
+#   3) 兜底 ad-hoc（每次构建换哈希，辅助功能授权会反复失效，仅临时使用）
+LOCAL_SIGN_NAME="MacToolkit Local Signing"
 if [ -n "${SIGN_IDENTITY:-}" ]; then
-  echo "==> 签名（Developer ID：$SIGN_IDENTITY；Hardened Runtime + 时间戳）"
+  echo "==> 签名（指定证书：$SIGN_IDENTITY；Hardened Runtime + 时间戳）"
   codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_DIR"
+elif security find-identity -v -p codesigning "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null | grep -q "$LOCAL_SIGN_NAME" ||
+     security find-certificate -a -c "$LOCAL_SIGN_NAME" "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1; then
+  echo "==> 签名（固定自签名证书：$LOCAL_SIGN_NAME；TCC 授权跨构建稳定）"
+  codesign --force --deep --sign "$LOCAL_SIGN_NAME" "$APP_DIR"
 else
-  echo "==> 签名（ad-hoc）"
+  echo "==> 签名（ad-hoc，注意：辅助功能授权会随每次构建失效）"
+  echo "    运行 scripts/setup-signing.sh 生成本地固定证书可解决。"
   codesign --force --deep --sign - "$APP_DIR"
 fi
+echo "==> designated requirement:"
+codesign -d -r- "$APP_DIR" 2>&1 | grep designated
 
 echo "==> 完成：$APP_DIR"
 echo "    首次运行后请到 系统设置 › 隐私与安全性 › 辅助功能 勾选「Mac 工具箱」。"
