@@ -14,7 +14,6 @@
     "Sources/MediaAssistant/KeyMonitor.swift",
     "Sources/MediaAssistant/LevelKeyEngine.swift",
     "Sources/MediaAssistant/NativeLevel.swift",
-    "Sources/MediaAssistant/OSDController.swift",
     "Sources/MediaAssistant/MediaAssistantModule.swift",
     "Sources/MediaAssistant/MediaAssistantService.swift"
   ],

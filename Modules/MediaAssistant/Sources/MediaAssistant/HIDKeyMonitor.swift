@@ -16,10 +16,6 @@ final class HIDKeyMonitor {
     private var manager: IOHIDManager?
     private(set) var isRunning = false
 
-    /// 收到的按键事件总数（含连发帧），用于诊断设备上报行为。
-    private(set) var keyEventCount: Int = 0
-    private(set) var lastUsage: UInt32 = 0
-
     private init() {}
 
     deinit { stop() }
@@ -69,8 +65,6 @@ final class HIDKeyMonitor {
     private func handle(usage: UInt32, value: Int) {
         DebugLog.line("HID usage=0x\(String(format: "%02X", usage)) value=\(value)")
         if value == 1 {
-            keyEventCount += 1
-            lastUsage = usage
             guard let display = DisplayResolver.target() else { return }
             switch usage {
             case 0x6F: LevelKeyEngine.brightness.keyDown(1, on: display)

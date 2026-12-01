@@ -234,13 +234,6 @@ final class DDCController {
         }
     }
 
-    func hasService(for id: CGDirectDisplayID) -> Bool {
-        queue.sync {
-            refreshDevicesLocked()
-            return devices[id] != nil
-        }
-    }
-
     /// 当前光标所在显示器（若无 DDC 服务则退回第一台外接显示器）
     func ddcDisplay(for displayID: CGDirectDisplayID?) -> DisplayDevice? {
         queue.sync {
@@ -326,14 +319,4 @@ final class DDCController {
             }
         }
     }
-
-    // MARK: - 亮度 / 音量便捷封装
-
-    func getLuminance(on id: CGDirectDisplayID) -> Result<DDCValue, DDCError> { readVCP(VCPCode.luminance, on: id) }
-    func writeLuminanceOnly(_ value: Int, on id: CGDirectDisplayID) -> Result<Int, DDCError> { writeVCPOnly(VCPCode.luminance, value: value, on: id) }
-    func setLuminance(_ value: Int, on id: CGDirectDisplayID) -> Result<DDCValue, DDCError> { setVCP(VCPCode.luminance, value: value, on: id) }
-
-    func getVolume(on id: CGDirectDisplayID) -> Result<DDCValue, DDCError> { readVCP(VCPCode.volume, on: id) }
-    func writeVolumeOnly(_ value: Int, on id: CGDirectDisplayID) -> Result<Int, DDCError> { writeVCPOnly(VCPCode.volume, value: value, on: id) }
-    func setVolume(_ value: Int, on id: CGDirectDisplayID) -> Result<DDCValue, DDCError> { setVCP(VCPCode.volume, value: value, on: id) }
 }

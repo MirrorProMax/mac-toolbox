@@ -90,15 +90,11 @@ final class StatusItemManager {
         }
         item.button?.toolTip = spec.toolTip
 
-        if let menu = spec.menuProvider?() {
-            item.menu = menu
-        } else {
-            let target = StatusItemTarget(spec: spec)
-            targets[module.code] = target
-            item.button?.sendAction(on: [.leftMouseUp])
-            item.button?.target = target
-            item.button?.action = #selector(StatusItemTarget.performClick)
-        }
+        let target = StatusItemTarget(spec: spec)
+        targets[module.code] = target
+        item.button?.sendAction(on: [.leftMouseUp])
+        item.button?.target = target
+        item.button?.action = #selector(StatusItemTarget.performClick)
     }
 }
 

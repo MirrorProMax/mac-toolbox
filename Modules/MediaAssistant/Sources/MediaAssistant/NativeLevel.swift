@@ -13,19 +13,6 @@ enum LevelChannel: String {
         }
     }
 
-    var osdKind: OSDController.Kind {
-        switch self {
-        case .brightness: return .brightness
-        case .volume: return .volume
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .brightness: return "亮度"
-        case .volume: return "音量"
-        }
-    }
 }
 
 /// 「原生式」16 档逻辑控制（另有 0 档：亮度全灭 / 静音）。
@@ -120,9 +107,6 @@ final class NativeLevel {
             let maxValue = self.maxima[self.defaultsKey(for: display)] ?? 100
             let target = Self.ddcValue(for: level, max: maxValue)
             _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: target, on: display.id)
-            DispatchQueue.main.async {
-                OSDController.show(self.channel.osdKind, value: level, total: Self.levelCount, on: display.id)
-            }
         }
     }
 

@@ -30,14 +30,7 @@ private struct MediaAssistantSettings: View {
                     Button("音量 +1") { MediaAssistantService.shared.volumeUp() }
                 }.padding(8)
             }
-            GroupBox("权限") {
-                HStack {
-                    Text("辅助功能权限")
-                    Spacer()
-                    Text(AXIsProcessTrusted() ? "已授予" : "未授予")
-                        .foregroundStyle(AXIsProcessTrusted() ? .green : .orange)
-                }.padding(8)
-            }
+            PermissionStatusView()
             Spacer()
         }
     }

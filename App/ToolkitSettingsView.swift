@@ -16,7 +16,7 @@ struct ToolkitSettingsView: View {
     private let appEntryCode = "__app__"
 
     private var modules: [ToolkitModule] {
-        ModuleRegistry.shared.modules(withAny: [.settings, .browserExtension])
+        ModuleRegistry.shared.modules(with: [.settings, .browserExtension])
     }
 
     var body: some View {

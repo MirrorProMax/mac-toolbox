@@ -283,11 +283,11 @@ struct WindowManager {
         AXValueGetValue(posVal, .cgPoint, &point)
         AXValueGetValue(sizeVal, .cgSize, &size)
         // Accessibility 坐标为左上原点、y 向下；转换为 Cocoa 坐标再计算。
-        return axToCocoa(CGRect(origin: point, size: size))
+        return flipY(CGRect(origin: point, size: size))
     }
 
     private static func setFrame(_ window: AXUIElement, _ cocoaRect: CGRect) {
-        let ax = cocoaToAX(cocoaRect)
+        let ax = flipY(cocoaRect)
         var point = ax.origin
         var size = ax.size
         let posVal = AXValueCreate(.cgPoint, &point)
@@ -299,7 +299,7 @@ struct WindowManager {
     /// 只写位置、保持窗口当前尺寸不变（避免再次触发尺寸夹断），供 `AdaptiveCenterManager` 复用。
     /// 传进来的矩形仅用其 origin 与 size 做 Cocoa -> AX 的 y 翻转。
     static func setPosition(_ window: AXUIElement, _ cocoaRect: CGRect) {
-        var point = cocoaToAX(cocoaRect).origin
+        var point = flipY(cocoaRect).origin
         let posVal = AXValueCreate(.cgPoint, &point)
         AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, posVal! as CFTypeRef)
     }
@@ -538,17 +538,8 @@ struct WindowManager {
 
     // MARK: - 坐标转换
 
-    /// Cocoa 坐标（左下原点，y 向上）-> Accessibility 坐标（左上原点，y 向下）。
-    private static func cocoaToAX(_ rect: CGRect) -> CGRect {
-        let primaryHeight = NSScreen.screens[0].frame.height
-        return CGRect(x: rect.origin.x,
-                      y: primaryHeight - (rect.origin.y + rect.height),
-                      width: rect.width,
-                      height: rect.height)
-    }
-
-    /// Accessibility 坐标 -> Cocoa 坐标。
-    private static func axToCocoa(_ rect: CGRect) -> CGRect {
+    /// Cocoa（左下原点）与 Accessibility（左上原点）的 y 翻转；两个方向公式相同。
+    private static func flipY(_ rect: CGRect) -> CGRect {
         let primaryHeight = NSScreen.screens[0].frame.height
         return CGRect(x: rect.origin.x,
                       y: primaryHeight - (rect.origin.y + rect.height),

@@ -11,13 +11,8 @@ final class KeyMonitor {
     private var runLoopSource: CFRunLoopSource?
     var isRunning = false
 
-    /// 累计拦截的按键次数（用于验证授权后拦截是否生效）。
-    private(set) var interceptedCount: Int = 0
-
     /// NX_SYSDEFINED = 14（Apple 键盘媒体键事件），CGEventType 未暴露命名常量。
     private let systemDefinedType = CGEventType(rawValue: 14)!
-
-    var onPermissionDenied: (() -> Void)?
 
     private init() {}
 
@@ -37,7 +32,6 @@ final class KeyMonitor {
                                           },
                                           userInfo: nil) else {
             NSLog("媒体助手: CGEventTap 建立失败（辅助功能未授权？）")
-            onPermissionDenied?()
             return
         }
         eventTap = tap
@@ -103,7 +97,6 @@ final class KeyMonitor {
             }
         }
 
-        interceptedCount += 1
         let direction: Int = (brightnessUp || volumeUp) ? 1 : -1
 
         if mute {

@@ -37,28 +37,22 @@ struct StatusItemSpec {
     let changeNotification: Notification.Name?
     /// 左键点击图标执行的功能。
     let onClick: () -> Void
-    /// 可选：图标的菜单。提供后左键改为弹菜单，onClick 不再直接触发。
-    let menuProvider: (() -> NSMenu)?
 
     init(symbolName: String, toolTip: String,
          enabledKey: String? = nil, enabledDefault: Bool = true,
          changeNotification: Notification.Name? = nil,
-         onClick: @escaping () -> Void,
-         menuProvider: (() -> NSMenu)? = nil) {
+         onClick: @escaping () -> Void) {
         self.symbolName = symbolName
         self.toolTip = toolTip
         self.enabledKey = enabledKey
         self.enabledDefault = enabledDefault
         self.changeNotification = changeNotification
         self.onClick = onClick
-        self.menuProvider = menuProvider
     }
 }
 
 /// 「浏览器扩展」能力的声明。宿主据此渲染统一的引导面板。
 struct BrowserExtensionSpec {
-    let browserName: String
-    let extensionName: String
     let detail: String
     let steps: [String]
     /// 相对仓库根目录的模块路径，用于展示与复制。
@@ -129,20 +123,10 @@ final class ModuleRegistry {
         self.modules = modules.sorted { $0.code < $1.code }
     }
 
-    func module(withCode code: String) -> ToolkitModule? {
-        modules.first { $0.code == code }
-    }
-
     /// 宿主按能力取模块：菜单、设置、图标、文件、扩展、生命周期都走这里。
-    /// 注意 OptionSet.contains 要求「包含传入的全部位」，只适合单一能力查询。
-    func modules(with capability: ModuleCapabilities) -> [ToolkitModule] {
-        modules.filter { $0.capabilities.contains(capability) }
-    }
-
-    /// 传入多项能力时取「拥有其中任意一项」的模块。
-    /// OptionSet.contains([.a, .b]) 要求同时具备 a 和 b，不适合设置窗口这类
-    /// 「有 .settings 或有 .browserExtension 就显示」的场景。
-    func modules(withAny capabilities: ModuleCapabilities) -> [ToolkitModule] {
+    /// 用交集判断「拥有其中任意一项」——不能用 contains，它对多值要求全部具备。
+    /// 单能力传入时两种语义等价。
+    func modules(with capabilities: ModuleCapabilities) -> [ToolkitModule] {
         modules.filter { !$0.capabilities.intersection(capabilities).isEmpty }
     }
 

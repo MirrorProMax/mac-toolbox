@@ -10,20 +10,19 @@
 - `build.sh` 扫描 manifest，`scripts/gen_modules.py` 收集选中模块源码并生成 `build/.generated/GeneratedModules.swift` 注册表（构建产物，不入库）。打包时用 `--modules 01,05` 指定要包含的模块；`Core` 自动包含。
 - **能力契约**：`App/ToolkitModule.swift` 的 `ModuleCapabilities` 定义六项能力：`.menu`（`MenuSpec`）、`.settings`（`SettingsSpec`）、`.fileHandling`（`FileHandlingSpec`）、`.statusItem`（`StatusItemSpec`）、`.browserExtension`（`BrowserExtensionSpec`）、`.lifecycle`（`LifecycleSpec`）。模块声明哪些能力就提供哪些 spec；复合模块声明多项即可。
 - **⚠️ Spec 属性必须显式标注可选类型**：协议里所有 spec 都是 `XxxSpec?`，协议扩展给了默认 `nil` 实现。模块类里若写 `let settingsSpec = SettingsSpec {...}`（Swift 推断为非可选 `SettingsSpec`），**不会覆盖协议要求**，而是静默落到协议扩展的默认 `nil`，导致菜单/设置/图标/文件全部消失且无编译错误。必须写成 `let settingsSpec: SettingsSpec? = ...`。同理 `menuSpec`、`statusItemSpec`、`lifecycleSpec`、`fileHandlingSpec`、`browserExtensionSpec`。
-- **⚠️ 多能力查询用 `modules(withAny:)`**：`OptionSet.contains([.a, .b])` 要求「同时具备 a 和 b」，不是「任一」。需要「有 a 或有 b」时用 `ModuleRegistry.modules(withAny: [.a, .b])`（交集非空判断），单能力查询才用 `modules(with:)`。
+- **⚠️ 多能力查询**：`OptionSet.contains([.a, .b])` 要求「同时具备 a 和 b」，不是「任一」。`ModuleRegistry.modules(with:)` 内部统一用交集非空判断，单值和多值传入都正确；不要在别处直接用 `contains` 传多值。
 - **新增功能 = 加模块**：建目录 + `manifest.json` + 实现 `ToolkitModule` 的类（声明 `capabilities` 并提供对应 spec）。禁止为新增功能修改 `App/` 宿主代码；禁止在宿主里硬编码功能编号或类名。新增能力时先在 `ModuleCapabilities` 加一项，再在宿主侧补 consumer。
 - **功能编号**写在模块的 `manifest.json` 和模块类的 `code` 属性里，菜单与设置统一加编号前缀。01–06 已分配，新增顺延。
 - 文件类功能实现 `App/FileFeature.swift` 的 `FileFeature` 协议，在所属模块的 `FileHandlingSpec` 中提供，拖放容器自动列出。
-- **跨模块共用代码必须放 `Modules/Core/`**（如窗口操作 `WindowManager`、配置 `Preferences`）。禁止在 feature 模块间直接互相引用，否则选择性打包会编译失败。
+- **跨模块共用代码必须放 `Modules/Core/`**（如窗口操作 `WindowManager`、配置 `Preferences`、设置面板公共 UI `SettingsUI.swift`、菜单项工厂 `MenuItemFactory.swift`）。禁止在 feature 模块间直接互相引用，否则选择性打包会编译失败。新增设置面板前先看 `SettingsUI.swift` 是否已有可复用组件（`NumberRow` / `PermissionStatusView` / `integerFormatter` / `settingsUnitNote`）。
 - 当前模块：
-  - `Modules/Core/` — 公共基础（配置、窗口操作、忽略列表、通知），始终编译
+  - `Modules/Core/` — 公共基础（配置、窗口操作、忽略列表、通知、设置 UI、菜单工厂），始终编译
   - `Modules/WindowReset/`（01）— 复位当前窗口
   - `Modules/AdaptiveCenter/`（02）— 自适应居中，复合模块：独立图标由宿主按 `.statusItem` 能力统一管理
   - `Modules/MediaAssistant/`（03）— 媒体助手（DDC + HomePod 恢复）
   - `Modules/MacExitLock/`（04）— 退出锁（拦截 ⌘Q）
   - `Modules/PDFWidthAligner/`（05）— PDF 宽度对齐（Python + PyMuPDF）
   - `Modules/SafariImageSaver/`（06）— Safari Option+点击保存图片扩展
-  - `Legacy/WindowResetter/` — 历史独立工程归档，不参与编译
 
 ## 2. 脱敏红线（必须遵守）
 
@@ -65,7 +64,6 @@
   2. `LICENSE`（或与根许可证保持一致并注明）
   3. 必要的 `.gitignore`
   4. 不依赖本机绝对路径的构建脚本
-- `Legacy/WindowResetter/.github/workflows/release.yml.example` 是历史发布工作流模板，改回 `.yml` 启用前必须核对 Secrets 名称为占位符，且不含任何真实凭据。
 - 整合层已落地在 `App/`（宿主外壳、能力契约、注册表驱动的总设置界面）；模块源码按 manifest 参与编译，不为整合而复制第二份。新增功能只加模块目录，不改 `App/`。
 - **签名身份必须稳定**：`build.sh` 优先用本机固定自签名证书 `MacToolkit Local Signing`（由 `scripts/setup-signing.sh` 生成，私钥只进钥匙串、禁止入库），其次才 ad-hoc。禁止把 ad-hoc 当默认发布方式——其 cdhash 每次构建都变，会让辅助功能等 TCC 授权静默失效、反复弹框。CI / 发布时用 `SIGN_IDENTITY` 指定 Developer ID 证书。
 - **安装位置固定**：`build.sh` 构建后自动安装到 `/Applications/Mac 工具箱.app` 并替换旧实例。TCC 授权同时绑定签名身份与 App 路径，禁止让用户从 `build/` 等临时目录运行正式 App，否则路径变化会导致授权再次失效。

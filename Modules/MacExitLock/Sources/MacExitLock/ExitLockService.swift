@@ -43,20 +43,12 @@ final class ExitLockService: NSObject, PreferencesCoordinator {
     }
 
     func menuItems() -> [NSMenuItem] {
-        var items: [NSMenuItem] = []
         let running = eventMonitor?.isRunning ?? false
-        let title = NSMenuItem(title: "退出锁 v\(appVersionString()) — \(running ? "保护中" : "未运行")", action: nil, keyEquivalent: "")
-        title.isEnabled = false
-        items.append(title)
-        items.append(item("打开设置…", #selector(openPreferences)))
-        items.append(item("打开诊断日志", #selector(openDiagnosticLog)))
-        return items
-    }
-
-    private func item(_ title: String, _ action: Selector) -> NSMenuItem {
-        let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        i.target = self
-        return i
+        return [
+            .info("退出锁 v\(appVersionString()) — \(running ? "保护中" : "未运行")"),
+            .action("打开设置…", target: self, action: #selector(openPreferences)),
+            .action("打开诊断日志", target: self, action: #selector(openDiagnosticLog)),
+        ]
     }
 
     // MARK: - PreferencesCoordinator

@@ -11,6 +11,8 @@
     "Diag.swift",
     "IgnoredAppsStore.swift",
     "IgnoredAppsSection.swift",
+    "SettingsUI.swift",
+    "MenuItemFactory.swift",
     "Notifications.swift"
   ],
   "resources": [],

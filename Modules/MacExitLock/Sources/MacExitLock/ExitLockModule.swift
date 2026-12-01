@@ -26,14 +26,7 @@ private struct ExitLockSettings: View {
                 Button("打开退出锁详细设置…") { ExitLockService.shared.showPreferences() }
                 Button("打开诊断日志") { ExitLockService.shared.showDiagnosticLog() }
             }
-            GroupBox("权限") {
-                HStack {
-                    Text("辅助功能权限")
-                    Spacer()
-                    Text(AXIsProcessTrusted() ? "已授予" : "未授予")
-                        .foregroundStyle(AXIsProcessTrusted() ? .green : .orange)
-                }.padding(8)
-            }
+            PermissionStatusView()
             Spacer()
         }
     }

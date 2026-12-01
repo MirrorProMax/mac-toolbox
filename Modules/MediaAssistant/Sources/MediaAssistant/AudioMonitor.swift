@@ -199,10 +199,6 @@ final class AudioMonitor {
         return "未接管"
     }
 
-    var currentOutputName: String {
-        deviceName(defaultOutputDevice()) ?? "未知"
-    }
-
     private func check(reason: String) {
         guard !busy else { return }
         busy = true

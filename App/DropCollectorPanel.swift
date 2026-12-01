@@ -79,8 +79,6 @@ final class DropCollectorPanel {
         panel.orderOut(nil)
         state.isTargeted = false
     }
-
-    var isVisible: Bool { panel.isVisible }
 }
 
 private struct DropCollectorView: View {

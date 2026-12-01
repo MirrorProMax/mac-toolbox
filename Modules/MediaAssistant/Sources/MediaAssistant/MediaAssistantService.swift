@@ -50,40 +50,24 @@ final class MediaAssistantService: NSObject {
     }
 
     func menuItems() -> [NSMenuItem] {
-        var items: [NSMenuItem] = []
-        let title = NSMenuItem(title: "媒体助手 v\(appVersion)", action: nil, keyEquivalent: "")
-        title.isEnabled = false
-        items.append(title)
+        var items: [NSMenuItem] = [.info("媒体助手 v\(appVersion)")]
 
         if let target = DisplayResolver.target() {
-            let display = NSMenuItem(title: "目标显示器: \(DisplayResolver.name(for: target.id))（光标）", action: nil, keyEquivalent: "")
-            display.isEnabled = false
-            items.append(display)
+            items.append(.info("目标显示器: \(DisplayResolver.name(for: target.id))（光标）"))
         }
-        let output = DisplayAudioGate.currentOutput()
-        let outputItem = NSMenuItem(title: "当前输出: \(output.name)", action: nil, keyEquivalent: "")
-        outputItem.isEnabled = false
-        items.append(outputItem)
-        let homePod = NSMenuItem(title: "HomePod 状态: \(AudioMonitor.shared.statusText)", action: nil, keyEquivalent: "")
-        homePod.isEnabled = false
-        items.append(homePod)
+        items.append(.info("当前输出: \(DisplayAudioGate.currentOutput().name)"))
+        items.append(.info("HomePod 状态: \(AudioMonitor.shared.statusText)"))
         items.append(.separator())
 
-        items.append(item("立即检查", #selector(checkNow)))
-        items.append(item("立即切回 HomePod", #selector(switchBack)))
+        items.append(.action("立即检查", target: self, action: #selector(checkNow)))
+        items.append(.action("立即切回 HomePod", target: self, action: #selector(switchBack)))
         items.append(.separator())
-        items.append(item("亮度 +1 档", #selector(brightnessUp)))
-        items.append(item("亮度 -1 档", #selector(brightnessDown)))
-        items.append(item("音量 +1 档", #selector(volumeUp)))
-        items.append(item("音量 -1 档", #selector(volumeDown)))
-        items.append(item("静音 / 恢复", #selector(toggleMute)))
+        items.append(.action("亮度 +1 档", target: self, action: #selector(brightnessUp)))
+        items.append(.action("亮度 -1 档", target: self, action: #selector(brightnessDown)))
+        items.append(.action("音量 +1 档", target: self, action: #selector(volumeUp)))
+        items.append(.action("音量 -1 档", target: self, action: #selector(volumeDown)))
+        items.append(.action("静音 / 恢复", target: self, action: #selector(toggleMute)))
         return items
-    }
-
-    private func item(_ title: String, _ action: Selector) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        item.target = self
-        return item
     }
 
     private func volumeDisplay() -> DisplayDevice? {

@@ -19,14 +19,13 @@ App/                  宿主层（稳定，新增功能时无需改动）
   build/.generated/GeneratedModules.swift  构建期生成（不入库）
 
 Modules/              功能模块，每个目录自带 manifest.json
-  Core/               公共基础（配置、窗口操作、忽略列表、通知），始终编译
+  Core/               公共基础（配置、窗口操作、忽略列表、通知、设置面板公共 UI），始终编译
   WindowReset/        01 复位当前窗口
   AdaptiveCenter/     02 自适应居中
   MediaAssistant/     03 媒体助手
   MacExitLock/        04 退出锁
   PDFWidthAligner/    05 PDF 宽度对齐
   SafariImageSaver/   06 Safari 图片保存
-Legacy/               历史独立工程归档（不参与编译）
 ```
 
 **核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只认识 `ToolkitModule` 协议声明的能力，不 import、不硬编码任何具体模块。因此：

@@ -10,8 +10,6 @@ final class SafariModule: ToolkitModule {
     let capabilities: ModuleCapabilities = [.browserExtension]
 
     let browserExtensionSpec: BrowserExtensionSpec? = BrowserExtensionSpec(
-        browserName: "Safari",
-        extensionName: "Option Click Saver",
         detail: "Safari 图片保存是 Safari Web Extension，无法并入菜单栏 App，需单独构建并在 Safari 中启用。",
         steps: [
             "进入 Modules/SafariImageSaver/OptionClickSaver",
