@@ -107,6 +107,11 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: adaptiveCenterKey)
     }
 
+    /// 供统一 App 菜单栏开关写入；写入后由 `ToolboxAdaptiveCenterDidChange` 通知刷新独立图标。
+    static func setAdaptiveCenter(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: adaptiveCenterKey)
+    }
+
     /// 首次启动时把默认值写入 UserDefaults，让偏好状态显式可见（`defaults read` 可查）。
     /// 已设置过（含用户手动关闭）时不做任何改动。
     static func registerAdaptiveCenterDefault() {

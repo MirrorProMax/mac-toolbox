@@ -1,6 +1,10 @@
 # Mac 工具箱 · MacToolkit
 
-一组 macOS 实用小工具的开源集合。每个工具都是独立模块，可单独构建使用；长期目标是把它们整合进同一个 App，成为该 App 的多套功能。
+一个 macOS 菜单栏 App，把多个实用小工具整合为同一个 App 的多套功能。**菜单栏常驻只有「工具箱」一个图标**；只有开启「自适应居中」时，才单独额外显示一个居中状态图标。
+
+当前已整合：窗口复位 / 自适应居中、媒体助手、Mac 退出锁、PDF 宽度对齐。Safari 图片保存因是 Safari Web Extension，仍需独立构建与启用，菜单中提供引导。
+
+> 所有模块均已脱敏：不含个人姓名、私人仓库地址、本机路径、设备标识或凭据。
 
 > 所有模块均已脱敏：不含个人姓名、私人仓库地址、本机路径、设备标识或凭据。
 
@@ -16,22 +20,26 @@
 
 每个模块都有独立的 `README.md`，包含功能说明、构建方式、权限要求与隐私说明。
 
-## 快速开始
-
-克隆仓库后进入对应模块目录，按该模块 README 构建。各模块互不依赖，可任选其一：
+## 构建统一 App
 
 ```bash
 git clone https://github.com/your-org/mac-toolkit.git
 cd mac-toolkit
-
-# 示例：构建窗口复位器
-cd Modules/WindowResetter && ./build.sh
-
-# 示例：构建 PDF 宽度对齐工具
-cd ../PDFWidthAligner && pip install -r requirements.txt
+./build.sh                  # 本机架构，产物：build/Mac 工具箱.app
+./build.sh --universal      # 发布用：arm64 + x86_64 双架构
 ```
 
-各模块构建脚本默认生成本地产物到模块内的 `build/` 或 `.build/`，这些目录已加入 `.gitignore`。
+构建会编译 `App/` 下的统一外壳与 `Modules/` 中可复用的 Swift 源码，并把 PDF 对齐脚本打包进 App。首次运行需在「系统设置 › 隐私与安全性 › 辅助功能」勾选「Mac 工具箱」。
+
+## 菜单栏与拖放
+
+- **主图标（工具箱）**：左键点击展开菜单，包含窗口复位、自适应居中开关、媒体助手、退出锁、设置、关于、退出。
+- **自适应居中图标**：仅在「自适应居中」开启时额外出现；点击复位当前窗口，右键可关闭该服务。
+- **拖入文件**：把 PDF / 文件夹拖到工具箱图标上，菜单栏下方会展开一个**文件收集容器**，可继续拖入多个文件；松手后点「选择要使用的功能」，从弹窗中选择处理方式（目前为 PDF 宽度对齐，后续可扩展）。容器不会依赖 Dock 图标。
+
+PDF 宽度对齐功能需要 Python 3 与 PyMuPDF：`python3 -m pip install --user pymupdf`。也可用环境变量 `MACTOOLKIT_PYTHON` 指定带 PyMuPDF 的 Python 路径。
+
+各模块也可按自身 README 单独构建；模块产物目录已加入 `.gitignore`。
 
 ## 权限与隐私
 
@@ -47,7 +55,17 @@ cd ../PDFWidthAligner && pip install -r requirements.txt
 ├── AGENT.md              # Agent / 维护者协作规范与脱敏红线
 ├── README.md             # 本文件
 ├── LICENSE               # MIT 许可证
-└── Modules/              # 各独立工具模块
+├── build.sh              # 统一 App 构建脚本
+├── App/                  # 统一 App 外壳：菜单栏、拖放容器、功能路由
+│   ├── main.swift
+│   ├── ToolkitAppDelegate.swift
+│   ├── MenuBarController.swift
+│   ├── DropCollectorPanel.swift
+│   ├── FileFeature.swift
+│   ├── PDFWidthAlignFeature.swift
+│   ├── MediaAssistantService.swift
+│   └── ExitLockService.swift
+└── Modules/              # 各功能模块源码（供统一 App 复用）
     ├── WindowResetter/
     ├── MediaAssistant/
     ├── MacExitLock/

@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+#
+# 编译并打包统一的「Mac 工具箱」菜单栏 App（无需 Xcode）。
+# 用法：
+#   ./build.sh                    按本机 CPU 架构编译（最快）
+#   ./build.sh --universal        编译 Universal 双架构（arm64 + x86_64）
+#   SIGN_IDENTITY="..." ./build.sh   指定 Developer ID 签名
+#
+set -eo pipefail
+
+ARCH_MODE="native"
+for arg in "$@"; do
+  case "$arg" in
+    --universal) ARCH_MODE="universal" ;;
+    -h|--help)
+      echo "用法：./build.sh [--universal]"
+      exit 0 ;;
+    *) echo "未知参数：$arg" >&2; exit 1 ;;
+  esac
+done
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_SRC="$ROOT/App"
+MOD="$ROOT/Modules"
+BUILD="$ROOT/build"
+APP_DIR="$BUILD/Mac 工具箱.app"
+CONTENTS="$APP_DIR/Contents"
+MACOS="$CONTENTS/MacOS"
+RESOURCES="$CONTENTS/Resources"
+EXEC="MacToolkit"
+
+APP_NAME="Mac 工具箱"
+BUNDLE_ID="com.example.mactoolkit.app"
+VERSION="1.0.0"
+BUILD_VERSION="1"
+MIN_OS="13.0"
+TARGET_ARCH="$(uname -m)"
+
+# 需要编译的模块源码（不含各模块自己的 main.swift / AppDelegate.swift / StatusBarController.swift）
+SOURCES=(
+  "$APP_SRC/main.swift"
+  "$APP_SRC/ToolkitAppDelegate.swift"
+  "$APP_SRC/MenuBarController.swift"
+  "$APP_SRC/DropCollectorPanel.swift"
+  "$APP_SRC/FileFeature.swift"
+  "$APP_SRC/PDFWidthAlignFeature.swift"
+  "$APP_SRC/MediaAssistantService.swift"
+  "$APP_SRC/ExitLockService.swift"
+  # 窗口复位器
+  "$MOD/WindowResetter/AboutView.swift"
+  "$MOD/WindowResetter/AdaptiveCenterManager.swift"
+  "$MOD/WindowResetter/Diag.swift"
+  "$MOD/WindowResetter/LoginItemManager.swift"
+  "$MOD/WindowResetter/Preferences.swift"
+  "$MOD/WindowResetter/SettingsView.swift"
+  "$MOD/WindowResetter/StageManagerDetector.swift"
+  "$MOD/WindowResetter/WindowManager.swift"
+  # 媒体助手
+  "$MOD/MediaAssistant/Sources/MediaAssistant/AudioMonitor.swift"
+  "$MOD/MediaAssistant/Sources/MediaAssistant/DDCController.swift"
+  "$MOD/MediaAssistant/Sources/MediaAssistant/DebugLog.swift"
+  "$MOD/MediaAssistant/Sources/MediaAssistant/DisplayAudioGate.swift"
+  "$MOD/MediaAssistant/Sources/MediaAssistant/DisplayResolver.swift"
+  "$MOD/MediaAssistant/Sources/MediaAssistant/HIDKeyMonitor.swift"
+  "$MOD/MediaAssistant/Sources/MediaAssistant/KeyMonitor.swift"
+  "$MOD/MediaAssistant/Sources/MediaAssistant/LevelKeyEngine.swift"
+  "$MOD/MediaAssistant/Sources/MediaAssistant/NativeLevel.swift"
+  "$MOD/MediaAssistant/Sources/MediaAssistant/OSDController.swift"
+  # 退出锁
+  "$MOD/MacExitLock/Sources/MacExitLock/BezelWindow.swift"
+  "$MOD/MacExitLock/Sources/MacExitLock/DiagnosticLog.swift"
+  "$MOD/MacExitLock/Sources/MacExitLock/EventMonitor.swift"
+  "$MOD/MacExitLock/Sources/MacExitLock/HealthMonitor.swift"
+  "$MOD/MacExitLock/Sources/MacExitLock/PreferencesWindow.swift"
+  "$MOD/MacExitLock/Sources/MacExitLock/Settings.swift"
+  "$MOD/MacExitLock/Sources/MacExitLock/Version.swift"
+)
+
+FRAMEWORKS=(
+  -framework AppKit -framework SwiftUI -framework CoreGraphics
+  -framework ApplicationServices -framework ServiceManagement
+  -framework Foundation -framework IOKit -framework CoreAudio
+  -framework AVFoundation -framework UniformTypeIdentifiers
+)
+
+mkdir -p "$BUILD"
+compile_one() {
+  local arch="$1" out="$2"
+  echo "==> 编译 Swift（$arch，macOS $MIN_OS+）"
+  swiftc -O -target "$arch-apple-macosx$MIN_OS" "${FRAMEWORKS[@]}" "${SOURCES[@]}" -o "$out"
+}
+
+if [ "$ARCH_MODE" = "universal" ]; then
+  TMP="$BUILD/.universal"
+  mkdir -p "$TMP"
+  compile_one arm64 "$TMP/arm64"
+  compile_one x86_64 "$TMP/x86_64"
+  lipo -create -output "$BUILD/$EXEC" "$TMP/arm64" "$TMP/x86_64"
+  echo "==> $(lipo -info "$BUILD/$EXEC")"
+else
+  compile_one "$TARGET_ARCH" "$BUILD/$EXEC"
+fi
+
+echo "==> 组装 .app 包"
+rm -rf "$APP_DIR"
+mkdir -p "$MACOS" "$RESOURCES"
+cp "$BUILD/$EXEC" "$MACOS/$EXEC"
+chmod +x "$MACOS/$EXEC"
+
+sed -e 's/$(EXECUTABLE_NAME)/'"$EXEC"'/g' \
+    -e 's/$(PRODUCT_NAME)/'"$APP_NAME"'/g' \
+    -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/'"$BUNDLE_ID"'/g' \
+    -e 's/$(MARKETING_VERSION)/'"$VERSION"'/g' \
+    -e 's/$(CURRENT_PROJECT_VERSION)/'"$BUILD_VERSION"'/g' \
+    -e 's/$(MACOSX_DEPLOYMENT_TARGET)/'"$MIN_OS"'/g' \
+    "$APP_SRC/Info.plist" > "$CONTENTS/Info.plist"
+
+# 随 App 打包 PDF 对齐脚本
+cp "$MOD/PDFWidthAligner/pdf_width_align.py" "$RESOURCES/pdf_width_align.py"
+
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+  echo "==> 签名（Developer ID：$SIGN_IDENTITY；Hardened Runtime + 时间戳）"
+  codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_DIR"
+else
+  echo "==> 签名（ad-hoc）"
+  codesign --force --deep --sign - "$APP_DIR"
+fi
+
+echo "==> 完成：$APP_DIR"
+echo "    首次运行后请到 系统设置 › 隐私与安全性 › 辅助功能 勾选「Mac 工具箱」。"

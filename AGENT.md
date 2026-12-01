@@ -6,6 +6,8 @@
 
 - 本仓库是一个**面向开源**的 macOS 工具集合（Monorepo），目标是把多个独立小工具逐步整合为一个 App 的多套功能。
 - 每个独立工具放在 `Modules/<模块名>/` 下，保留原有目录结构、构建脚本、README 与许可证。
+- 统一 App 外壳在 `App/`，构建脚本为根目录 `build.sh`；菜单栏常驻只有主图标，自适应居中按需额外显示图标。
+- 新增「文件类功能」时实现 `App/FileFeature.swift` 的 `FileFeature` 协议，并在 `FileFeatureRegistry` 注册；拖放容器会自动列出候选功能。
 - 当前模块：
   - `Modules/WindowResetter/` — 窗口复位器（Swift / AppKit，菜单栏工具）
   - `Modules/MediaAssistant/` — 媒体助手（Swift，音量/亮度 DDC 控制 + HomePod 输出恢复）
