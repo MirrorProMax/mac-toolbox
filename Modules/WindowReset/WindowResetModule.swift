@@ -14,12 +14,10 @@ final class WindowResetModule: ToolkitModule {
     /// 每次打开菜单重建，读到的始终是最新状态。
     lazy var menuSpec: MenuSpec? = MenuSpec { [weak self] in
         guard let self else { return [] }
-        let item = NSMenuItem(title: self.resetTitle,
-                              action: #selector(WindowResetModule.toggleReset), keyEquivalent: "")
-        item.state = Preferences.windowReset ? .on : .off
-        item.toolTip = "开关：控制菜单栏上「复位窗口」按钮的显示"
-        item.target = self
-        return [item]
+        let on = Preferences.windowReset
+        return [.toggle(on ? "复位窗口：已开启" : "复位窗口：已关闭",
+                        isOn: on, target: self, action: #selector(WindowResetModule.toggleReset),
+                        toolTip: "开关：控制菜单栏上「复位窗口」按钮的显示")]
     }
 
     // 必须显式标注 Optional：协议要求 SettingsSpec?，若让 Swift 推断成 SettingsSpec，
@@ -35,10 +33,6 @@ final class WindowResetModule: ToolkitModule {
         changeNotification: .toolboxWindowResetDidChange,
         onClick: { WindowManager.adjustCurrentWindow() }
     )
-
-    private var resetTitle: String {
-        Preferences.windowReset ? "复位窗口：已开启" : "复位窗口：已关闭"
-    }
 
     @objc private func toggleReset() {
         Preferences.setWindowReset(!Preferences.windowReset)

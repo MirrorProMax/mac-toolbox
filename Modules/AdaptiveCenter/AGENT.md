@@ -8,7 +8,7 @@
 - 源文件白名单：`AdaptiveCenterManager.swift`、`AdaptiveCenterModule.swift`、`AdaptiveCenterSettings.swift`。
 - 模块类 `AdaptiveCenterModule`：
   - `capabilities = [.menu, .settings, .lifecycle]`。**没有 `.statusItem`**——菜单栏上独立的复位小图标属于 #01，不在本模块内，不要加回来。
-  - `menuSpec`：单个带状态文案的开关项（`"✓ 自适应居中：开启（点此关闭）"` / `"自适应居中：关闭（点此开启）"`）；点击同时写偏好、调 `AdaptiveCenterManager.setEnabled`、发 `.toolboxAdaptiveCenterDidChange`。
+  - `menuSpec`：单个开关项，标题为 `"自适应居中：已开启"` / `"自适应居中：已关闭"`，**勾选状态必须走 `item.state = .on/.off`**（与 #01 一致，勾选显示在菜单最左侧）；不要在标题里手打 `✓`，否则勾选位置会和 #01 不一致。点击同时写偏好、调 `AdaptiveCenterManager.setEnabled`、发 `.toolboxAdaptiveCenterDidChange`。
   - `settingsSpec`：`AdaptiveCenterSettings()`。
   - `lifecycleSpec`：`start` 时按 `Preferences.adaptiveCenter` 调 `setEnabled`，`stop` 时 `setEnabled(false)`。
   - 三个 spec 均显式标注可选类型（`: MenuSpec?` 等），否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。

@@ -12,10 +12,10 @@ final class AdaptiveCenterModule: ToolkitModule {
 
     lazy var menuSpec: MenuSpec? = MenuSpec { [weak self] in
         guard let self else { return [] }
-        let item = NSMenuItem(title: self.adaptiveTitle,
-                              action: #selector(AdaptiveCenterModule.toggleAdaptive), keyEquivalent: "")
-        item.target = self
-        return [item]
+        let on = Preferences.adaptiveCenter
+        return [.toggle(on ? "自适应居中：已开启" : "自适应居中：已关闭",
+                        isOn: on, target: self, action: #selector(AdaptiveCenterModule.toggleAdaptive),
+                        toolTip: "开关：控制激活 / 跨屏时自动居中")]
     }
 
     let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(AdaptiveCenterSettings()) }
@@ -24,12 +24,6 @@ final class AdaptiveCenterModule: ToolkitModule {
         start: { AdaptiveCenterManager.shared.setEnabled(Preferences.adaptiveCenter) },
         stop: { AdaptiveCenterManager.shared.setEnabled(false) }
     )
-
-    private var adaptiveTitle: String {
-        Preferences.adaptiveCenter
-            ? "✓ 自适应居中：开启（点此关闭）"
-            : "自适应居中：关闭（点此开启）"
-    }
 
     @objc private func toggleAdaptive() {
         let next = !Preferences.adaptiveCenter

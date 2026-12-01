@@ -13,7 +13,7 @@
 
 ## 2. 关键交互约定（最容易被改错的地方）
 
-- **下拉菜单里的 `#01` 是「开关」，不是复位动作本身。** 它带勾选状态（`item.state = Preferences.windowReset ? .on : .off`），点它只切换 `Preferences.setWindowReset`，标题在「复位窗口：已开启/已关闭」间变化，tooltip 写明「开关：控制菜单栏上『复位窗口』按钮的显示」。
+- **下拉菜单里的 `#01` 是「开关」，不是复位动作本身。** 用 Core 的 `NSMenuItem.toggle(_:isOn:target:action:toolTip:)` 构造：勾选走 `item.state`（显示在菜单最左侧，与 #02 统一），点它只切换 `Preferences.setWindowReset`，标题在「复位窗口：已开启/已关闭」间变化，tooltip 写明「开关：控制菜单栏上『复位窗口』按钮的显示」。**禁止在标题里手打 `✓`**。
 - **复位动作由菜单栏上独立的 `macwindow` 小图标承担**——点击执行 `WindowManager.adjustCurrentWindow()`。图标位于工具箱主图标左边，由宿主 `StatusItemManager` 统一创建/移除。
 - 菜单项用 `lazy var menuSpec` + `[weak self]` 保证每次打开菜单重建、读到最新状态。
 - 独立图标的显隐由 `StatusItemSpec` 声明式驱动，模块内不要自己 new `NSStatusItem`：

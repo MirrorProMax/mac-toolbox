@@ -9,6 +9,7 @@
 - `sources` 是编译白名单（19 个文件）：**新增本目录的 Swift 文件必须同时登记到 `manifest.json` 的 `sources`**，否则不会参与编译。
 - 硬约束：**feature 模块之间禁止互相 import**。任何两个以上功能共用的代码必须下沉到这里（例如 #03 亮度与 #07 音量共用的 DDC/按键/音频引擎）。
 - 宿主不 import 本目录的类，但会调用本目录的 `Preferences`、`IgnoredAppsStore`、`MenuItemFactory`、`WindowManager` 等；改这些公开 API 要同步检查 `App/`。
+- 菜单里的「开关项」统一用 `NSMenuItem.toggle`：勾选靠 `state` 显示在菜单最左侧，标题只写「已开启 / 已关闭」。**任何模块都不要在标题里手打 `✓`**，否则勾选位置与 #01/#02 不一致。
 
 ## 2. 文件职责表
 
@@ -21,7 +22,7 @@
 | `IgnoredAppsStore.swift` | 忽略 App 列表的单例模型（`ObservableObject`），增删改查与持久化 | 设置 UI、#01、#02 |
 | `IgnoredAppsSection.swift` | 忽略列表的共享 SwiftUI 组件（按功能取 `IgnoreFeature`） | #01 #02 #04 的设置面板 |
 | `SettingsUI.swift` | `NumberRow` / `integerFormatter` / `settingsUnitNote` / `PermissionStatusView` | 所有设置面板 |
-| `MenuItemFactory.swift` | `NSMenuItem.info(_:)` / `.action(_:target:action:)` 工厂 | #03 #04 #07 菜单 |
+| `MenuItemFactory.swift` | `NSMenuItem.info(_:)` / `.action(_:target:action:)` / `.toggle(_:isOn:target:action:toolTip:)` 工厂 | #01 #02 #03 #04 #07 菜单 |
 | `DebugLog.swift` | HID 原始上报与跳档日志（`/tmp/media_assistant_hid_events.log`，上限 256KB 自动清） | #03 #07 按键引擎 |
 | `Diag.swift` | `os_log` 诊断（subsystem `com.example.mactoolkit.windowresetter`）+ 窗口 PID/CG 帧匹配 | #01 #02 |
 | `DDCController.swift` | 纯 IOKit DDC/CI：IOAVService I2C 读写、EDID 配对、VCP 读写 | #03 #07 |
