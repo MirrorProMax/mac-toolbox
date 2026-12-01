@@ -17,7 +17,7 @@
 - **跨模块共用代码必须放 `Modules/Core/`**（如窗口操作 `WindowManager`、配置 `Preferences`、设置面板公共 UI `SettingsUI.swift`、菜单项工厂 `MenuItemFactory.swift`）。禁止在 feature 模块间直接互相引用，否则选择性打包会编译失败。新增设置面板前先看 `SettingsUI.swift` 是否已有可复用组件（`NumberRow` / `PermissionStatusView` / `integerFormatter` / `settingsUnitNote`）。
 - 当前模块：
   - `Modules/Core/` — 公共基础（配置、窗口操作、忽略列表、通知、设置 UI、菜单工厂），始终编译
-  - `Modules/WindowReset/`（01）— 复位当前窗口
+  - `Modules/WindowReset/`（01）— 复位窗口
   - `Modules/AdaptiveCenter/`（02）— 自适应居中，复合模块：独立图标由宿主按 `.statusItem` 能力统一管理
   - `Modules/MediaAssistant/`（03）— 媒体助手（DDC + HomePod 恢复）
   - `Modules/MacExitLock/`（04）— 退出锁（拦截 ⌘Q）

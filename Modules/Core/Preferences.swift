@@ -12,7 +12,7 @@ enum Preferences {
     static let marginDefault = 245
     /// 「台前调度检测」开关（默认开启）：开 → 按系统台前调度状态决定是否预留；关 → 一律不预留。
     static let stageManagerDetectKey = "stageManagerDetectEnabled"
-    /// 复位当前窗口开关（决定工具箱菜单里是否显示「复位当前窗口」按钮）。
+    /// 复位窗口开关（决定工具箱菜单里是否显示「复位窗口」按钮）。
     static let windowResetKey = "windowReset"
     /// 自适应居中开关（常驻监听窗口激活 / 跨屏 / 拖动 / 拉伸）。
     static let adaptiveCenterKey = "adaptiveCenter"
@@ -95,10 +95,10 @@ enum Preferences {
         return NarrowWidthSource(rawValue: raw) ?? .halfScreenWidth
     }
 
-    /// 复位当前窗口开关的默认值（默认开启，菜单里显示复位按钮）。
+    /// 复位窗口开关的默认值（默认开启，菜单里显示复位按钮）。
     static let windowResetDefault = true
 
-    /// 复位当前窗口开关（默认开启）。键未写入过时按默认值处理。
+    /// 复位窗口开关（默认开启）。键未写入过时按默认值处理。
     static var windowReset: Bool {
         guard UserDefaults.standard.object(forKey: windowResetKey) != nil else {
             return windowResetDefault
@@ -223,7 +223,7 @@ enum Preferences {
     // MARK: - 忽略的 App
 
     /// 内置默认项：iPhone 镜像（`com.apple.ScreenContinuity`，运行时实测的 Bundle ID）。
-    /// 「自适应居中」不勾选（居中照常生效），「复位」勾选（点菜单栏图标不把它拉成大窗口）。
+    /// 只在复位例外列表里（点菜单栏图标不把它拉成大窗口），自适应居中照常生效。
     static let ignoredAppsDefault: [IgnoredApp] = [
         IgnoredApp(bundleID: "com.apple.ScreenContinuity",
                    name: "iPhone镜像",
@@ -256,9 +256,9 @@ enum Preferences {
     }
 
     /// 按 Bundle ID 查忽略规则；不在列表里返回 nil。
-    /// - Note: **列表优先级高于两个面积阈值** —— 列表里的 App 完全由复选框决定，
+    /// - Note: **列表优先级高于两个面积阈值** —— 列表里的 App 就是对应功能的例外，
     ///   「忽略自适应居中的窗口面积」/「忽略复位的窗口面积」都不再叠加，
-    ///   否则「不勾选 = 功能生效」会被按尺寸的一刀切悄悄覆盖。
+    ///   否则「不在列表 = 功能生效」会被按尺寸的一刀切悄悄覆盖。
     ///   未列入列表的 App 由调用方继续走面积规则。
     static func ignoredApp(for bundleID: String) -> IgnoredApp? {
         guard !bundleID.isEmpty else { return nil }
@@ -355,15 +355,15 @@ extension Preferences {
     }
 }
 
-/// 「忽略的 App」列表里的一项。两个布尔量的含义都是**勾选 = 该功能对此 App 不生效**。
+/// 「例外 App」列表里的一项。两个布尔量都是 **true = 该功能对此 App 不生效**。
 /// 以 Bundle ID 为唯一标识（`id`），比显示名稳定：系统本地化名、用户改 App 名都不会失效。
 struct IgnoredApp: Codable, Identifiable, Equatable {
     var bundleID: String
     /// 设置界面显示的名称（来自 `NSRunningApplication.localizedName` 或 App 包信息）。
     var name: String
-    /// 勾选：自适应居中不生效。
+    /// true：自适应居中不生效。
     var skipAdaptiveCenter: Bool
-    /// 勾选：手动复位（点菜单栏图标）不生效。
+    /// true：手动复位（点菜单栏图标）不生效。
     var skipReset: Bool
 
     var id: String { bundleID }

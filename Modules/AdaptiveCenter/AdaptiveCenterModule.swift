@@ -22,7 +22,7 @@ final class AdaptiveCenterModule: ToolkitModule {
 
     let statusItemSpec: StatusItemSpec? = StatusItemSpec(
         symbolName: "circle.grid.2x2",
-        toolTip: "自适应居中已开启 · 点击复位当前窗口",
+        toolTip: "自适应居中已开启 · 点击复位窗口",
         enabledKey: Preferences.adaptiveCenterKey,
         enabledDefault: Preferences.adaptiveCenterDefault,
         changeNotification: .toolboxAdaptiveCenterDidChange,

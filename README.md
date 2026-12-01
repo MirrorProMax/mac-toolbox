@@ -20,7 +20,7 @@ App/                  宿主层（稳定，新增功能时无需改动）
 
 Modules/              功能模块，每个目录自带 manifest.json
   Core/               公共基础（配置、窗口操作、忽略列表、通知、设置面板公共 UI），始终编译
-  WindowReset/        01 复位当前窗口
+  WindowReset/        01 复位窗口
   AdaptiveCenter/     02 自适应居中
   MediaAssistant/     03 媒体助手
   MacExitLock/        04 退出锁
@@ -61,14 +61,14 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 | 编号 | 功能 | 模块目录 |
 | --- | --- | --- |
-| 01 | 复位当前窗口 | `Modules/WindowReset` |
+| 01 | 复位窗口 | `Modules/WindowReset` |
 | 02 | 自适应居中 | `Modules/AdaptiveCenter` |
 | 03 | 媒体助手 | `Modules/MediaAssistant` |
 | 04 | 退出锁 | `Modules/MacExitLock` |
 | 05 | PDF 宽度对齐 | `Modules/PDFWidthAligner` |
 | 06 | Safari 图片保存 | `Modules/SafariImageSaver` |
 
-01 和 02 都带独立开关：01 开启时菜单才显示「复位当前窗口」按钮，02 开启时额外显示一个独立菜单栏图标。开关在各自的设置面板里；关闭时菜单会保留一个「点此开启」入口，不会找不到。
+01 和 02 都带独立开关：01 开启时菜单才显示「复位窗口」按钮，02 开启时额外显示一个独立菜单栏图标。开关在各自的设置面板里；关闭时菜单会保留一个「点此开启」入口，不会找不到。
 
 **设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 01~06 的面板只放各自模块的「是否启用」开关与业务参数。新增模块时，App 层设置无需新增任何项目。
 

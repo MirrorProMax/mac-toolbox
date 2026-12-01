@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// 01 复位当前窗口的设置面板。只保留与该功能相关的项。
+/// 01 复位窗口的设置面板。只保留与该功能相关的项。
 struct WindowResetSettings: View {
     private let areaFormatter = integerFormatter(min: 0, max: 100_000_000)
     private let pixelFormatter = integerFormatter(min: 0, max: 10000)
@@ -20,19 +20,19 @@ struct WindowResetSettings: View {
     var body: some View {
         Form {
             Section("开关") {
-                Toggle("复位当前窗口", isOn: $windowReset)
-                    .help("开启后菜单栏才显示「复位当前窗口」按钮；关闭时该按钮隐藏。")
+                Toggle("复位窗口", isOn: $windowReset)
+                    .help("开启后菜单栏才显示「复位窗口」按钮；关闭时该按钮隐藏。")
             }
 
             Section {
                 NumberRow("忽略复位的窗口面积", value: $ignoreResetArea,
                           formatter: areaFormatter, unit: "逻辑分辨率²",
                           help: "窗口宽×高不超过此值时，点复位图标对该窗口不生效。默认 240000；0 = 不启用。" + settingsUnitNote)
-                IgnoredAppsSection(features: [.reset])
+                IgnoredAppsSection(feature: .reset)
             } header: {
                 Text("复位规则")
             } footer: {
-                Text("勾选哪个，复位就对该 App 不生效。未列出的 App 仍按上面的面积规则跳过。")
+                Text("列表中的 App 不参与复位；未列出的 App 仍按上面的面积规则跳过。")
             }
 
             Section("窗口布局") {

@@ -39,11 +39,11 @@ struct AdaptiveCenterSettings: View {
                 NumberRow("忽略自适应居中的窗口面积", value: $ignoreArea,
                           formatter: areaFormatter, unit: "逻辑分辨率²",
                           help: "窗口宽×高不超过此值时，自适应居中对该窗口不生效。默认 240000；0 = 不启用。" + settingsUnitNote)
-                IgnoredAppsSection(features: [.adaptiveCenter])
+                IgnoredAppsSection(feature: .adaptiveCenter)
             } header: {
                 Text("例外")
             } footer: {
-                Text("勾选哪个，自适应居中就对该 App 不生效。未列出的 App 仍按上面的面积规则跳过。")
+                Text("列表中的 App 不参与自适应居中；未列出的 App 仍按上面的面积规则跳过。")
             }
         }
         .formStyle(.grouped)

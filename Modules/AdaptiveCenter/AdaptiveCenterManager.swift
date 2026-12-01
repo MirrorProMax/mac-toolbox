@@ -33,8 +33,8 @@ import Dispatch
 ///    主动把另一端也拉到对侧边缘，使窗口在该轴铺满可见区（垂直或水平，另一轴不变）。
 ///    垂直与水平各自用独立的状态机，一次双击只补一个方向。
 /// 8. **忽略的 App 优先于面积规则**：设置里「忽略的 App」列表中的条目，是否参与自适应居中
-///    完全由该行的「自适应居中」复选框决定（勾选 = 不参与），**不再叠加面积规则** ——
-///    否则「不勾选 = 照常居中」会被按尺寸的一刀切悄悄覆盖（默认 iPhone 镜像就属于这种情况）。
+///    完全由是否在「自适应居中」例外列表中决定（在列表 = 不参与），**不再叠加面积规则** ——
+///    否则「不在列表 = 照常居中」会被按尺寸的一刀切悄悄覆盖（默认 iPhone 镜像就属于这种情况）。
 ///    未列入列表的 App 才走面积规则：面积不超过「忽略自适应居中的窗口面积」阈值（默认 240000，
 ///    约 326×719 = 234394）的窗口，连同调度中心缩略窗口、系统小浮层、最小化窗口等一律透明跳过
 ///    （不居中、不补偿、不磁吸、不震动、不写位置），且**保持轮询状态** ——
@@ -329,7 +329,7 @@ final class AdaptiveCenterManager {
         case .skip:
             return nil
         case .listed:
-            break   // 显式列出的 App：由复选框决定，面积规则不再叠加
+            break   // 显式列出的 App：由例外列表决定，面积规则不再叠加
         case .unlisted:
             if let frame = WindowManager.getFrame(window),
                WindowManager.isIgnoredByArea(frame, for: .adaptiveCenter) { return nil }
@@ -474,7 +474,7 @@ final class AdaptiveCenterManager {
         // 整个服务透明跳过 —— 不写位置、不补偿、不吸附、不震动；
         // lastWindow / lastFrame / records 一律不动，退出调度中心回到原窗口时
         // 不会被误判为「首次激活」而居中。
-        // 只对「未列入忽略列表」的 App 生效：列表里的由复选框显式决定（见 TrackingRule）。
+        // 只对「未列入例外列表」的 App 生效：列表里的由例外规则显式决定（见 TrackingRule）。
         // 阈值只取「忽略自适应居中的窗口面积」，与复位那条互不影响。
         if case .unlisted = rule {
             if WindowManager.isIgnoredByArea(frame, for: .adaptiveCenter) {
@@ -949,7 +949,7 @@ final class AdaptiveCenterManager {
     /// 只做平移居中会保留左右缝隙。目标布局由 `WindowManager.targetFrame(for:)` 计算，
     /// 与手动复位共用同一份口径（含台前调度预留、最小宽度保底、竖屏自适应）。
     ///
-    /// 「忽略的 App」中勾选了「复位」的条目不参与：复位功能对这些 App 完全不生效，
+    /// 「例外 App」中属于复位列表的条目不参与：复位功能对这些 App 完全不生效，
     /// 居中服务也不能替它写尺寸。
     private func straightenToRememberedMode(_ window: AXUIElement,
                                             frame: CGRect,
