@@ -7,7 +7,7 @@ extension Notification.Name {
     static let toolboxWindowResetDidChange = Notification.Name("ToolboxWindowResetDidChange")
     /// 亮度控制（#03）开关变化：媒体运行时据此即时启停亮度键接管。
     static let toolboxBrightnessDidChange = Notification.Name("ToolboxBrightnessDidChange")
-    /// 音量控制（#07）开关变化：媒体运行时据此即时启停音量键与 HomePod 恢复。
+    /// 音量控制（#04）开关变化：媒体运行时据此即时启停音量键与 HomePod 恢复。
     static let toolboxVolumeDidChange = Notification.Name("ToolboxVolumeDidChange")
     /// 家庭灯亮度跟随（#03 内）开关变化：监听器据此即时启停快捷指令轮询。
     static let toolboxHomeLightFollowDidChange = Notification.Name("ToolboxHomeLightFollowDidChange")

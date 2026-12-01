@@ -38,7 +38,7 @@ enum Preferences {
     static let homeLightPollKey = "homeLightPollMs"
     /// 跟随的目标显示器稳定键（EDID vendor-serial）；空 = 光标所在显示器。
     static let homeLightDisplayKey = "homeLightDisplayKey"
-    /// 音量控制（#07）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
+    /// 音量控制（#04）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
     static let volumeEnabledKey = "volumeEnabled"
     /// 推出键锁屏（#08）开关：决定是否监听 K380 等外接键盘的推出键长按。
     static let ejectLockEnabledKey = "ejectLockEnabled"

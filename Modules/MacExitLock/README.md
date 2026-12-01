@@ -74,14 +74,14 @@
 | `Sources/MacExitLock/DiagnosticLog.swift` | Swift 源 | 诊断日志:`~/Library/Logs/MacExitLock/diagnostic.log` 追加落盘 + `NSLog`,供非开发用户取回 |
 | `Sources/MacExitLock/BezelWindow.swift` | Swift 源 | 屏幕中央进度条窗口(`BezelWindowController`) |
 | `Sources/MacExitLock/Settings.swift` | Swift 源 | `UserDefaults` 偏好封装(总开关/时长/排除列表) |
-| `Sources/MacExitLock/ExitLockModule.swift` | Swift 源 | 工具箱模块入口 + 总设置窗口里的 #04 设置面板（开关/时长/排除列表） |
+| `Sources/MacExitLock/ExitLockModule.swift` | Swift 源 | 工具箱模块入口 + 总设置窗口里的 #05 设置面板（开关/时长/排除列表） |
 | `Sources/MacExitLock/Version.swift` | Swift 源 | 从 Info.plist 读取版本号 |
 
 ## 后续可扩展方向
 
 - `⌘W` 误关窗防护(同 `⌘Q` 机制,独立开关) —— **未实现**
-- 应用排除列表(白名单反面:前台时暂停保护) —— **已实现**(工具箱总设置窗口 #04 面板管理,默认排除 `com.vmware.fusion`)
+- 应用排除列表(白名单反面:前台时暂停保护) —— **已实现**(工具箱总设置窗口 #05 面板管理,默认排除 `com.vmware.fusion`)
 - 非 QWERTY 布局自定义触发键 —— **未实现**
 - 登录自启 —— 归工具箱 App 层总设置，模块内不再单独提供
-- 偏好窗口 —— 已取消，设置直接渲染在工具箱总设置窗口的 #04 面板里
+- 偏好窗口 —— 已取消，设置直接渲染在工具箱总设置窗口的 #05 面板里
 - Intel (x86_64) 通用二进制支持 —— **待做**(`build.sh` 当前 `-target arm64-apple-macos13.0`,仅 Apple Silicon)

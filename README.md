@@ -23,18 +23,18 @@ Modules/              功能模块，每个目录自带 manifest.json
   WindowReset/        #01 复位窗口
   AdaptiveCenter/     #02 自适应居中
   BrightnessControl/  #03 亮度控制
-  MacExitLock/        #04 退出锁
-  PDFWidthAligner/    #05 PDF 宽度对齐
-  SafariImageSaver/   #06 Safari 图片保存
-  VolumeControl/      #07 音量控制
+  VolumeControl/      #04 音量控制
+  MacExitLock/        #05 退出锁
+  PDFWidthAligner/    #06 PDF 宽度对齐
+  SafariImageSaver/   #07 Safari 图片保存
   EjectLock/          #08 推出键锁屏
 ```
 
 **核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只认识 `ToolkitModule` 协议声明的能力，不 import、不硬编码任何具体模块。因此：
 
-- **打包时选模块**：`./build.sh --modules 01,05` 就得到只含这两个功能的 App。
+- **打包时选模块**：`./build.sh --modules 01,06` 就得到只含这两个功能的 App。
 - **新增功能 = 加模块**：建一个 `Modules/<名字>/`，写 `manifest.json`，让模块类声明能力与实现入口，App 层代码零改动。
-- **共用代码放 Core**：配置、忽略列表、窗口操作工具、以及 DDC/CI 显示控制、按键引擎、音频监听都在 `Modules/Core/`，任何编号组合都能独立编译。#03 与 #07 共用这套引擎，但各自有独立开关、菜单和设置，单独打包时不会接管对方的功能键。
+- **共用代码放 Core**：配置、忽略列表、窗口操作工具、以及 DDC/CI 显示控制、按键引擎、音频监听都在 `Modules/Core/`，任何编号组合都能独立编译。#03 与 #04 共用这套引擎，但各自有独立开关、菜单和设置，单独打包时不会接管对方的功能键。
 
 ## 能力体系：模块如何参与 App
 
@@ -53,9 +53,9 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 三种形态的现成范例：
 
-- **#05 PDF 宽度对齐**：`.fileHandling + .settings` —— 接收文件并处理。
+- **#06 PDF 宽度对齐**：`.fileHandling + .settings` —— 接收文件并处理。
 - **#01 复位窗口**：`.menu + .settings + .statusItem` —— 菜单里是开关，菜单栏上是独立复位按钮（复合）。
-- **#06 Safari 图片保存**：`.browserExtension` —— 扩展随工具箱一起构建并内嵌（`Contents/PlugIns/`），装一次 App 即可在 Safari 启用，宿主统一渲染引导。
+- **#07 Safari 图片保存**：`.browserExtension` —— 扩展随工具箱一起构建并内嵌（`Contents/PlugIns/`），装一次 App 即可在 Safari 启用，宿主统一渲染引导。
 
 ## 功能编号
 
@@ -66,15 +66,15 @@ Modules/              功能模块，每个目录自带 manifest.json
 | #01 | 复位窗口 | `Modules/WindowReset` |
 | #02 | 自适应居中 | `Modules/AdaptiveCenter` |
 | #03 | 亮度控制 | `Modules/BrightnessControl` |
-| #04 | 退出锁 | `Modules/MacExitLock` |
-| #05 | PDF 宽度对齐 | `Modules/PDFWidthAligner` |
-| #06 | Safari 图片保存 | `Modules/SafariImageSaver` |
-| #07 | 音量控制 | `Modules/VolumeControl` |
+| #04 | 音量控制 | `Modules/VolumeControl` |
+| #05 | 退出锁 | `Modules/MacExitLock` |
+| #06 | PDF 宽度对齐 | `Modules/PDFWidthAligner` |
+| #07 | Safari 图片保存 | `Modules/SafariImageSaver` |
 | #08 | 推出键锁屏 | `Modules/EjectLock` |
 
 #01 和 #02 都带独立开关：菜单里的 #01 是开关（带勾选状态），控制菜单栏上那个独立的「复位窗口」按钮是否显示——复位动作本身就在菜单栏上完成，菜单里不重复放按钮。#02 开关只控制自适应居中的后台监听。两处开关与各自设置面板里的 Toggle 同步。
 
-#03 与 #07 各自带独立开关：#03 管亮度键接管与平滑渐变，#07 管音量 / 静音键与 HomePod 自动切回。关掉其中一个不影响另一个；只打包一个模块时，另一个的键会放行给系统。
+#03 与 #04 各自带独立开关：#03 管亮度键接管与平滑渐变，#04 管音量 / 静音键与 HomePod 自动切回。关掉其中一个不影响另一个；只打包一个模块时，另一个的键会放行给系统。
 
 **#03 家庭灯亮度跟随**（默认关闭）：让「家庭」里某盏灯的亮度带动显示器亮度，支持区间映射（例如显示器 0~100 对应灯 30~100，灯 65% → 显示器 50%）。macOS 普通 App 无法直接读 HomeKit（需 Catalyst + 受限签名），因此借助系统自带的「快捷指令」：新建一条指令，添加「获取家庭状态 / Get the state of Home」→ 配件选目标灯（灯组选其中一盏）→ 状态选「亮度」，并把结果作为输出；在 #03 设置里点快捷指令按钮（弹出列表可按名称搜索，默认按名称排序）、选中这条指令、设定映射区间与轮询间隔（默认 1500ms）即可。工具只读灯、不回写，不会产生反馈回路。仅读取时需要 Mac 解锁；锁屏时状态显示错误但不会误改亮度。
 
@@ -93,16 +93,16 @@ git clone https://gitee.com/MirrorPro/mac-toolbox.git
 cd mac-toolkit
 
 ./build.sh                          # 全部模块，安装到 /Applications/Mac 工具箱.app
-./build.sh --modules 01,02,05       # 只打包指定模块
+./build.sh --modules 01,02,06       # 只打包指定模块
 ./build.sh --modules all --universal # 全部模块 + arm64/x86_64 双架构
 SIGN_IDENTITY="..." ./build.sh      # 指定 Developer ID 证书
 ```
 
-构建自动：解析清单 → 收集模块源码 → 生成注册表 → `swiftc` 编译 → 用固定证书签名 → 安装到「应用程序」（先退出旧实例再替换）。打包含 `#06` 时，脚本额外把 Safari 扩展编成 `.appex` 内嵌到 `Contents/PlugIns/`——**扩展随工具箱一起装，不再需要单独构建 OptionClickSaver.app**。扩展用 ad-hoc 签名，首次需在 Safari 开发者设置里勾「允许未签名扩展」。
+构建自动：解析清单 → 收集模块源码 → 生成注册表 → `swiftc` 编译 → 用固定证书签名 → 安装到「应用程序」（先退出旧实例再替换）。打包含 `#07` 时，脚本额外把 Safari 扩展编成 `.appex` 内嵌到 `Contents/PlugIns/`——**扩展随工具箱一起装，不再需要单独构建 OptionClickSaver.app**。扩展用 ad-hoc 签名，首次需在 Safari 开发者设置里勾「允许未签名扩展」。
 
 ### 分发定制版
 
-把「App 宿主（`App/` + `build.sh` + `scripts/`）+ 你需要的模块目录 + `Modules/Core/`」发给对方，对方执行 `./build.sh --modules 01,05` 即可生成只含这些功能的 App。`--modules` 接受任意有效编号组合（如只打包 `02,05` 得到「独立图标 + 文件处理」的复合形态；只打包 `06` 得到一个内嵌 Safari 扩展的纯容器 App）。Core 是公共基础，脚本始终自动包含，不需要写在 `--modules` 里。
+把「App 宿主（`App/` + `build.sh` + `scripts/`）+ 你需要的模块目录 + `Modules/Core/`」发给对方，对方执行 `./build.sh --modules 01,06` 即可生成只含这些功能的 App。`--modules` 接受任意有效编号组合（如只打包 `02,06` 得到「独立图标 + 文件处理」的复合形态；只打包 `07` 得到一个内嵌 Safari 扩展的纯容器 App）。Core 是公共基础，脚本始终自动包含，不需要写在 `--modules` 里。
 
 ### 代码签名与权限持久化（重要）
 
@@ -117,9 +117,9 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 
 ## 权限与隐私
 
-- 需要辅助功能权限：#01 复位、#02 自适应居中、#03 亮度控制（亮度键）、#04 退出锁（拦截 ⌘Q）、#07 音量控制（音量键）。#08 推出键锁屏的监听不需要辅助功能；仅当系统锁屏 API 不可用、回退到 ⌘⌃Q 时才需要。
+- 需要辅助功能权限：#01 复位、#02 自适应居中、#03 亮度控制（亮度键）、#05 退出锁（拦截 ⌘Q）、#04 音量控制（音量键）。#08 推出键锁屏的监听不需要辅助功能；仅当系统锁屏 API 不可用、回退到 ⌘⌃Q 时才需要。
 - #03 的家庭灯跟随不需要辅助功能，也不申请 HomeKit 权限：它调用系统「快捷指令」读取灯的亮度，首次运行对应快捷指令时按系统提示允许即可。
-- #06 Safari 扩展已内嵌在工具箱里，需在 Safari 设置中启用一次（首次勾「允许未签名扩展」）；#05 PDF 宽度对齐用原生 PDFKit 实现，已编译进 App，**无需 Python / PyMuPDF 等任何外部依赖**。
+- #07 Safari 扩展已内嵌在工具箱里，需在 Safari 设置中启用一次（首次勾「允许未签名扩展」）；#06 PDF 宽度对齐用原生 PDFKit 实现，已编译进 App，**无需 Python / PyMuPDF 等任何外部依赖**。
 - 所有模块默认不联网、不上传数据；偏好只存本机 `UserDefaults`。各模块隐私说明见其 README。
 
 ## 开源前须知

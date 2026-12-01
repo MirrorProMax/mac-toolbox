@@ -1,5 +1,5 @@
 {
-  "code": "07",
+  "code": "04",
   "name": "音量控制",
   "symbol": "speaker.wave.2",
   "summary": "用显示器 OSD 控制外接显示器音量与静音，HomePod 掉线后自动切回。",

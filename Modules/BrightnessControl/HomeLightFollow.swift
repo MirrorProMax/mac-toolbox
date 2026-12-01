@@ -237,7 +237,7 @@ final class HomeLightFollowService: ObservableObject {
     private func publish(_ text: String) {
         DispatchQueue.main.async {
             self.statusText = text
-            // 与 #03/#07 的媒体状态文件一致，便于命令行排查运行时状态。
+            // 与 #03/#04 的媒体状态文件一致，便于命令行排查运行时状态。
             try? text.write(toFile: "/tmp/mactoolkit_homelight_status.txt",
                             atomically: true, encoding: .utf8)
         }

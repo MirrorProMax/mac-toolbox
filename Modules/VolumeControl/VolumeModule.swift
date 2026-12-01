@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// #07 音量控制。能力：菜单 + 设置 + 生命周期。
+/// #04 音量控制。能力：菜单 + 设置 + 生命周期。
 /// 底层 DDC / 按键 / 音频监听在 Core，本模块只负责音量这一条通道（含 HomePod 恢复）。
 final class VolumeModule: ToolkitModule {
-    let code = "07"
+    let code = "04"
     let name = "音量控制"
     let symbolName = "speaker.wave.2"
     let summary = "用显示器 OSD 控制外接显示器音量与静音，HomePod 掉线后自动切回。"

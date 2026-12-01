@@ -1,4 +1,4 @@
-# Safari 图片保存（#06）
+# Safari 图片保存（#07）
 
 在 Safari 中**按住 `Option` 点击任意图片**，图片自动保存到：
 
@@ -9,9 +9,9 @@
 
 ## 扩展随工具箱一起装
 
-本模块没有独立 App。执行 `./build.sh`（含 `06` 或用 `all`）时，根构建脚本会把这里的原生扩展编成 `SafariExtension.appex` 内嵌到 `Mac 工具箱.app/Contents/PlugIns/`。装一次工具箱，扩展就跟着注册，无需单独构建。
+本模块没有独立 App。执行 `./build.sh`（含 `07` 或用 `all`）时，根构建脚本会把这里的原生扩展编成 `SafariExtension.appex` 内嵌到 `Mac 工具箱.app/Contents/PlugIns/`。装一次工具箱，扩展就跟着注册，无需单独构建。
 
-选择性打包不含 `06` 时不会内嵌该扩展。
+选择性打包不含 `07` 时不会内嵌该扩展。
 
 ### 首次在 Safari 启用
 

@@ -50,11 +50,11 @@
 - 写入走 `NativeLevel.brightness.setPercent(_:on:)`（Core 新增），与 `setLevel` 共用 `writeValue` 路径，因此平滑动画代际保护、`animatedValues` 续接都生效；百分比不量化成 16 档，灯连续变化时显示器也连续跟随。
 - 状态同时写 `/tmp/mactoolkit_homelight_status.txt`，便于命令行排障；用户态改开关后定时器会停。
 
-## 4. 双通道隔离（与 #07 的关系，最关键）
+## 4. 双通道隔离（与 #04 的关系，最关键）
 
 - `MediaLevelService.start(brightnessAvailable:, volumeAvailable:)` 用 `||` 取并集；`reconfigure()` 算 `brightnessOn = brightnessAvailable && Preferences.brightnessEnabled`、`volumeOn = volumeAvailable && Preferences.volumeEnabled`，生成 `Set<LevelChannel>` 同时赋给两个 monitor；未启用的通道事件放行给系统。
-- 本模块 `start(true, false)`（只登记亮度）；#07 `start(false, true)`；都打包则取并集。任一开关切换由对应通知触发 `reconfigure()`，**即时生效、无需重启**。
-- **只打包 #03**（`--modules 03`）时：音量/静音键放行给系统，`AudioMonitor`（HomePod）不启动，#07 菜单和设置不存在。
+- 本模块 `start(true, false)`（只登记亮度）；#04 `start(false, true)`；都打包则取并集。任一开关切换由对应通知触发 `reconfigure()`，**即时生效、无需重启**。
+- **只打包 #03**（`--modules 03`）时：音量/静音键放行给系统，`AudioMonitor`（HomePod）不启动，#04 菜单和设置不存在。
 - **不要**把服务简化成单一「媒体总开关」或无条件 start；`stop()` 不清 available 标志，依赖生命周期语义。
 
 ## 5. 可观测输出与验证
@@ -63,7 +63,7 @@
 - 状态文件 `/tmp/mactoolkit_media_status.txt`：每 2 秒刷新（`app / accessibility / eventTap / brightnessEnabled / volumeEnabled / targetDisplay / output / steps=...`）。
 - 跟随状态文件 `/tmp/mactoolkit_homelight_status.txt`：每次状态变化覆盖写入，例如「灯 65% → 显示器 50% · 12:30:05」「读取失败：Error: 此快捷指令需要解锁Mac。」。
 - HID 日志 `/tmp/media_assistant_hid_events.log`：原始 usage 与跳档时刻，超 256KB 自动清。
-- 验证：`./build.sh --modules 03`、`--modules 03,07`、`--modules all` 0 error/0 warning；外接屏上按亮度键平滑渐变（连发时新目标接管不跳回）、关闭开关后按键放行系统、单独打包 03 时音量键归系统。
+- 验证：`./build.sh --modules 03`、`--modules 03,04`、`--modules all` 0 error/0 warning；外接屏上按亮度键平滑渐变（连发时新目标接管不跳回）、关闭开关后按键放行系统、单独打包 03 时音量键归系统。
 
 ## 6. 权限与踩坑
 

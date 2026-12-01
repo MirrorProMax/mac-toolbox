@@ -46,7 +46,7 @@ BUILD_VERSION="1"
 MIN_OS="14.0"
 TARGET_ARCH="$(uname -m)"
 
-# Safari 扩展（#06）：作为内嵌 App Extension 编进工具箱，装一次 App 即可在 Safari 启用。
+# Safari 扩展（#07）：作为内嵌 App Extension 编进工具箱，装一次 App 即可在 Safari 启用。
 SAFARI_SRC="$MOD/SafariImageSaver/OptionClickSaver"
 SAFARI_APPEX="$CONTENTS/PlugIns/SafariExtension.appex"
 
@@ -54,12 +54,12 @@ echo "==> 解析模块清单（$MODULES_ARG）"
 python3 "$ROOT/scripts/gen_modules.py" \
   --modules "$MODULES_ARG" --out "$GEN" --root "$ROOT"
 
-# 本次是否包含 06（Safari 扩展）——决定要不要内嵌 appex。
+# 本次是否包含 07（Safari 扩展）——决定要不要内嵌 appex。
 INCLUDES_SAFARI=0
 if [ "$MODULES_ARG" = "all" ]; then
   INCLUDES_SAFARI=1
 else
-  case ",$MODULES_ARG," in *,06,*) INCLUDES_SAFARI=1 ;; esac
+  case ",$MODULES_ARG," in *,07,*) INCLUDES_SAFARI=1 ;; esac
 fi
 
 # App 宿主源码（固定）+ 生成注册表 + 各模块源码（来自清单）
@@ -125,7 +125,7 @@ while IFS=$'\t' read -r src name; do
   [ -n "$src" ] && cp "$src" "$RESOURCES/$name"
 done < "$GEN/resources.tsv"
 
-# 内嵌 Safari Web Extension（#06）：工具箱本身就是扩展容器，装一次 App 即可。
+# 内嵌 Safari Web Extension（#07）：工具箱本身就是扩展容器，装一次 App 即可。
 if [ "$INCLUDES_SAFARI" = "1" ]; then
   echo "==> 编译并内嵌 Safari 扩展（SafariExtension.appex）"
   APPEX="$SAFARI_APPEX"

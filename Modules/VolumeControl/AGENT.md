@@ -1,10 +1,10 @@
-# AGENT.md — #07 音量控制模块
+# AGENT.md — #04 音量控制模块
 
 本文件是 `Modules/VolumeControl/` 的模块级协作约定。改本模块或音频/DDC 引擎前先读完，并对照 `Modules/Core/AGENT.md` 与 `Modules/BrightnessControl/AGENT.md`。
 
 ## 1. 身份与接入
 
-- `manifest.json`：`code = "07"`、`name = "音量控制"`、`symbol = "speaker.wave.2"`、`kind = "feature"`、`moduleClass = "VolumeModule"`。
+- `manifest.json`：`code = "04"`、`name = "音量控制"`、`symbol = "speaker.wave.2"`、`kind = "feature"`、`moduleClass = "VolumeModule"`。
 - 源文件白名单只有 `VolumeModule.swift`（模块类 + 私有设置面板）。**底层逻辑不在本目录**，全部在 `Modules/Core/` 的 DDC/按键/音频引擎。
 - 模块类 `VolumeModule`：
   - `capabilities = [.menu, .settings, .lifecycle]`。
@@ -40,13 +40,13 @@
 
 - `MediaLevelService.start(brightnessAvailable:, volumeAvailable:)` 用 `||` 取并集；`reconfigure()` 算 `brightnessOn/volumeOn = available && Preferences.xxxEnabled`，`enabledChannels` 同时赋给两个 monitor；`AudioMonitor` **只在音量通道启用时启动**。
 - 本模块 `start(false, true)`（只登记音量）；#03 `start(true, false)`；都打包则取并集。开关切换由通知即时重配置。
-- **只打包 #07**（`--modules 07`）时：亮度键放行给系统，#03 菜单和设置不存在；HomePod 逻辑随 `volumeOn` 生效。
+- **只打包 #04**（`--modules 04`）时：亮度键放行给系统，#03 菜单和设置不存在；HomePod 逻辑随 `volumeOn` 生效。
 - **不要**把服务简化成单一「媒体总开关」或无条件 start。
 
 ## 5. 可观测输出与验证
 
 - 状态文件 `/tmp/mactoolkit_media_status.txt`（每 2s）：字段含 `volumeEnabled / output / steps=volume:x`；菜单 `audioStatusText` 显示 HomePod 状态。
-- 验证：`./build.sh --modules 07`、`--modules 03,07`、`--modules all` 0 error/0 warning；外接屏 + 回传音频下：音量键/静音键被接管、切到 HomePod 后音量键归系统、HomePod 掉线再上线自动切回、用户手动切走不抢回；单独打包 07 时亮度键归系统。
+- 验证：`./build.sh --modules 04`、`--modules 03,04`、`--modules all` 0 error/0 warning；外接屏 + 回传音频下：音量键/静音键被接管、切到 HomePod 后音量键归系统、HomePod 掉线再上线自动切回、用户手动切走不抢回；单独打包 04 时亮度键归系统。
 
 ## 6. 权限与踩坑
 
