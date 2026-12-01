@@ -1,0 +1,13 @@
+{
+  "code": "08",
+  "name": "推出键锁屏",
+  "symbol": "lock.circle",
+  "summary": "长按外接键盘（如 K380）的推出键锁屏，时长默认 1 秒。",
+  "kind": "feature",
+  "sources": [
+    "EjectKeyLock.swift",
+    "EjectLockModule.swift"
+  ],
+  "resources": [],
+  "moduleClass": "EjectLockModule"
+}

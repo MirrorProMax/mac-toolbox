@@ -26,6 +26,10 @@ enum Preferences {
     static let brightnessEnabledKey = "brightnessEnabled"
     /// 音量控制（#07）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
     static let volumeEnabledKey = "volumeEnabled"
+    /// 推出键锁屏（#08）开关：决定是否监听 K380 等外接键盘的推出键长按。
+    static let ejectLockEnabledKey = "ejectLockEnabled"
+    /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
+    static let ejectLockHoldKey = "ejectLockHoldMs"
     /// 平滑变化开关。
     static let smoothAnimationKey = "smoothAnimation"
     /// 平滑变化时长（毫秒，默认 200）。
@@ -148,6 +152,11 @@ enum Preferences {
     /// 亮度控制默认开启；音量控制默认开启。独立按键，互不影响。
     static let brightnessEnabledDefault = true
     static let volumeEnabledDefault = true
+    /// 推出键锁屏默认开启，长按时长默认 1000 毫秒（1 秒）。
+    static let ejectLockEnabledDefault = true
+    static let ejectLockHoldDefault = 1000
+    static let ejectLockHoldMin = 200
+    static let ejectLockHoldMax = 10000
 
     /// 亮度控制开关（默认开启）。
     static var brightnessEnabled: Bool {
@@ -173,6 +182,28 @@ enum Preferences {
     static func setVolumeEnabled(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: volumeEnabledKey)
         NotificationCenter.default.post(name: .toolboxVolumeDidChange, object: nil)
+    }
+
+    /// 推出键锁屏开关（默认开启；键未写入时按默认值处理）。
+    static var ejectLockEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: ejectLockEnabledKey) != nil else {
+            return ejectLockEnabledDefault
+        }
+        return UserDefaults.standard.bool(forKey: ejectLockEnabledKey)
+    }
+
+    /// 推出键长按锁屏时长（毫秒）。未写入取默认 1000，非法值收敛到 200~10000。
+    static var ejectLockHoldMs: Int {
+        guard UserDefaults.standard.object(forKey: ejectLockHoldKey) != nil else {
+            return ejectLockHoldDefault
+        }
+        let v = UserDefaults.standard.integer(forKey: ejectLockHoldKey)
+        return min(ejectLockHoldMax, max(ejectLockHoldMin, v))
+    }
+
+    static func setEjectLockEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: ejectLockEnabledKey)
+        NotificationCenter.default.post(name: .toolboxEjectLockDidChange, object: nil)
     }
 
     /// 平滑变化开关的默认值（默认开启）。
