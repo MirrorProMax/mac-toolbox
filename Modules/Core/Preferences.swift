@@ -12,7 +12,7 @@ enum Preferences {
     static let marginDefault = 245
     /// 「台前调度检测」开关（默认开启）：开 → 按系统台前调度状态决定是否预留；关 → 一律不预留。
     static let stageManagerDetectKey = "stageManagerDetectEnabled"
-    /// 复位窗口开关（决定工具箱菜单里是否显示「复位窗口」按钮）。
+    /// 复位窗口开关（决定菜单栏是否显示独立复位按钮）。
     static let windowResetKey = "windowReset"
     /// 自适应居中开关（常驻监听窗口激活 / 跨屏 / 拖动 / 拉伸）。
     static let adaptiveCenterKey = "adaptiveCenter"
@@ -95,7 +95,7 @@ enum Preferences {
         return NarrowWidthSource(rawValue: raw) ?? .halfScreenWidth
     }
 
-    /// 复位窗口开关的默认值（默认开启，菜单里显示复位按钮）。
+    /// 复位窗口开关的默认值（默认开启，菜单栏显示独立复位按钮）。
     static let windowResetDefault = true
 
     /// 复位窗口开关（默认开启）。键未写入过时按默认值处理。
@@ -108,6 +108,7 @@ enum Preferences {
 
     static func setWindowReset(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: windowResetKey)
+        NotificationCenter.default.post(name: .toolboxWindowResetDidChange, object: nil)
     }
 
     /// 自适应居中开关的默认值（默认开启）。
@@ -122,7 +123,7 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: adaptiveCenterKey)
     }
 
-    /// 供统一 App 菜单栏开关写入；写入后由 `ToolboxAdaptiveCenterDidChange` 通知刷新独立图标。
+    /// 供统一 App 菜单栏开关写入；写入后由 `ToolboxAdaptiveCenterDidChange` 通知刷新监听状态。
     static func setAdaptiveCenter(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: adaptiveCenterKey)
     }

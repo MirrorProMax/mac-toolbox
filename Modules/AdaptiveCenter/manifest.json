@@ -2,7 +2,7 @@
   "code": "02",
   "name": "自适应居中",
   "symbol": "circle.grid.2x2",
-  "summary": "激活或跨屏时自动居中，可单独显示一个菜单栏图标。",
+  "summary": "激活或跨屏时自动居中，居中时拉伸锁定中心。",
   "kind": "feature",
   "sources": [
     "AdaptiveCenterManager.swift",

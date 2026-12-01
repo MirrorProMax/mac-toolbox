@@ -22,7 +22,7 @@ struct AdaptiveCenterSettings: View {
                         NotificationCenter.default.post(name: .toolboxAdaptiveCenterDidChange, object: nil)
                     }
                 ))
-                .help("首次激活 / 跨屏自动居中；居中时拉伸锁定中心；拖进 / 拖出中心磁吸范围各震动一下。开启时菜单栏额外显示一个独立图标。")
+                .help("首次激活 / 跨屏自动居中；居中时拉伸锁定中心；拖进 / 拖出中心磁吸范围各震动一下。")
             }
 
             if adaptiveCenter {
