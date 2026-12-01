@@ -38,9 +38,22 @@ final class MenuBarController: NSObject {
     private func configureButton() {
         guard let button = statusItem.button else { return }
         let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
-        button.image = NSImage(systemSymbolName: "toolbox", accessibilityDescription: "Mac 工具箱")?
-            .withSymbolConfiguration(config)
-        button.image?.isTemplate = true
+        // "toolbox" 并非所有 macOS 版本都提供，按优先级挑选可用符号，最后回退到文字。
+        let candidates = ["wrench.and.screwdriver", "square.stack.3d.up", "square.grid.2x2"]
+        var chosen: NSImage?
+        for name in candidates {
+            if let image = NSImage(systemSymbolName: name, accessibilityDescription: "Mac 工具箱")?
+                .withSymbolConfiguration(config) {
+                chosen = image
+                break
+            }
+        }
+        if let image = chosen {
+            image.isTemplate = true
+            button.image = image
+        } else {
+            button.title = "工具箱"
+        }
         button.toolTip = "Mac 工具箱 — 点击打开功能菜单，拖入文件选择功能"
 
         // 透明覆盖视图同时接管点击与拖放（NSStatusBarButton 本身无法可靠注册拖放）。

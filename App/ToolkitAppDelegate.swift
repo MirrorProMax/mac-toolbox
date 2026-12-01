@@ -107,17 +107,9 @@ private final class AdaptiveCenterStatusItem {
         } else {
             item.button?.title = "居中"
         }
-        item.button?.toolTip = "自适应居中已开启 · 点击复位当前窗口，右键关闭"
+        item.button?.toolTip = "自适应居中已开启 · 点击复位当前窗口"
 
-        let menu = NSMenu()
-        let resetItem = NSMenuItem(title: "复位当前窗口", action: #selector(resetWindowFromAdaptiveIcon), keyEquivalent: "")
-        resetItem.target = self
-        let off = NSMenuItem(title: "关闭自适应居中", action: #selector(disable), keyEquivalent: "")
-        off.target = self
-        menu.items = [resetItem, .separator(), off]
-        item.menu = menu
-
-        // 左键点击直接复位；右键仍由 item.menu 处理。
+        // 该图标只做一件事：复位当前窗口。不挂菜单，所有菜单统一由工具箱图标提供。
         item.button?.sendAction(on: [.leftMouseUp])
         item.button?.target = self
         item.button?.action = #selector(resetWindowFromAdaptiveIcon)
@@ -125,11 +117,6 @@ private final class AdaptiveCenterStatusItem {
 
     @objc private func resetWindowFromAdaptiveIcon() {
         WindowManager.adjustCurrentWindow()
-    }
-
-    @objc private func disable() {
-        Preferences.setAdaptiveCenter(false)
-        NotificationCenter.default.post(name: .toolboxAdaptiveCenterDidChange, object: nil)
     }
 
     func remove() {
@@ -140,7 +127,7 @@ private final class AdaptiveCenterStatusItem {
 struct ToolkitAboutView: View {
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "toolbox").font(.system(size: 48))
+            Image(systemName: "wrench.and.screwdriver").font(.system(size: 48))
             Text("Mac 工具箱").font(.title.bold())
             Text("窗口复位 · 媒体助手 · 退出锁 · PDF 宽度对齐 · Safari 图片保存")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)

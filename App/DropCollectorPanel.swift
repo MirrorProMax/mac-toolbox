@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 final class DropCollectorState: ObservableObject {
     @Published var files: [URL] = []
     @Published var isTargeted = false
+    @Published var showFeaturePicker = false
 
     func add(_ urls: [URL]) {
         var seen = Set(files.map(\.absoluteString))
@@ -86,7 +87,6 @@ private struct DropCollectorView: View {
     @ObservedObject var state: DropCollectorState
     let onChoose: (FileFeature) -> Void
     let onCancel: () -> Void
-    @State private var showFeaturePicker = false
 
     private var available: [FileFeature] {
         FileFeatureRegistry.shared.available(for: state.files)
@@ -141,36 +141,17 @@ private struct DropCollectorView: View {
 
                 if !available.isEmpty {
                     Button {
-                        showFeaturePicker = true
+                        state.showFeaturePicker = true
                     } label: {
                         Label("选择要使用的功能（\(available.count)）", systemImage: "square.stack.3d.up")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .popover(isPresented: $showFeaturePicker, arrowEdge: .bottom) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("要用哪个功能处理这些文件？").font(.headline).padding(.bottom, 2)
-                            ForEach(available, id: \.id) { feature in
-                                Button {
-                                    showFeaturePicker = false
-                                    onChoose(feature)
-                                } label: {
-                                    HStack {
-                                        Image(systemName: feature.symbolName).frame(width: 20)
-                                        VStack(alignment: .leading) {
-                                            Text(feature.title)
-                                            Text(feature.detail).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .buttonStyle(.plain)
-                                .padding(8)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
-                            }
+                    .popover(isPresented: $state.showFeaturePicker, arrowEdge: .bottom) {
+                        FeaturePickerView(features: available) { feature in
+                            state.showFeaturePicker = false
+                            onChoose(feature)
                         }
-                        .padding(12)
-                        .frame(width: 300)
                     }
                 } else {
                     Text("这些文件暂无可用功能").font(.caption).foregroundStyle(.orange)
@@ -214,6 +195,39 @@ private struct DropCollectorView: View {
         group.notify(queue: .main) {
             completion(result.compactMap { $0 as? URL })
         }
+    }
+}
+
+/// 功能选择弹窗，单独拆出以避免 SwiftUI 在单个 body 内类型检查超时。
+private struct FeaturePickerView: View {
+    let features: [FileFeature]
+    let onPick: (FileFeature) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("要用哪个功能处理这些文件？")
+                .font(.headline)
+                .padding(.bottom, 2)
+            ForEach(features, id: \.id) { feature in
+                Button {
+                    onPick(feature)
+                } label: {
+                    HStack {
+                        Image(systemName: feature.symbolName).frame(width: 20)
+                        VStack(alignment: .leading) {
+                            Text(feature.title)
+                            Text(feature.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
+            }
+        }
+        .padding(12)
+        .frame(width: 300)
     }
 }
 
