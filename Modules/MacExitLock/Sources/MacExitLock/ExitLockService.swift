@@ -52,7 +52,7 @@ final class ExitLockService: NSObject, PreferencesCoordinator {
     func menuItems() -> [NSMenuItem] {
         let running = eventMonitor?.isRunning ?? false
         return [
-            .info("退出锁 v\(appVersionString()) — \(running ? "保护中" : "未运行")"),
+            .info("退出锁 · \(running ? "保护中" : "已关闭")"),
             .action("打开诊断日志", target: self, action: #selector(openDiagnosticLog)),
         ]
     }

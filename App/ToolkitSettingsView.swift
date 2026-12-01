@@ -88,7 +88,7 @@ struct ToolkitSettingsView: View {
     private var detail: some View {
         if selection.selectedCode == appEntryCode {
             detailPane(code: "App", title: "应用设置",
-                       summary: "整个工具箱的通用设置，与具体功能模块无关。",
+                       summary: "",
                        symbol: "gearshape") {
                 ToolkitGeneralSettingsView()
             }
@@ -98,7 +98,7 @@ struct ToolkitSettingsView: View {
                 capabilityPane(for: module)
             }
         } else {
-            Text("当前构建没有带设置项的模块。")
+            Text("没有可设置的模块")
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -117,7 +117,9 @@ struct ToolkitSettingsView: View {
                         Image(systemName: symbol).foregroundStyle(.secondary)
                         Text(title).font(.title2.bold())
                     }
-                    Text(summary).font(.callout).foregroundStyle(.secondary)
+                    if !summary.isEmpty {
+                        Text(summary).font(.callout).foregroundStyle(.secondary)
+                    }
                 }
             }
             Divider()
@@ -135,7 +137,7 @@ struct ToolkitSettingsView: View {
         } else if let settings = module.settingsSpec, let pane = settings.view() {
             pane
         } else {
-            Text("该模块没有可配置项。")
+            Text("没有可设置项")
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -149,7 +151,7 @@ private struct BrowserExtensionPane: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(spec.detail).foregroundStyle(.secondary)
 
-            GroupBox("启用步骤") {
+            GroupBox("启用") {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(spec.steps.enumerated()), id: \.offset) { index, step in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -162,7 +164,7 @@ private struct BrowserExtensionPane: View {
                 .padding(8)
             }
 
-            GroupBox("扩展位置（已随工具箱内置）") {
+            GroupBox("扩展位置") {
                 Text(spec.embeddedPath)
                     .font(.system(.callout, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)

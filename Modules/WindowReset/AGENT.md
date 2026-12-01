@@ -27,7 +27,7 @@
 | 分组 | 项目 | 键 / 默认值 | 说明 |
 | --- | --- | --- | --- |
 | 开关 | 复位窗口 Toggle | `windowResetKey` / `true` | 关闭时菜单栏独立图标隐藏 |
-| 复位规则 | 忽略复位的窗口面积 | `ignoreResetAreaKey` / `240000` | 宽×高 ≤ 此值不复位；0 = 不启用；单位逻辑分辨率² |
+| 复位规则 | 忽略复位的窗口面积 | `ignoreResetAreaKey` / `240000` | 小于此面积不复位；0 = 不限制；单位 pt² |
 | 复位规则 | 忽略的 App | 共享 `IgnoredAppsSection(feature: .reset)` | 列表中的 App 不复位；优先于面积规则 |
 | 窗口布局 | 竖屏自适应 | `portraitAdaptiveKey` / `false` | 高>宽时宽度取屏宽、左右不预留，下方两项失效 |
 | 窗口布局 | 窄窗口模式 | `narrowWidthSourceKey` / 0 | 0=屏幕宽度的一半，1=屏幕高度 |

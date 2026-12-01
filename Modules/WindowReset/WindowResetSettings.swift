@@ -21,41 +21,39 @@ struct WindowResetSettings: View {
         Form {
             Section("开关") {
                 Toggle("复位窗口", isOn: $windowReset)
-                    .help("开启后菜单栏才显示「复位窗口」按钮；关闭时该按钮隐藏。")
+                    .help("开启后在菜单栏显示复位按钮。")
             }
 
             Section {
                 NumberRow("忽略复位的窗口面积", value: $ignoreResetArea,
-                          formatter: areaFormatter, unit: "逻辑分辨率²",
-                          help: "窗口宽×高不超过此值时，点复位图标对该窗口不生效。默认 240000；0 = 不启用。" + settingsUnitNote)
+                          formatter: areaFormatter, unit: "pt²",
+                          help: "小于此面积的窗口不复位。0 = 不限制。" + settingsUnitNote)
                 IgnoredAppsSection(feature: .reset)
             } header: {
                 Text("复位规则")
-            } footer: {
-                Text("列表中的 App 不参与复位；未列出的 App 仍按上面的面积规则跳过。")
             }
 
             Section("窗口布局") {
                 Toggle("竖屏自适应", isOn: $portraitAdaptive)
-                    .help("屏幕高 > 宽时优先：宽度取屏幕宽度、左右不预留；下方选项均不生效。")
+                    .help("竖屏时占满屏宽，忽略下面的宽度设置。")
                 Picker("窄窗口模式", selection: $narrowWidthSourceRaw) {
                     Text("屏幕宽度的一半").tag(0)
                     Text("屏幕的高度").tag(1)
                 }.pickerStyle(.segmented)
                 NumberRow("最小宽度", value: $minimumWidth, formatter: pixelFormatter,
-                          unit: "逻辑分辨率", help: "宽模式宽度下限，默认 1710，优先级高于左右预留。" + settingsUnitNote)
+                          unit: "pt", help: "宽度下限，优先于左右预留。" + settingsUnitNote)
             }
 
             Section("台前调度") {
                 Toggle("台前调度检测", isOn: $stageManagerDetect)
-                    .help("开启：系统台前调度开启时左右预留；关闭：一律不预留。")
+                    .help("系统开启台前调度时，左右留出空白。")
                 NumberRow("左右预留", value: $margin, formatter: pixelFormatter,
-                          unit: "逻辑分辨率", help: "宽模式左右各预留该值，默认 245。" + settingsUnitNote)
+                          unit: "pt", help: "左右各留出该宽度。" + settingsUnitNote)
             }
 
             Section("窗口动画") {
                 Toggle("平滑变化", isOn: $smoothAnimation)
-                    .help("窗口移动与拉伸、#03 按键调节亮度都在设定时长内平滑完成；只改变到达方式，不影响布局与档位规则。")
+                    .help("窗口和亮度调节平滑过渡。")
                 if smoothAnimation {
                     NumberRow("动画时长", value: $animationDurationMs, formatter: msFormatter,
                               unit: "毫秒", help: "默认 200，范围 16~60000。")

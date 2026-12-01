@@ -8,7 +8,7 @@
 - 源文件白名单只有 `VolumeModule.swift`（模块类 + 私有设置面板）。**底层逻辑不在本目录**，全部在 `Modules/Core/` 的 DDC/按键/音频引擎。
 - 模块类 `VolumeModule`：
   - `capabilities = [.menu, .settings, .lifecycle]`。
-  - `menuSpec`：`音量控制 v1.0`、当前输出名、`audioStatusText`（HomePod 在线/掉线/未接管）、`volumeSummary()`；若 `volumeOn == false`，追加「当前已关闭，去设置里开启」并提前 return；否则给「立即检查」「立即切回 HomePod」及「音量 ±1 档」「静音/恢复」。每次打开菜单重建。
+  - `menuSpec`：`音量控制`、当前输出名、`audioStatusText`（HomePod 在线/掉线/未接管）、`volumeSummary()`；若 `volumeOn == false`，追加「已关闭」并提前 return；否则给「检查音频输出」「切回 HomePod」及「调高一档 / 调低一档」「静音/恢复」。每次打开菜单重建。
   - `settingsSpec`：`AnyView(VolumeSettings())`。
   - `lifecycleSpec`：`start: MediaLevelService.shared.start(brightnessAvailable: false, volumeAvailable: true)`、`stop: .stop()`。
   - 三个 spec 均显式标注可选类型（`: MenuSpec?` 等），否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
@@ -16,10 +16,10 @@
 ## 2. 设置面板（`VolumeSettings.swift`，在 VolumeModule.swift 内）
 
 - `Toggle("启用音量控制")` 绑定 `Preferences.volumeEnabledKey`（默认 `true`），`onChange` **必须调 `Preferences.setVolumeEnabled(value)`** 发 `.toolboxVolumeDidChange`，让 service 即时重配置。
-- `GroupBox("快捷操作")`：`音量 +1 / -1 / 静音 / 恢复`，直接调 `MediaLevelService`，不检查 `volumeOn`（与 #03 一致的差异）。
+- `GroupBox("快捷操作")`：`调高一档 / 调低一档 / 静音 / 恢复`，直接调 `MediaLevelService`，不检查 `volumeOn`（与 #03 一致的差异）。
 - `GroupBox("HomePod 自动切回")`：
   - 状态文案 `MediaLevelService.shared.audioStatusText`（`.callout`）。
-  - `立即检查` → `checkNow()`；`切回 HomePod` → `switchBack()`，失败弹 `NSAlert`（「HomePod 当前不可用」/「没有找到名称包含『HomePod』的音频输出设备。」）。注意菜单里的「立即切回 HomePod」走 `switchBackFromMenu`，静默失败不弹窗——两处行为有意不同。
+  - `检查输出` → `checkNow()`；`切回 HomePod` → `switchBack()`，失败弹 `NSAlert`（「未找到 HomePod」/「没有名称含『HomePod』的音频输出设备。」）。注意菜单里的「切回 HomePod」走 `switchBackFromMenu`，静默失败不弹窗——两处行为有意不同。
 - `PermissionStatusView()`。
 
 ## 3. 核心算法（在 `Modules/Core/`）

@@ -105,7 +105,7 @@ final class BezelWindowController: NSObject {
         containerView.layer?.borderWidth = 1
 
         // 标题文字
-        titleLabel = NSTextField(labelWithString: "⌘Q 长按中…松手取消")
+        titleLabel = NSTextField(labelWithString: "松手取消退出")
         titleLabel.font = NSFont.systemFont(ofSize: 14, weight: .medium)
         titleLabel.textColor = .white
         titleLabel.alignment = .center

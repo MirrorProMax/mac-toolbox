@@ -6,7 +6,7 @@ final class ExitLockModule: ToolkitModule {
     let code = "04"
     let name = "退出锁"
     let symbolName = "lock"
-    let summary = "拦截 Cmd+Q，需要确认后才退出，避免误操作。"
+    let summary = "长按 ⌘Q 才退出，防止误操作。"
     let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
     let menuSpec: MenuSpec? = MenuSpec { ExitLockService.shared.menuItems() }
@@ -67,7 +67,7 @@ private final class ExitLockSettingsState: ObservableObject {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.message = "选择要加入排除列表的 App"
+        panel.message = "选择要加入例外的 App"
         if panel.runModal() == .OK,
            let url = panel.url,
            let bid = Bundle(url: url)?.bundleIdentifier {
@@ -84,11 +84,11 @@ private struct ExitLockSettings: View {
     var body: some View {
         Form {
             Section("开关") {
-                Toggle("启用 Cmd+Q 防误触", isOn: Binding(
+                Toggle("退出确认", isOn: Binding(
                     get: { state.enabled },
                     set: { state.setEnabled($0) }
                 ))
-                .help("关闭后不再拦截 Cmd+Q。")
+                .help("关闭后按 ⌘Q 立即退出。")
             }
 
             Section("确认方式") {
@@ -100,7 +100,7 @@ private struct ExitLockSettings: View {
                         Text(String(format: "%.2f 秒", value)).tag(value)
                     }
                 }
-                .help("按住 Command+Q 达到该时长才确认退出。")
+                .help("按住 ⌘Q 达到此时长才退出。")
             }
 
             Section {
@@ -119,7 +119,7 @@ private struct ExitLockSettings: View {
                             Image(systemName: "minus.circle")
                         }
                         .buttonStyle(.borderless)
-                        .help("移除后恢复对该 App 的保护")
+                        .help("移除后恢复保护")
                     }
                 }
                 HStack(spacing: 10) {
@@ -127,9 +127,9 @@ private struct ExitLockSettings: View {
                     Button("加入其他 App…") { state.addOther() }
                 }
             } header: {
-                Text("不保护的 App")
+                Text("例外 App")
             } footer: {
-                Text("列表内的 App 处于前台时暂停保护；按 − 移除即恢复。")
+                Text("这些 App 在前台时不拦截 ⌘Q。")
             }
 
             Section("诊断") {

@@ -45,7 +45,7 @@ final class MenuBarController: NSObject {
         } else {
             button.title = "工具箱"
         }
-        button.toolTip = "Mac 工具箱 — 点击打开功能菜单，拖入文件选择功能"
+        button.toolTip = "点击打开功能菜单，拖入文件选择功能"
 
         let view = MenuBarDropTargetView(frame: button.bounds)
         view.autoresizingMask = [.width, .height]
@@ -71,7 +71,7 @@ final class MenuBarController: NSObject {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        let title = NSMenuItem(title: "Mac 工具箱 · 功能一览", action: nil, keyEquivalent: "")
+        let title = NSMenuItem(title: "功能一览", action: nil, keyEquivalent: "")
         title.isEnabled = false
         menu.addItem(title)
         menu.addItem(.separator())
@@ -92,7 +92,7 @@ final class MenuBarController: NSObject {
                     menu.addItem(parent)
                 }
             } else {
-                let item = NSMenuItem(title: "\(module.displayCode)  \(module.name) · 打开设置…",
+                let item = NSMenuItem(title: "\(module.displayCode)  \(module.name) · 设置…",
                                       action: #selector(showSettings), keyEquivalent: "")
                 item.target = self
                 menu.addItem(item)
@@ -134,7 +134,7 @@ final class MenuBarController: NSObject {
         alert.messageText = result.title
         alert.informativeText = result.message
         alert.alertStyle = result.isError ? .warning : .informational
-        alert.addButton(withTitle: "知道了")
+        alert.addButton(withTitle: "关闭")
         alert.runModal()
     }
 }

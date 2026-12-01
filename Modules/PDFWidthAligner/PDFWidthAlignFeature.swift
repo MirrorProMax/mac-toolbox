@@ -7,7 +7,7 @@ final class PDFWidthAlignFeature: FileFeature {
     let id = "pdf-width-align"
     let title = "PDF 宽度对齐"
     let symbolName = "rectangle.on.rectangle.angled"
-    let detail = "把 PDF 每页按最宽页等比对齐，输出到原文件同目录"
+    let detail = "按最宽页等比对齐每页，输出到原目录"
 
     func accepts(_ urls: [URL]) -> Bool {
         // 只要有 PDF 文件或文件夹就作为候选；实际过滤在引擎里完成。
@@ -38,6 +38,6 @@ final class PDFWidthAlignFeature: FileFeature {
 
     /// 供总设置窗口展示：原生实现，无外部依赖。
     static var dependencySummary: String {
-        "已就绪：PDF 处理能力已编译进 App，无需安装 Python 或 PyMuPDF。"
+        "已就绪，无需安装额外组件。"
     }
 }

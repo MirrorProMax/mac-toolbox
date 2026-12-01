@@ -14,13 +14,15 @@ final class EjectLockModule: ToolkitModule {
     lazy var menuSpec: MenuSpec? = MenuSpec { [weak self] in
         guard let self else { return [] }
         let svc = EjectKeyLock.shared
+        let hold = Preferences.ejectLockHoldMs
+        let holdText = hold % 1000 == 0 ? "\(hold / 1000) 秒" : "\(hold) 毫秒"
         var items: [NSMenuItem] = [
-            .info("推出键锁屏 v1.0"),
-            .info("推出键长按 \(Preferences.ejectLockHoldMs)ms 锁屏"),
-            .info("锁屏方式: \(svc.lockMethod)"),
+            .info("推出键锁屏"),
+            .info("长按 \(holdText) 锁屏"),
+            .info("锁屏方式：\(svc.lockMethod)"),
         ]
         if !Preferences.ejectLockEnabled {
-            items.append(.info("当前已关闭，去设置里开启"))
+            items.append(.info("已关闭"))
             return items
         }
         items.append(.separator())
@@ -49,14 +51,14 @@ private struct EjectLockSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("启用推出键锁屏", isOn: $enabled)
                 .onChange(of: enabled) { _, value in Preferences.setEjectLockEnabled(value) }
-                .help("开启后长按罗技 K380 等外接键盘的推出 / Eject 键即锁屏；关闭后推出键完全交给系统。")
+                .help("开启后长按外接键盘的推出键即可锁屏。")
 
             GroupBox("长按设置") {
                 VStack(alignment: .leading, spacing: 8) {
                     NumberRow("长按时长", value: $holdMs, formatter: msFormatter,
-                              unit: "毫秒", help: "按住推出键超过此时长即锁屏，默认 1000 毫秒（1 秒），范围 200~10000。",
+                              unit: "毫秒", help: "按住推出键达到此时长即锁屏。",
                               fieldWidth: 80)
-                    Text("按住不放只锁一次；短按（未达时长）松手不锁屏。")
+                    Text("按住只锁一次，短按不锁。")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(8)
             }
@@ -67,11 +69,11 @@ private struct EjectLockSettings: View {
                 }.padding(8)
             }
 
-            GroupBox("说明") {
+            GroupBox("锁屏方式") {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("锁屏方式: \(EjectKeyLock.shared.lockMethod)")
+                    Text(EjectKeyLock.shared.lockMethod)
                         .font(.callout)
-                    Text("推出键走 HID Consumer Control（0x0C:0xB8），不产生普通按键事件；首次使用如无反应，请确认键盘已连接。锁屏 API 为系统私有接口，动态查找，缺失时回退 ⌘⌃Q。")
+                    Text("如无反应，请确认键盘已连接。")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(8)
             }

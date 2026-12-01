@@ -8,7 +8,7 @@
 - 源文件白名单：`BrightnessModule.swift`（模块类 + 私有设置面板）与 `HomeLightFollow.swift`（家庭灯亮度跟随服务）。**DDC/按键/档位引擎在 `Modules/Core/`**。
 - 模块类 `BrightnessModule`：
   - `capabilities = [.menu, .settings, .lifecycle]`。
-  - `menuSpec`：`MenuSpec` 闭包内取 `MediaLevelService.shared`，显示 `亮度控制 v1.0`、目标显示器（光标所在屏名称）、`brightnessSummary()`；**若 `brightnessOn == false`，追加「当前已关闭，去设置里开启」并提前 return**（不显示操作项）；否则给「亮度 +1 档 / -1 档」两个动作。每次打开菜单重建，读到最新状态。
+  - `menuSpec`：`MenuSpec` 闭包内取 `MediaLevelService.shared`，显示 `亮度控制`、目标显示器（光标所在屏名称）、`brightnessSummary()`；**若 `brightnessOn == false`，追加「已关闭」并提前 return**（不显示操作项）；否则给「调亮一档 / 调暗一档」两个动作。每次打开菜单重建，读到最新状态。
   - `settingsSpec`：`AnyView(BrightnessSettings())`。
   - `lifecycleSpec`：`start:` 先 `MediaLevelService.shared.start(brightnessAvailable: true, volumeAvailable: false)`，再 `HomeLightFollowService.shared.start()`；`stop:` 反序停两者。两个服务互不依赖，跟随是否运行只看自己的开关。
   - 三个 spec 均显式标注可选类型（`: MenuSpec?` 等），否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
@@ -16,7 +16,7 @@
 ## 2. 设置面板（`BrightnessSettings.swift`，在 BrightnessModule.swift 内）
 
 - `Toggle("启用亮度控制")` 绑定 `Preferences.brightnessEnabledKey`（默认 `true`），`onChange` **必须调 `Preferences.setBrightnessEnabled(value)`**——单独改 `@AppStorage` 不会发 `.toolboxBrightnessDidChange`，运行中的 service 不会重配置。
-- `GroupBox("快捷操作")`：`亮度 +1 / 亮度 -1` 按钮直接调 `MediaLevelService.shared.brightnessUp/Down`（**不检查 `brightnessOn`**，即使开关关闭按钮仍可跳档；菜单则隐藏操作项，这是有意的差异）。
+- `GroupBox("快捷操作")`：`调亮一档 / 调暗一档` 按钮直接调 `MediaLevelService.shared.brightnessUp/Down`（**不检查 `brightnessOn`**，即使开关关闭按钮仍可跳档；菜单则隐藏操作项，这是有意的差异）。
 - `GroupBox("亮度变化")`：
   - `平滑变化` Toggle → `smoothAnimationKey`（默认 `true`），**与 #01 窗口动画共用**，帮助文字已注明。
   - 开启时 `NumberRow("动画时长", unit:"毫秒", fieldWidth:70)` → `animationDurationKey`（默认 200，范围 16~60000，越界回落 200）。

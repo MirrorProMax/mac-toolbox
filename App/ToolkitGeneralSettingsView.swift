@@ -10,13 +10,7 @@ struct ToolkitGeneralSettingsView: View {
                     get: { LoginItemManager.isEnabled },
                     set: { LoginItemManager.setLaunchAtLogin($0) }
                 ))
-                .help("随 macOS 登录自动启动整个 Mac 工具箱。这是 App 级设置，与单个功能是否启用无关。")
-            }
-
-            Section("说明") {
-                Text("功能模块（#01、#02 …）的启用开关与参数，请在左侧选择对应编号后设置。")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                .help("登录 Mac 时自动打开工具箱。")
             }
         }
         .formStyle(.grouped)

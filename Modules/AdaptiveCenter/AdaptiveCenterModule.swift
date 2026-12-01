@@ -15,7 +15,7 @@ final class AdaptiveCenterModule: ToolkitModule {
         let on = Preferences.adaptiveCenter
         return [.toggle(on ? "自适应居中：已开启" : "自适应居中：已关闭",
                         isOn: on, target: self, action: #selector(AdaptiveCenterModule.toggleAdaptive),
-                        toolTip: "开关：控制激活 / 跨屏时自动居中")]
+                        toolTip: "切换窗口或跨屏时自动居中")]
     }
 
     let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(AdaptiveCenterSettings()) }

@@ -27,7 +27,7 @@ struct IgnoredAppsSection: View {
 
     var body: some View {
         if visibleApps.isEmpty {
-            Text("暂无例外 App")
+            Text("没有例外 App")
                 .font(.caption).foregroundStyle(.secondary)
         } else {
             ForEach(visibleApps) { item in
@@ -42,25 +42,25 @@ struct IgnoredAppsSection: View {
                         Image(systemName: "minus.circle")
                     }
                     .buttonStyle(.borderless)
-                    .help("移除：恢复对该 App 生效")
+                    .help("移除后恢复对该 App 生效")
                 }
             }
         }
 
         Menu {
             if addCandidates.isEmpty {
-                Text("当前没有可添加的运行中 App")
+                Text("没有可添加的 App")
             } else {
                 ForEach(addCandidates) { app in
                     Button(app.name) { store.add(app, for: feature) }
                 }
             }
             Divider()
-            Button("从 .app 文件选择…") { addFromFile() }
+            Button("选择 App…") { addFromFile() }
         } label: {
             Label("添加例外 App", systemImage: "plus")
         }
-        .help("添加后该功能对该 App 不生效；移除即恢复")
+        .help("添加后该功能不再作用于该 App")
     }
 
     private func addFromFile() {
@@ -71,7 +71,7 @@ struct IgnoredAppsSection: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.message = "选择一个 App，加入例外列表"
+        panel.message = "选择要加入例外的 App"
         panel.prompt = "添加"
         guard panel.runModal() == .OK, let url = panel.url,
               let bundle = Bundle(url: url), let id = bundle.bundleIdentifier else { return }

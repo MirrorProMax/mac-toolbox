@@ -95,8 +95,7 @@ private struct DropCollectorView: View {
             HStack {
                 Image(systemName: "tray.and.arrow.down").font(.title2)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("文件收集容器").font(.headline)
-                    Text("松开鼠标放进文件，可继续拖入多个").font(.caption).foregroundStyle(.secondary)
+                    Text("拖入文件").font(.headline)
                 }
                 Spacer()
                 Button { onCancel() } label: {
@@ -110,7 +109,7 @@ private struct DropCollectorView: View {
                     .foregroundStyle(state.isTargeted ? Color.accentColor : Color.secondary.opacity(0.5))
                     .frame(height: 70)
                     .overlay(
-                        Text(state.isTargeted ? "松手即可放入" : "把文件拖到这里")
+                        Text(state.isTargeted ? "松开以添加" : "把文件拖到这里")
                             .font(.callout).foregroundStyle(.secondary)
                     )
                     .onDrop(of: [.fileURL], isTargeted: $state.isTargeted) { providers in
@@ -141,7 +140,7 @@ private struct DropCollectorView: View {
                     Button {
                         state.showFeaturePicker = true
                     } label: {
-                        Label("选择要使用的功能（\(available.count)）", systemImage: "square.stack.3d.up")
+                        Label("选择功能（\(available.count)）", systemImage: "square.stack.3d.up")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -152,7 +151,7 @@ private struct DropCollectorView: View {
                         }
                     }
                 } else {
-                    Text("这些文件暂无可用功能").font(.caption).foregroundStyle(.orange)
+                    Text("这些文件没有可用功能").font(.caption).foregroundStyle(.orange)
                 }
 
                 Button("清空") { state.clear() }.font(.caption)
@@ -203,7 +202,7 @@ private struct FeaturePickerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("要用哪个功能处理这些文件？")
+            Text("选择功能")
                 .font(.headline)
                 .padding(.bottom, 2)
             ForEach(features, id: \.id) { feature in

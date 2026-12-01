@@ -17,7 +17,7 @@ final class WindowResetModule: ToolkitModule {
         let on = Preferences.windowReset
         return [.toggle(on ? "复位窗口：已开启" : "复位窗口：已关闭",
                         isOn: on, target: self, action: #selector(WindowResetModule.toggleReset),
-                        toolTip: "开关：控制菜单栏上「复位窗口」按钮的显示")]
+                        toolTip: "显示或隐藏菜单栏复位按钮")]
     }
 
     // 必须显式标注 Optional：协议要求 SettingsSpec?，若让 Swift 推断成 SettingsSpec，
@@ -27,7 +27,7 @@ final class WindowResetModule: ToolkitModule {
     /// 菜单栏上的独立复位按钮：由 #01 开关控制显示，点击直接复位当前窗口。
     let statusItemSpec: StatusItemSpec? = StatusItemSpec(
         symbolName: "macwindow",
-        toolTip: "复位窗口 · 点击复位当前窗口",
+        toolTip: "点击复位当前窗口",
         enabledKey: Preferences.windowResetKey,
         enabledDefault: Preferences.windowResetDefault,
         changeNotification: .toolboxWindowResetDidChange,

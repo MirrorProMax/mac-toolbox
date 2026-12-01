@@ -21,12 +21,12 @@ final class PDFModule: ToolkitModule {
 private struct PDFSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("把 PDF 文件或文件夹拖到菜单栏工具箱图标，展开的收集容器会列出可用功能，选择 #05 即可处理。")
+            Text("把 PDF 或文件夹拖到菜单栏图标，选择 #05 即可处理。")
                 .foregroundStyle(.secondary)
             GroupBox("运行状态") {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(PDFWidthAlignFeature.dependencySummary).font(.callout)
-                    Text("输出文件保存在原文件同目录，命名为 <原名>_对齐宽度.pdf；已存在的输出默认跳过。")
+                    Text("输出与原文件同目录，命名为「原名_对齐宽度.pdf」。同名文件会跳过。")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(8)
             }

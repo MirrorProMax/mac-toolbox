@@ -19,7 +19,7 @@
 ## 2. 模块接入（`ExitLockModule.swift`）
 
 - `capabilities = [.menu, .settings, .lifecycle]`（**无 `.statusItem`**，工具箱不为其生成独立图标）。
-- `menuSpec`：`ExitLockService.shared.menuItems()` → 信息行 `退出锁 v<版本> — 保护中/未运行` + 「打开诊断日志」动作。
+- `menuSpec`：`ExitLockService.shared.menuItems()` → 信息行 `退出锁 · 保护中/已关闭` + 「打开诊断日志」动作。
 - `settingsSpec`：`AnyView(ExitLockSettings())`，通过 `GeneratedModules` → `ModuleRegistry` → `ToolkitSettingsView`（按 `.settings` 过滤）并入总设置窗口左侧的 `#04` 项；宿主在 `capabilityPane` 调 `settings.view()`。**本模块没有自己的 PreferencesWindow**。
 - `lifecycleSpec`：`start: ExitLockService.shared.start()`、`stop: .stop()`。
 - 三个 spec 均显式标注可选类型（`: MenuSpec?` 等），否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
@@ -27,9 +27,9 @@
 ## 3. 设置面板（`ExitLockSettings.swift`，在 ExitLockModule.swift 内）
 
 - 用 `@ObservedObject private var state = ExitLockSettingsState()`（命令行 swiftc 无 `@State` 宏插件）。
-- Section「开关」：`settings.enabled`（默认 `true`），setter 调 `reevaluateTapState()`。
+- Section「开关」：Toggle「退出确认」绑定 `settings.enabled`（默认 `true`），setter 调 `reevaluateTapState()`。
 - Section「确认方式」：`Picker` 遍历 `Settings.allowedDurations`（`stride 0.1...1.0 by 0.05`，19 档），`holdDuration` 默认 **0.5s**，读写 clamp `0.1...1.0`。
-- Section「不保护的 App」：逐条展示图标/名称/BundleID + 删除按钮；「加入当前 App」（跳过工具箱自身 Bundle ID）与「加入其他…」（NSOpenPanel 选 `.app` 读 Bundle ID）。默认排除 `com.vmware.fusion`（虚拟机键盘虚拟化与主动型 tap 不兼容）。增删改都触发 `reevaluateTapState()`。
+- Section「例外 App」：逐条展示图标/名称/BundleID + 删除按钮；「加入当前 App」（跳过工具箱自身 Bundle ID）与「加入其他 App…」（NSOpenPanel 选 `.app` 读 Bundle ID）。默认排除 `com.vmware.fusion`（虚拟机键盘虚拟化与主动型 tap 不兼容）。增删改都触发 `reevaluateTapState()`。
 - Section「诊断」：`showDiagnosticLog()`（Finder 选中日志文件）。
 - `PermissionStatusView()`（Core 提供，显示 `AXIsProcessTrusted()`）。
 - **不要**在这里放登录自启（App 层职责）。
@@ -54,7 +54,7 @@
 - `safetyTimer`：`holdDuration + 1.0s` 兜底强制取消。
 
 ### 进度浮层 `BezelWindow.swift`
-- 240×90 borderless 窗口，`level = .floating`、`ignoresMouseEvents = true`、圆角 16、黑色 alpha 0.72、标题「⌘Q 长按中…松手取消」+ 进度条。
+- 240×90 borderless 窗口，`level = .floating`、`ignoresMouseEvents = true`、圆角 16、黑色 alpha 0.72、标题「松手取消退出」+ 进度条。
 - **特意不含 `.canJoinAllSpaces` / `.fullScreenAuxiliary`**：跨 Space 的 floating 浮层会干扰 Electron App 的 hit-test（控件点不了）。
 - `show()` 用 `CATransaction.setDisableActions(true)` 把进度宽度归零，避免 0.25s 默认动画让进度条先出现在旧位置再缩回。
 - 显示器变化只 `adaptToScreenChange()` 重定位不重建；会话切换才 `rebuild()`（丢弃旧 window/layer/view，controller 对象不变，EventMonitor 的 weak 引用仍有效）。

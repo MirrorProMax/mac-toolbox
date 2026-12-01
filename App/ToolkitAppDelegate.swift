@@ -79,9 +79,7 @@ struct ToolkitAboutView: View {
         VStack(spacing: 12) {
             Image(systemName: "wrench.and.screwdriver").font(.system(size: 48))
             Text("Mac 工具箱").font(.title.bold())
-            Text("菜单栏单一入口，把选中的模块聚合成一套功能。")
-                .multilineTextAlignment(.center).foregroundStyle(.secondary)
-            Text("已启用模块：" + ModuleRegistry.shared.modules.map(\.name).joined(separator: "、"))
+            Text("已启用：" + ModuleRegistry.shared.modules.map(\.name).joined(separator: "、"))
                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Spacer()
         }

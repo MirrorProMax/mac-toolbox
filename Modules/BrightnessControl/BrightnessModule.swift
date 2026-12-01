@@ -12,21 +12,21 @@ final class BrightnessModule: ToolkitModule {
 
     let menuSpec: MenuSpec? = MenuSpec {
         let svc = MediaLevelService.shared
-        var items: [NSMenuItem] = [.info("亮度控制 v1.0")]
+        var items: [NSMenuItem] = [.info("亮度控制")]
         if let target = svc.targetDisplay() {
-            items.append(.info("目标显示器: \(DisplayResolver.name(for: target.id))（光标）"))
+            items.append(.info("目标显示器：\(DisplayResolver.name(for: target.id))（光标）"))
         }
         items.append(.info(svc.brightnessSummary()))
         if Preferences.homeLightFollowEnabled {
             items.append(.info("家庭灯跟随：" + HomeLightFollowService.shared.statusText))
         }
         if !svc.brightnessOn {
-            items.append(.info("当前已关闭，去设置里开启"))
+            items.append(.info("已关闭"))
             return items
         }
         items.append(.separator())
-        items.append(.action("亮度 +1 档", target: svc, action: #selector(MediaLevelService.brightnessUp)))
-        items.append(.action("亮度 -1 档", target: svc, action: #selector(MediaLevelService.brightnessDown)))
+        items.append(.action("调亮一档", target: svc, action: #selector(MediaLevelService.brightnessUp)))
+        items.append(.action("调暗一档", target: svc, action: #selector(MediaLevelService.brightnessDown)))
         return items
     }
 
@@ -65,22 +65,22 @@ private struct BrightnessSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("启用亮度控制", isOn: $enabled)
                 .onChange(of: enabled) { _, value in Preferences.setBrightnessEnabled(value) }
-                .help("开启后接管亮度键（F1/F2、K380 等）并显示菜单项；关闭后按键放行给系统。")
+                .help("开启后用亮度键调节外接显示器。")
 
             GroupBox("快捷操作") {
                 HStack(spacing: 10) {
-                    Button("亮度 +1") { MediaLevelService.shared.brightnessUp() }
-                    Button("亮度 -1") { MediaLevelService.shared.brightnessDown() }
+                    Button("调亮一档") { MediaLevelService.shared.brightnessUp() }
+                    Button("调暗一档") { MediaLevelService.shared.brightnessDown() }
                 }.padding(8)
             }
 
             GroupBox("亮度变化") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("平滑变化", isOn: $smoothAnimation)
-                        .help("按键调亮度时在设定时长内渐变到目标档位；关闭则瞬间跳变。与 #01 窗口动画共用此开关。")
+                        .help("亮度在设定时长内渐变。")
                     if smoothAnimation {
                         NumberRow("动画时长", value: $animationDurationMs, formatter: msFormatter,
-                                  unit: "毫秒", help: "默认 200，范围 16~60000。与 #01 窗口动画共用。",
+                                  unit: "毫秒", help: "16~60000 毫秒。",
                                   fieldWidth: 70)
                     }
                 }.padding(8)
@@ -94,9 +94,9 @@ private struct BrightnessSettings: View {
                             Preferences.setHomeLightFollowEnabled(value)
                         }
                     ))
-                    .help("读取「家庭」中某盏灯的亮度，按下面的映射自动调整显示器亮度；关闭后不再轮询。")
+                    .help("按灯的亮度自动调节显示器。")
 
-                    Text("macOS 普通 App 无法直接读取家庭配件（HomeKit 需要开发者签名）。请先在「快捷指令」建一条指令：添加「获取家庭状态 / Get the state of Home」→ 配件选目标灯（灯组选其中一盏）→ 状态选「亮度」，并把结果作为指令输出。本工具会定时读取这个 0~100 的数字。")
+                    Text("先在「快捷指令」中用「获取家庭状态」读取灯的亮度，并把 0~100 的结果作为指令输出。")
                         .font(.caption).foregroundStyle(.secondary)
 
                     SearchableShortcutPicker(
@@ -122,16 +122,15 @@ private struct BrightnessSettings: View {
                     }
 
                     NumberRow("灯最暗", value: $lampMin, formatter: percentFormatter, unit: "%",
-                              help: "灯亮度低于此值按显示器最暗处理。默认 30。", fieldWidth: 55)
+                              help: "低于此值按显示器最暗处理。", fieldWidth: 55)
                     NumberRow("灯最亮", value: $lampMax, formatter: percentFormatter, unit: "%",
-                              help: "灯亮度高于此值按显示器最亮处理。默认 100。", fieldWidth: 55)
+                              help: "高于此值按显示器最亮处理。", fieldWidth: 55)
                     NumberRow("显示器最暗", value: $displayMin, formatter: percentFormatter, unit: "%",
-                              help: "对应「灯最暗」时的显示器亮度。默认 0。", fieldWidth: 55)
+                              help: "「灯最暗」对应的显示器亮度。", fieldWidth: 55)
                     NumberRow("显示器最亮", value: $displayMax, formatter: percentFormatter, unit: "%",
-                              help: "对应「灯最亮」时的显示器亮度。默认 100。", fieldWidth: 55)
+                              help: "「灯最亮」对应的显示器亮度。", fieldWidth: 55)
                     NumberRow("读取间隔", value: $pollMs, formatter: pollFormatter, unit: "毫秒",
-                              help: "默认 1500，范围 300~10000。间隔越短越跟手，但会更频繁地运行快捷指令。",
-                              fieldWidth: 70)
+                              help: "300~10000 毫秒，越短越跟手。", fieldWidth: 70)
 
                     HStack(spacing: 8) {
                         Text(follow.statusText).font(.caption).foregroundStyle(.secondary)
@@ -186,7 +185,7 @@ private struct SearchableShortcutPicker: View {
             }
             .popover(isPresented: $isPresented, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
-                    TextField("搜索快捷指令…", text: $query)
+                    TextField("搜索快捷指令", text: $query)
                         .textFieldStyle(.roundedBorder)
 
                     ScrollView {

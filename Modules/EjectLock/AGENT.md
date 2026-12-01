@@ -8,7 +8,7 @@
 - 源文件白名单：`EjectKeyLock.swift`（HID 监听 + 长按计时 + 锁屏执行）、`EjectLockModule.swift`（模块类 + 设置面板）。新增文件必须登记到 `manifest.json`。
 - 模块类 `EjectLockModule`：
   - `capabilities = [.menu, .settings, .lifecycle]`。
-  - `menuSpec`：信息行（版本、长按时长、锁屏方式）+ 若开启则「立即锁屏」动作；关闭时只显示「当前已关闭，去设置里开启」。
+  - `menuSpec`：信息行（名称、长按时长、锁屏方式）+ 若开启则「立即锁屏」动作；关闭时只显示「已关闭」。
   - `settingsSpec`：`EjectLockSettings()`。
   - `lifecycleSpec`：`start: EjectKeyLock.shared.start()`、`stop: .stop()`。
   - 三个 spec 均显式标注可选类型（`: MenuSpec?` 等），否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
@@ -21,7 +21,7 @@
 | 开关 | 启用推出键锁屏 | `ejectLockEnabledKey` / `true` | `onChange` 必须调 `Preferences.setEjectLockEnabled`，发 `.toolboxEjectLockDidChange` 即时启停监听 |
 | 长按设置 | 长按时长 | `ejectLockHoldKey` / `1000`ms | `integerFormatter(200...10000)`；按住不放只锁一次，短按松手不锁 |
 | 快捷操作 | 立即锁屏按钮 | — | 直接调 `EjectKeyLock.lockScreen()` |
-| 说明 | 锁屏方式 + HID 说明 | — | 展示动态探测结果，说明推出键走 HID 0x0C:0xB8 |
+| 锁屏方式 | 探测结果 + 排障提示 | — | 展示动态探测结果；无反应时提示确认键盘已连接 |
 
 - 偏好键与 setter 定义在 `Modules/Core/Preferences.swift`，通知在 `Core/Notifications.swift`（跨模块共享配置必须放 Core）。
 

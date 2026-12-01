@@ -4,7 +4,7 @@ import AppKit
 /// 设置面板公共 UI。01 / 02 的数值行布局完全相同，统一放 Core 避免漂移。
 
 /// 所有长度 / 面积数值的单位说明。
-let settingsUnitNote = "所有长度 / 面积数值按 macOS 逻辑分辨率（点 pt）计算，Retina 屏 1 点 = 2 物理像素。"
+let settingsUnitNote = "长度和面积以屏幕点（pt）为单位。"
 
 /// 生成限定范围的整数输入格式化器。
 func integerFormatter(min: Int, max: Int) -> NumberFormatter {
@@ -51,9 +51,9 @@ struct PermissionStatusView: View {
     var body: some View {
         GroupBox("权限") {
             HStack {
-                Text("辅助功能权限")
+                Text("辅助功能")
                 Spacer()
-                Text(AXIsProcessTrusted() ? "已授予" : "未授予")
+                Text(AXIsProcessTrusted() ? "已授权" : "未授权")
                     .foregroundStyle(AXIsProcessTrusted() ? .green : .orange)
             }.padding(8)
         }
