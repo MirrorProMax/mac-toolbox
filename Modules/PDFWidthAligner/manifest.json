@@ -1,0 +1,15 @@
+{
+  "code": "05",
+  "name": "PDF 宽度对齐",
+  "symbol": "rectangle.on.rectangle.angled",
+  "summary": "把 PDF 每页按最宽页等比对齐，拖入文件即可使用。",
+  "kind": "feature",
+  "sources": [
+    "PDFWidthAlignFeature.swift",
+    "PDFModule.swift"
+  ],
+  "resources": [
+    "pdf_width_align.py"
+  ],
+  "moduleClass": "PDFModule"
+}

@@ -31,19 +31,13 @@ struct FileFeatureResult {
     }
 }
 
-/// 文件功能注册表。目前只有 PDF 宽度对齐；后续功能只需在此追加。
+/// 文件功能注册表：从各模块汇总，App 层不认识具体功能。
 final class FileFeatureRegistry {
     static let shared = FileFeatureRegistry()
-
-    private(set) var features: [FileFeature] = []
-
-    private init() {
-        features = [PDFWidthAlignFeature()]
-    }
 
     /// 按当前拖入的文件过滤出可用功能。
     func available(for urls: [URL]) -> [FileFeature] {
         guard !urls.isEmpty else { return [] }
-        return features.filter { $0.accepts(urls) }
+        return ModuleRegistry.shared.allFileFeatures().filter { $0.accepts(urls) }
     }
 }

@@ -1,21 +1,30 @@
 #!/usr/bin/env bash
 #
 # 编译并打包统一的「Mac 工具箱」菜单栏 App（无需 Xcode）。
+# 模块化构建：从 Modules/*/manifest.json 自动发现并组装模块。
+#
 # 用法：
-#   ./build.sh                    按本机 CPU 架构编译（最快）
-#   ./build.sh --universal        编译 Universal 双架构（arm64 + x86_64）
-#   SIGN_IDENTITY="..." ./build.sh   指定 Developer ID 签名
+#   ./build.sh                           打包全部模块（本机架构）
+#   ./build.sh --modules 01,02,05        只打包指定编号的模块
+#   ./build.sh --modules all --universal 全部模块 + Universal 双架构
+#   SIGN_IDENTITY="..." ./build.sh        指定 Developer ID 签名
 #
 set -eo pipefail
 
 ARCH_MODE="native"
-for arg in "$@"; do
-  case "$arg" in
-    --universal) ARCH_MODE="universal" ;;
+MODULES_ARG="all"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --universal) ARCH_MODE="universal"; shift ;;
+    --modules)
+      MODULES_ARG="${2:?--modules 后需给出模块编号，如 01,02 或 all}"
+      shift 2
+      ;;
+    --modules=*) MODULES_ARG="${1#--modules=}"; shift ;;
     -h|--help)
-      echo "用法：./build.sh [--universal]"
+      sed -n '2,12p' "$0"
       exit 0 ;;
-    *) echo "未知参数：$arg" >&2; exit 1 ;;
+    *) echo "未知参数：$1" >&2; exit 1 ;;
   esac
 done
 
@@ -23,6 +32,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_SRC="$ROOT/App"
 MOD="$ROOT/Modules"
 BUILD="$ROOT/build"
+GEN="$BUILD/.generated"
 APP_DIR="$BUILD/Mac 工具箱.app"
 CONTENTS="$APP_DIR/Contents"
 MACOS="$CONTENTS/MacOS"
@@ -36,47 +46,24 @@ BUILD_VERSION="1"
 MIN_OS="13.0"
 TARGET_ARCH="$(uname -m)"
 
-# 需要编译的模块源码（不含各模块自己的 main.swift / AppDelegate.swift / StatusBarController.swift）
+echo "==> 解析模块清单（$MODULES_ARG）"
+python3 "$ROOT/scripts/gen_modules.py" \
+  --modules "$MODULES_ARG" --out "$GEN" --root "$ROOT"
+
+# App 宿主源码（固定）+ 生成注册表 + 各模块源码（来自清单）
 SOURCES=(
   "$APP_SRC/main.swift"
   "$APP_SRC/ToolkitAppDelegate.swift"
-  "$APP_SRC/ToolboxFeature.swift"
-  "$APP_SRC/ToolkitSettingsView.swift"
+  "$APP_SRC/ToolkitModule.swift"
+  "$GEN/GeneratedModules.swift"
   "$APP_SRC/MenuBarController.swift"
   "$APP_SRC/DropCollectorPanel.swift"
   "$APP_SRC/FileFeature.swift"
-  "$APP_SRC/PDFWidthAlignFeature.swift"
-  "$APP_SRC/MediaAssistantService.swift"
-  "$APP_SRC/ExitLockService.swift"
-  # 窗口复位器
-  "$MOD/WindowResetter/AboutView.swift"
-  "$MOD/WindowResetter/AdaptiveCenterManager.swift"
-  "$MOD/WindowResetter/Diag.swift"
-  "$MOD/WindowResetter/LoginItemManager.swift"
-  "$MOD/WindowResetter/Preferences.swift"
-  "$MOD/WindowResetter/SettingsView.swift"
-  "$MOD/WindowResetter/StageManagerDetector.swift"
-  "$MOD/WindowResetter/WindowManager.swift"
-  # 媒体助手
-  "$MOD/MediaAssistant/Sources/MediaAssistant/AudioMonitor.swift"
-  "$MOD/MediaAssistant/Sources/MediaAssistant/DDCController.swift"
-  "$MOD/MediaAssistant/Sources/MediaAssistant/DebugLog.swift"
-  "$MOD/MediaAssistant/Sources/MediaAssistant/DisplayAudioGate.swift"
-  "$MOD/MediaAssistant/Sources/MediaAssistant/DisplayResolver.swift"
-  "$MOD/MediaAssistant/Sources/MediaAssistant/HIDKeyMonitor.swift"
-  "$MOD/MediaAssistant/Sources/MediaAssistant/KeyMonitor.swift"
-  "$MOD/MediaAssistant/Sources/MediaAssistant/LevelKeyEngine.swift"
-  "$MOD/MediaAssistant/Sources/MediaAssistant/NativeLevel.swift"
-  "$MOD/MediaAssistant/Sources/MediaAssistant/OSDController.swift"
-  # 退出锁
-  "$MOD/MacExitLock/Sources/MacExitLock/BezelWindow.swift"
-  "$MOD/MacExitLock/Sources/MacExitLock/DiagnosticLog.swift"
-  "$MOD/MacExitLock/Sources/MacExitLock/EventMonitor.swift"
-  "$MOD/MacExitLock/Sources/MacExitLock/HealthMonitor.swift"
-  "$MOD/MacExitLock/Sources/MacExitLock/PreferencesWindow.swift"
-  "$MOD/MacExitLock/Sources/MacExitLock/Settings.swift"
-  "$MOD/MacExitLock/Sources/MacExitLock/Version.swift"
+  "$APP_SRC/ToolkitSettingsView.swift"
 )
+while IFS= read -r line; do
+  [ -n "$line" ] && SOURCES+=("$line")
+done < "$GEN/sources.txt"
 
 FRAMEWORKS=(
   -framework AppKit -framework SwiftUI -framework CoreGraphics
@@ -88,7 +75,7 @@ FRAMEWORKS=(
 mkdir -p "$BUILD"
 compile_one() {
   local arch="$1" out="$2"
-  echo "==> 编译 Swift（$arch，macOS $MIN_OS+）"
+  echo "==> 编译 Swift（$arch，macOS $MIN_OS+，${#SOURCES[@]} 个源文件）"
   swiftc -O -target "$arch-apple-macosx$MIN_OS" "${FRAMEWORKS[@]}" "${SOURCES[@]}" -o "$out"
 }
 
@@ -117,32 +104,27 @@ sed -e 's/$(EXECUTABLE_NAME)/'"$EXEC"'/g' \
     -e 's/$(MACOSX_DEPLOYMENT_TARGET)/'"$MIN_OS"'/g' \
     "$APP_SRC/Info.plist" > "$CONTENTS/Info.plist"
 
-# 随 App 打包 PDF 对齐脚本
-cp "$MOD/PDFWidthAligner/pdf_width_align.py" "$RESOURCES/pdf_width_align.py"
+# 拷贝各模块声明的资源
+while IFS=$'\t' read -r src name; do
+  [ -n "$src" ] && cp "$src" "$RESOURCES/$name"
+done < "$GEN/resources.tsv"
 
-# 签名身份优先级：
-#   1) SIGN_IDENTITY 环境变量显式指定（发布时用 Developer ID）
-#   2) 钥匙串中的固定自签名证书（本地开发，保证 TCC 授权跨构建不失效）
-#   3) 兜底 ad-hoc（每次构建换哈希，辅助功能授权会反复失效，仅临时使用）
+# 签名身份优先级：指定证书 > 固定自签名证书 > ad-hoc
 LOCAL_SIGN_NAME="MacToolkit Local Signing"
 if [ -n "${SIGN_IDENTITY:-}" ]; then
-  echo "==> 签名（指定证书：$SIGN_IDENTITY；Hardened Runtime + 时间戳）"
+  echo "==> 签名（指定证书：$SIGN_IDENTITY）"
   codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_DIR"
-elif security find-identity -v -p codesigning "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null | grep -q "$LOCAL_SIGN_NAME" ||
-     security find-certificate -a -c "$LOCAL_SIGN_NAME" "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1; then
-  echo "==> 签名（固定自签名证书：$LOCAL_SIGN_NAME；TCC 授权跨构建稳定）"
+elif security find-certificate -a -c "$LOCAL_SIGN_NAME" "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1; then
+  echo "==> 签名（固定自签名证书；TCC 授权跨构建稳定）"
   codesign --force --deep --sign "$LOCAL_SIGN_NAME" "$APP_DIR"
 else
-  echo "==> 签名（ad-hoc，注意：辅助功能授权会随每次构建失效）"
-  echo "    运行 scripts/setup-signing.sh 生成本地固定证书可解决。"
+  echo "==> 签名（ad-hoc；辅助功能授权会随每次构建失效，建议运行 scripts/setup-signing.sh）"
   codesign --force --deep --sign - "$APP_DIR"
 fi
 echo "==> designated requirement:"
 codesign -d -r- "$APP_DIR" 2>&1 | grep designated
 
-# 安装到「应用程序」目录：让 App 像普通 macOS 应用一样出现在启动台/应用程序里。
-# TCC 授权还绑定 App 路径，固定装到 /Applications 才不会因运行位置变化而再次失效。
-# 先退出正在运行的旧实例（仅按 bundle id 精确匹配本 App），再替换，避免占用导致拷贝失败。
+# 安装到「应用程序」
 INSTALLED="/Applications/$APP_NAME.app"
 if pgrep -f "$APP_NAME.app/Contents/MacOS/$EXEC" >/dev/null 2>&1; then
   echo "==> 退出正在运行的旧实例"
@@ -154,4 +136,4 @@ rm -rf "$INSTALLED"
 cp -R "$APP_DIR" "$INSTALLED"
 
 echo "==> 完成：$INSTALLED"
-echo "    首次运行后请到 系统设置 › 隐私与安全性 › 辅助功能 勾选「Mac 工具箱」。"
+echo "    本次模块：$MODULES_ARG"

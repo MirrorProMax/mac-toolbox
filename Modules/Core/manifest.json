@@ -1,0 +1,18 @@
+{
+  "code": "00",
+  "name": "公共基础",
+  "symbol": "square.grid.2x2",
+  "summary": "所有模块共享的配置与工具。",
+  "kind": "core",
+  "sources": [
+    "Preferences.swift",
+    "StageManagerDetector.swift",
+    "Diag.swift",
+    "LoginItemManager.swift",
+    "IgnoredAppsStore.swift",
+    "IgnoredAppsSection.swift",
+    "Notifications.swift"
+  ],
+  "resources": [],
+  "moduleClass": null
+}

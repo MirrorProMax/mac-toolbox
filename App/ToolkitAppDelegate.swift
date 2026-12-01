@@ -1,69 +1,42 @@
 import AppKit
 import SwiftUI
 
+/// App 宿主：只负责注册模块、管理窗口，不认识任何具体功能。
+/// 功能的行为（菜单、设置、图标、监听）全部由 ModuleRegistry 中的模块自己实现。
 final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
-    private var adaptiveIcon: AdaptiveCenterStatusItem?
     private var settingsWC: NSWindowController?
     private var aboutWC: NSWindowController?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // 偏好默认值先固化，避免首次启动时的开关状态不一致。
         Preferences.registerAdaptiveCenterDefault()
         Preferences.registerWindowAreaDefaults()
         Preferences.registerIgnoredAppsDefault()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 由构建脚本生成的注册表装入本次编译包含的模块。
+        GeneratedModules.install(into: ModuleRegistry.shared)
+
         menuBarController = MenuBarController(appDelegate: self)
+        IgnoredAppsStore.shared.reload()
 
-        // 三个本地服务：媒体助手与退出锁共享主菜单栏，不各自创建图标。
-        MediaAssistantService.shared.start()
-        ExitLockService.shared.start()
-
-        // 「自适应居中」开启时单独增加一个图标；关闭时移除。
-        updateAdaptiveIcon()
-
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(adaptiveDidChange),
-            name: .toolboxAdaptiveCenterDidChange,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(adaptiveDidChange),
-            name: UserDefaults.didChangeNotification,
-            object: nil
-        )
+        // 启动所有模块；模块自行管理图标、监听器与权限。
+        for module in ModuleRegistry.shared.modules {
+            module.start()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        MediaAssistantService.shared.stop()
-        ExitLockService.shared.stop()
+        for module in ModuleRegistry.shared.modules {
+            module.stop()
+        }
         NotificationCenter.default.removeObserver(self)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettings()
         return true
-    }
-
-    // MARK: - 自适应居中独立图标
-
-    @objc private func adaptiveDidChange() {
-        updateAdaptiveIcon()
-    }
-
-    private func updateAdaptiveIcon() {
-        let enabled = Preferences.adaptiveCenter
-        AdaptiveCenterManager.shared.setEnabled(enabled)
-        if enabled && adaptiveIcon == nil {
-            adaptiveIcon = AdaptiveCenterStatusItem()
-        } else if !enabled && adaptiveIcon != nil {
-            adaptiveIcon?.remove()
-            adaptiveIcon = nil
-        }
     }
 
     // MARK: - 窗口
@@ -95,48 +68,18 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// 自适应居中独立菜单栏图标：仅在开关打开时存在。
-private final class AdaptiveCenterStatusItem {
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-
-    init() {
-        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-        if let image = NSImage(systemSymbolName: "circle.grid.2x2", accessibilityDescription: "自适应居中")?
-            .withSymbolConfiguration(config) {
-            image.isTemplate = true
-            item.button?.image = image
-        } else {
-            item.button?.title = "居中"
-        }
-        item.button?.toolTip = "自适应居中已开启 · 点击复位当前窗口"
-
-        // 该图标只做一件事：复位当前窗口。不挂菜单，所有菜单统一由工具箱图标提供。
-        item.button?.sendAction(on: [.leftMouseUp])
-        item.button?.target = self
-        item.button?.action = #selector(resetWindowFromAdaptiveIcon)
-    }
-
-    @objc private func resetWindowFromAdaptiveIcon() {
-        WindowManager.adjustCurrentWindow()
-    }
-
-    func remove() {
-        NSStatusBar.system.removeStatusItem(item)
-    }
-}
-
 struct ToolkitAboutView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "wrench.and.screwdriver").font(.system(size: 48))
             Text("Mac 工具箱").font(.title.bold())
-            Text("窗口复位 · 媒体助手 · 退出锁 · PDF 宽度对齐 · Safari 图片保存")
+            Text("菜单栏单一入口，把选中的模块聚合成一套功能。")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
-            Text("菜单栏单一入口，把常用小工具聚合成一套功能。")
+            Text("已启用模块：" + ModuleRegistry.shared.modules.map(\.name).joined(separator: "、"))
                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Spacer()
         }
         .padding(24)
-        .frame(width: 340, height: 220)
+        .frame(width: 360, height: 220)
     }
 }

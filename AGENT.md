@@ -4,18 +4,22 @@
 
 ## 1. 仓库定位
 
-- 本仓库是一个**面向开源**的 macOS 工具集合（Monorepo），目标是把多个独立小工具逐步整合为一个 App 的多套功能。
-- 每个独立工具放在 `Modules/<模块名>/` 下，保留原有目录结构、构建脚本、README 与许可证。
-- 统一 App 外壳在 `App/`，构建脚本为根目录 `build.sh`；菜单栏常驻只有主图标，自适应居中按需额外显示图标。
-- **功能编号体系**：每套功能在 `App/ToolboxFeature.swift` 的 `ToolboxFeature` 枚举里有唯一编号（01–06），菜单、总设置窗口、文件功能选择弹窗共用，禁止在别处硬编码编号。新增功能时在此追加 case，编号顺延，并同步更新菜单与设置面板。
-- 总设置窗口 `App/ToolkitSettingsView.swift` 左侧按编号列出功能，右侧显示对应设置；菜单和设置中的编号必须一致。
-- 新增「文件类功能」时实现 `App/FileFeature.swift` 的 `FileFeature` 协议，并在 `FileFeatureRegistry` 注册；拖放容器会自动列出候选功能，其编号取自 `ToolboxFeature`。
+- 本仓库是一个**面向开源**的 macOS 菜单栏 App，采用**宿主 + 可插拔模块**架构。
+- `App/` 是宿主层，**稳定不变**：只依赖 `ToolkitModule` 协议，不 import 任何具体模块。菜单、设置窗口、文件功能、生命周期全部遍历 `ModuleRegistry` 生成。
+- 每个功能是一个独立目录 `Modules/<模块名>/`，自带 `manifest.json`（编号、名称、符号、源文件列表、资源、模块类名）。核心公共代码在 `Modules/Core/`，始终参与编译。
+- `build.sh` 扫描 manifest，`scripts/gen_modules.py` 收集选中模块源码并生成 `App/GeneratedModules.swift` 注册表（构建产物，不入库）。打包时用 `--modules 01,05` 指定要包含的模块；`Core` 自动包含。
+- **新增功能 = 加模块**：建目录 + `manifest.json` + 实现 `ToolkitModule` 的类（覆写需要的 `menuItems()` / `settingsView()` / `fileFeatures()` / `start()` / `stop()`）。禁止为新增功能修改 `App/` 宿主代码；禁止在宿主里硬编码功能编号或类名。
+- **功能编号**写在模块的 `manifest.json` 和模块类的 `code` 属性里，菜单与设置统一加编号前缀。01–06 已分配，新增顺延。
+- 文件类功能实现 `App/FileFeature.swift` 的 `FileFeature` 协议，在所属模块的 `fileFeatures()` 返回，拖放容器自动列出。
 - 当前模块：
-  - `Modules/WindowResetter/` — 窗口复位器（Swift / AppKit，菜单栏工具）
-  - `Modules/MediaAssistant/` — 媒体助手（Swift，音量/亮度 DDC 控制 + HomePod 输出恢复）
-  - `Modules/MacExitLock/` — Mac 退出锁（Swift，长按 ⌘Q 防误退出）
-  - `Modules/PDFWidthAligner/` — PDF 宽度对齐工具（Python + PyMuPDF）
-  - `Modules/SafariImageSaver/` — Safari Option+点击保存图片扩展（Swift + WebExtension）
+  - `Modules/Core/` — 公共基础（配置、忽略列表、通知），始终编译
+  - `Modules/WindowReset/`（01）— 复位当前窗口
+  - `Modules/AdaptiveCenter/`（02）— 自适应居中，唯一带独立图标（模块自行管理）
+  - `Modules/MediaAssistant/`（03）— 媒体助手（DDC + HomePod 恢复）
+  - `Modules/MacExitLock/`（04）— 退出锁（拦截 ⌘Q）
+  - `Modules/PDFWidthAligner/`（05）— PDF 宽度对齐（Python + PyMuPDF）
+  - `Modules/SafariImageSaver/`（06）— Safari Option+点击保存图片扩展
+  - `Legacy/WindowResetter/` — 历史独立工程归档，不参与编译
 
 ## 2. 脱敏红线（必须遵守）
 
@@ -58,7 +62,7 @@
   3. 必要的 `.gitignore`
   4. 不依赖本机绝对路径的构建脚本
 - `Modules/WindowResetter/.github/workflows/release.yml.example` 是发布工作流模板，改回 `.yml` 启用前必须核对 Secrets 名称为占位符，且不含任何真实凭据。
-- 整合层已落地在 `App/`（统一 App 外壳、带编号的总设置界面、模块调度）；模块源码仍以复用方式参与编译，不为整合而复制第二份。
+- 整合层已落地在 `App/`（宿主外壳、模块协议、注册表驱动的总设置界面）；模块源码按 manifest 参与编译，不为整合而复制第二份。新增功能只加模块目录，不改 `App/`。
 - **签名身份必须稳定**：`build.sh` 优先用本机固定自签名证书 `MacToolkit Local Signing`（由 `scripts/setup-signing.sh` 生成，私钥只进钥匙串、禁止入库），其次才 ad-hoc。禁止把 ad-hoc 当默认发布方式——其 cdhash 每次构建都变，会让辅助功能等 TCC 授权静默失效、反复弹框。CI / 发布时用 `SIGN_IDENTITY` 指定 Developer ID 证书。
 - **安装位置固定**：`build.sh` 构建后自动安装到 `/Applications/Mac 工具箱.app` 并替换旧实例。TCC 授权同时绑定签名身份与 App 路径，禁止让用户从 `build/` 等临时目录运行正式 App，否则路径变化会导致授权再次失效。
 
