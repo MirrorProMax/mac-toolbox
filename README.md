@@ -76,7 +76,7 @@ Legacy/               历史独立工程归档（不参与编译）
 ## 构建与打包
 
 ```bash
-git clone https://github.com/your-org/mac-toolkit.git
+git clone https://gitee.com/MirrorPro/mac-toolbox.git
 cd mac-toolkit
 
 ./build.sh                          # 全部模块，安装到 /Applications/Mac 工具箱.app
