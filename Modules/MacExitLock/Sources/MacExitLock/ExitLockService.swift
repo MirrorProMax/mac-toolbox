@@ -1,9 +1,17 @@
 import AppKit
 import ApplicationServices
 import Foundation
-import ServiceManagement
 
-/// 退出锁功能封装：复用原模块的事件监听/看门狗/设置窗口，无独立菜单栏图标。
+/// 设置面板与功能服务之间的回调契约。
+/// 面板只改 Settings / 请求动作，是否真正影响事件监听由服务裁决。
+protocol PreferencesCoordinator: AnyObject {
+    /// 启用开关 / 长按时长 / 排除列表 变更后重新评估 tap 是否应运行。
+    func reevaluateTapState()
+    /// 由 Bundle ID 反查可读 App 名称。
+    func displayName(for bundleID: String) -> String
+}
+
+/// 退出锁功能封装：复用原模块的事件监听/看门狗，设置面板在总设置窗口里。
 final class ExitLockService: NSObject, PreferencesCoordinator {
     static let shared = ExitLockService()
 
@@ -11,7 +19,6 @@ final class ExitLockService: NSObject, PreferencesCoordinator {
     private var eventMonitor: EventMonitor!
     private var healthMonitor: HealthMonitor?
     private var bezel: BezelWindowController!
-    private var preferencesWC: NSWindowController?
     private var permissionRetryTimer: DispatchSourceTimer?
     private var sessionIsActive = true
     private var pausedForExclusion = false
@@ -46,7 +53,6 @@ final class ExitLockService: NSObject, PreferencesCoordinator {
         let running = eventMonitor?.isRunning ?? false
         return [
             .info("退出锁 v\(appVersionString()) — \(running ? "保护中" : "未运行")"),
-            .action("打开设置…", target: self, action: #selector(openPreferences)),
             .action("打开诊断日志", target: self, action: #selector(openDiagnosticLog)),
         ]
     }
@@ -54,15 +60,6 @@ final class ExitLockService: NSObject, PreferencesCoordinator {
     // MARK: - PreferencesCoordinator
 
     func reevaluateTapState() { syncTapState() }
-
-    func setLaunchAtLogin(_ enabled: Bool) throws {
-        let service = SMAppService.mainApp
-        if enabled {
-            if service.status != .enabled { try service.register() }
-        } else if service.status == .enabled {
-            try service.unregister()
-        }
-    }
 
     func displayName(for bundleID: String) -> String {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
@@ -175,26 +172,7 @@ final class ExitLockService: NSObject, PreferencesCoordinator {
 
     // MARK: - 菜单动作
 
-    /// 供总设置窗口调用。
-    func showPreferences() { openPreferences() }
-
-    /// 供总设置窗口调用。
     func showDiagnosticLog() { openDiagnosticLog() }
-
-    @objc private func openPreferences() {
-        guard let settings else { return }
-        if preferencesWC == nil {
-            let vc = PreferencesViewController(settings: settings, coordinator: self)
-            let window = NSWindow(contentViewController: vc)
-            window.title = "退出锁设置"
-            window.styleMask = [.titled, .closable, .miniaturizable]
-            window.setContentSize(NSSize(width: 480, height: 560))
-            window.center()
-            preferencesWC = NSWindowController(window: window)
-        }
-        preferencesWC?.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
 
     @objc private func openDiagnosticLog() {
         DiagnosticLog.ensureFileExists()

@@ -9,7 +9,6 @@
     "Sources/MacExitLock/DiagnosticLog.swift",
     "Sources/MacExitLock/EventMonitor.swift",
     "Sources/MacExitLock/HealthMonitor.swift",
-    "Sources/MacExitLock/PreferencesWindow.swift",
     "Sources/MacExitLock/Settings.swift",
     "Sources/MacExitLock/Version.swift",
     "Sources/MacExitLock/ExitLockModule.swift",

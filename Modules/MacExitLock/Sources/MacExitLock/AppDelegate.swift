@@ -1,7 +1,6 @@
 import AppKit
 import CoreGraphics // CGEvent / CGEventTap 类型
 import ApplicationServices // AXIsProcessTrusted — 主动型 tap(拦截并吞掉 ⌘Q)需「辅助功能」权限
-import ServiceManagement // SMAppService.mainApp — 登录自启(系统为唯一真值来源)
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
@@ -16,8 +15,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 当前是否因"前台 App 在排除列表"而暂停保护。
     /// 用于区分状态栏图标的"暂停"与"未授权辅助功能"。
     private var pausedForExclusion = false
-    /// 偏好设置窗口控制器(懒加载,保留引用以便重复打开复用)
-    private var preferencesWC: NSWindowController?
 
     /// 诊断探针(DIAG):全局被动鼠标监听,只记录不拦截(不影响任何事件流)。
     /// 用于排查「切屏/全屏后其它 App 内控件点不了」:
@@ -224,11 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         syncTapState()
     }
 
-    /// 运行中再次点击 App 本体(.app / 在 Finder 双击已运行的 bundle)时,
-    /// launchd 会向已存在的实例转发 reopen 事件。直接弹出设置窗口,更人性化。
-    /// 返回 true 表示由我们接管这次 reopen(不需要系统再开默认窗口)。
+    /// 运行中再次点击 App 本体时由我们接管,不弹任何独立窗口(设置在总设置窗口里)。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openPreferences()
         return true
     }
 
@@ -305,14 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(versionItem)
         menu.addItem(.separator())
 
-        // 所有设置(启用开关 / 长按时长 / 登录自启 / 排除列表)统一在"设置"窗口里管理
-        let prefs = NSMenuItem(
-            title: "设置…",
-            action: #selector(openPreferences),
-            keyEquivalent: ","
-        )
-        prefs.target = self
-        menu.addItem(prefs)
+        // 设置统一在工具箱总设置窗口的 #04 面板里,这里不再单独开入口。
 
         // 诊断日志:非开发用户真机复现问题时,用 Finder 直接定位日志文件,便于发回。
         let openLog = NSMenuItem(
@@ -337,21 +324,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
-    /// 打开 / 聚焦偏好设置窗口(懒创建,复用同一实例)。
-    @objc private func openPreferences() {
-        if preferencesWC == nil {
-            let vc = PreferencesViewController(settings: settings, coordinator: self)
-            let window = NSWindow(contentViewController: vc)
-            window.title = "Mac退出锁 设置"
-            window.styleMask = [.titled, .closable, .miniaturizable]
-            window.setContentSize(NSSize(width: 480, height: 560))
-            window.center()
-            preferencesWC = NSWindowController(window: window)
-        }
-        preferencesWC?.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
     // MARK: - PreferencesCoordinator
 
     /// 对应"设置"窗口的回调:设置变更后重新评估 tap 是否应运行。
@@ -363,15 +335,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appName(for: bundleID)
     }
 
-    /// 设置登录自启(以系统 SMAppService 状态为唯一真值来源)。
-    func setLaunchAtLogin(_ enabled: Bool) throws {
-        let service = SMAppService.mainApp
-        if enabled {
-            if service.status != .enabled { try service.register() }
-        } else {
-            if service.status == .enabled { try service.unregister() }
-        }
-    }
 
     /// 根据 tap 是否成功运行刷新菜单栏:图标 + 提示项。
     /// - 成功:锁图标 (lock.fill),移除(若有)授权提示项
