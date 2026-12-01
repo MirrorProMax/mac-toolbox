@@ -9,7 +9,7 @@ final class SafariModule: ToolkitModule {
     let summary = "Safari 扩展：Option+单击图片直接保存，需单独构建启用。"
     let capabilities: ModuleCapabilities = [.browserExtension]
 
-    let browserExtensionSpec = BrowserExtensionSpec(
+    let browserExtensionSpec: BrowserExtensionSpec? = BrowserExtensionSpec(
         browserName: "Safari",
         extensionName: "Option Click Saver",
         detail: "Safari 图片保存是 Safari Web Extension，无法并入菜单栏 App，需单独构建并在 Safari 中启用。",

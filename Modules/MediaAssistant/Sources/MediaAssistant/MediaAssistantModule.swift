@@ -9,9 +9,9 @@ final class MediaAssistantModule: ToolkitModule {
     let summary = "用显示器 OSD 控制外接显示器的亮度与音量，音频切走时自动切回。"
     let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
-    let menuSpec = MenuSpec { MediaAssistantService.shared.menuItems() }
-    let settingsSpec = SettingsSpec { AnyView(MediaAssistantSettings()) }
-    let lifecycleSpec = LifecycleSpec(
+    let menuSpec: MenuSpec? = MenuSpec { MediaAssistantService.shared.menuItems() }
+    let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(MediaAssistantSettings()) }
+    let lifecycleSpec: LifecycleSpec? = LifecycleSpec(
         start: { MediaAssistantService.shared.start() },
         stop: { MediaAssistantService.shared.stop() }
     )

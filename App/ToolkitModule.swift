@@ -134,8 +134,16 @@ final class ModuleRegistry {
     }
 
     /// 宿主按能力取模块：菜单、设置、图标、文件、扩展、生命周期都走这里。
+    /// 注意 OptionSet.contains 要求「包含传入的全部位」，只适合单一能力查询。
     func modules(with capability: ModuleCapabilities) -> [ToolkitModule] {
         modules.filter { $0.capabilities.contains(capability) }
+    }
+
+    /// 传入多项能力时取「拥有其中任意一项」的模块。
+    /// OptionSet.contains([.a, .b]) 要求同时具备 a 和 b，不适合设置窗口这类
+    /// 「有 .settings 或有 .browserExtension 就显示」的场景。
+    func modules(withAny capabilities: ModuleCapabilities) -> [ToolkitModule] {
+        modules.filter { !$0.capabilities.intersection(capabilities).isEmpty }
     }
 
     /// 汇总所有「文件处理」能力模块提供的功能，供拖放容器使用。

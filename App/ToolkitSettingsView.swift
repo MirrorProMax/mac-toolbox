@@ -16,7 +16,7 @@ struct ToolkitSettingsView: View {
     private let appEntryCode = "__app__"
 
     private var modules: [ToolkitModule] {
-        ModuleRegistry.shared.modules(with: [.settings, .browserExtension])
+        ModuleRegistry.shared.modules(withAny: [.settings, .browserExtension])
     }
 
     var body: some View {
@@ -132,7 +132,7 @@ struct ToolkitSettingsView: View {
     private func capabilityPane(for module: ToolkitModule) -> some View {
         if module.capabilities.contains(.browserExtension), let spec = module.browserExtensionSpec {
             BrowserExtensionPane(spec: spec)
-        } else if let pane = module.settingsSpec?.view() {
+        } else if let settings = module.settingsSpec, let pane = settings.view() {
             pane
         } else {
             Text("该模块没有可配置项。")

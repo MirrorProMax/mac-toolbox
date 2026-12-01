@@ -9,9 +9,9 @@ final class ExitLockModule: ToolkitModule {
     let summary = "拦截 Cmd+Q，需要确认后才退出，避免误操作。"
     let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
-    let menuSpec = MenuSpec { ExitLockService.shared.menuItems() }
-    let settingsSpec = SettingsSpec { AnyView(ExitLockSettings()) }
-    let lifecycleSpec = LifecycleSpec(
+    let menuSpec: MenuSpec? = MenuSpec { ExitLockService.shared.menuItems() }
+    let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(ExitLockSettings()) }
+    let lifecycleSpec: LifecycleSpec? = LifecycleSpec(
         start: { ExitLockService.shared.start() },
         stop: { ExitLockService.shared.stop() }
     )

@@ -10,8 +10,8 @@ final class PDFModule: ToolkitModule {
     let summary = "把 PDF 每页按最宽页等比对齐。把文件拖到菜单栏图标即可使用。"
     let capabilities: ModuleCapabilities = [.fileHandling, .settings]
 
-    let fileHandlingSpec: FileHandlingSpec
-    let settingsSpec = SettingsSpec { AnyView(PDFSettings()) }
+    let fileHandlingSpec: FileHandlingSpec?
+    let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(PDFSettings()) }
 
     init() {
         self.fileHandlingSpec = FileHandlingSpec(features: [PDFWidthAlignFeature()])
