@@ -1,0 +1,8 @@
+.venv/
+.workbuddy/
+PDF宽度对齐.app/Contents/Resources/venv/
+__pycache__/
+*.pyc
+*.cstemp
+.DS_Store
+*.log

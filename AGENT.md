@@ -1,0 +1,81 @@
+# AGENT.md — 工作空间协作约定
+
+本文件是本仓库的协作规范。任何 AI Agent / 维护者在修改本仓库前必须先读取并遵守。
+
+## 1. 仓库定位
+
+- 本仓库是一个**面向开源**的 macOS 工具集合（Monorepo），目标是把多个独立小工具逐步整合为一个 App 的多套功能。
+- 每个独立工具放在 `Modules/<模块名>/` 下，保留原有目录结构、构建脚本、README 与许可证。
+- 当前模块：
+  - `Modules/WindowResetter/` — 窗口复位器（Swift / AppKit，菜单栏工具）
+  - `Modules/MediaAssistant/` — 媒体助手（Swift，音量/亮度 DDC 控制 + HomePod 输出恢复）
+  - `Modules/MacExitLock/` — Mac 退出锁（Swift，长按 ⌘Q 防误退出）
+  - `Modules/PDFWidthAligner/` — PDF 宽度对齐工具（Python + PyMuPDF）
+  - `Modules/SafariImageSaver/` — Safari Option+点击保存图片扩展（Swift + WebExtension）
+
+## 2. 脱敏红线（必须遵守）
+
+本仓库准备开源，**严禁**把以下信息写入任何被 Git 跟踪的文件：
+
+- 真实姓名、个人用户名、公司/团队内部代号（任何非占位符的实名或内部代号）。
+- 私人邮箱、手机号、代码托管平台的个人账户主页或私有仓库地址。
+- 本机绝对路径（任何形如 `/Users/<用户名>/...` 的路径）以及任何包含本机用户名、主机名、序列号、设备 UID 的内容。
+- API Key、Token、密码、签名证书、SSH 私钥内容、`.p12`、`.p8` 等凭据。
+- 内部工作区目录、交接文档中的内部状态记录、未脱敏的排障日志。
+
+统一使用的占位符：
+
+| 类型 | 占位符 |
+| --- | --- |
+| 组织 / 作者 | `MacToolkit Contributors` 或 `your-org` |
+| 邮箱 | `opensource@example.com` |
+| 仓库地址 | `https://github.com/your-org/mac-toolkit` |
+| Bundle ID | `com.example.mactoolkit.*` |
+| 设备 UID | `XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX` |
+
+提交前必须运行 `AGENT.md` 第 5 节的安全扫描。
+
+## 3. Git 工作流
+
+- 开工前先执行 `git pull --ff-only` 同步远端；如本地有未提交改动，先确认再处理。
+- 每完成一个逻辑步骤后及时 `git commit`，有远端时执行 `git push`。
+- Commit message 使用中文，格式：`类型: 简短描述`，类型包括 `feat` / `fix` / `docs` / `chore` / `refactor` / `security`。
+- **不要**使用 `git push --force` 覆盖远端历史，除非用户明确要求。
+- 不要在提交信息里写真实姓名或邮箱。
+- 本工作空间目前为全新仓库，尚无远端；添加远端后需按上述约定同步。
+
+## 4. 代码与文件约定
+
+- 文档与注释使用简体中文；代码标识符使用英文。
+- 构建产物、缓存、日志、`.DS_Store`、`.workbuddy/` 一律不入库，统一由根 `.gitignore` 管理。
+- 新增模块必须包含：
+  1. `README.md`（功能、构建、权限、隐私说明）
+  2. `LICENSE`（或与根许可证保持一致并注明）
+  3. 必要的 `.gitignore`
+  4. 不依赖本机绝对路径的构建脚本
+- `Modules/WindowResetter/.github/workflows/release.yml.example` 是发布工作流模板，改回 `.yml` 启用前必须核对 Secrets 名称为占位符，且不含任何真实凭据。
+- 各模块保持独立，暂不做跨模块代码合并；整合层（统一 App 外壳、统一设置界面、模块调度）以后放在根目录或 `App/` 下，具体方案需先与用户确认。
+
+## 5. 发布前检查清单
+
+在本地另写一个临时脚本（不要提交进仓库）进行扫描，检查以下模式是否有命中：
+
+- 真实姓名 / 个人用户名 / 内部代号的字面量
+- 私人邮箱、手机号、代码托管平台的个人主页或私有仓库域名
+- `/Users/` 开头的本机路径、设备 UID、序列号
+- 任何 Token / API Key / 证书内容（`BEGIN PRIVATE KEY` 等）
+
+扫描命中时先判断是否合理（例如 `example.com` 占位符），确认无敏感信息后再发布。同时检查：
+
+```bash
+# 大文件 / 构建产物扫描（应无二进制产物）
+find . -type d \( -name .git -o -name build -o -name .build -o -name .venv -o -name dist -o -name .workbuddy \) -prune -o -type f -size +5M -print
+
+# 工作区状态
+git status --short
+```
+
+## 6. 与其他工具协作
+
+- 涉及 Office 文档（docx/xlsx/ppt）、思维导图等任务，按系统提供的 Office 路由 Skill 处理。
+- 涉及网页自动化时使用浏览器 Skill，不要把本机登录态写入仓库。

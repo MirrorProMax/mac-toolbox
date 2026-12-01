@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Option Click Saver 设置</title>
+  <style>
+    :root { color-scheme: dark light; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      width: 340px;
+      padding: 18px;
+      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #ffffff;
+      color: #1d1d1f;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #1c1c1e; color: #f5f5f7; }
+      .card { background: #2c2c2e !important; }
+      .option:hover { background: rgba(255,255,255,.04); }
+      button { background: #3a3a3c !important; color: #f5f5f7 !important; }
+      button.primary { background: #0a84ff !important; color: #fff !important; }
+      .photo-box { background: rgba(255,255,255,.05) !important; }
+    }
+    h1 { margin: 0 0 3px; font-size: 15px; letter-spacing: -.2px; }
+    .sub { margin: 0 0 14px; opacity: .6; font-size: 12px; }
+    .card {
+      background: #f2f2f7;
+      border-radius: 11px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .4px;
+      opacity: .55;
+      text-transform: uppercase;
+      margin: 2px 0 8px;
+    }
+    .option {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 8px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .option:hover { background: rgba(0,0,0,.03); }
+    .option input { margin: 3px 0 0; accent-color: #0a84ff; }
+    .option-body { display: flex; flex-direction: column; gap: 1px; }
+    .option-body strong { font-weight: 600; }
+    .option-body small { opacity: .58; font-size: 11px; }
+    .photo-box {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin: 6px 8px 4px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(0,0,0,.035);
+      font-size: 12px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff9f0a; flex: none; }
+    .dot.ok { background: #30d158; }
+    .dot.bad { background: #ff453a; }
+    .photo-box span.label-text { flex: 1; }
+    button {
+      padding: 6px 10px;
+      border: 0;
+      border-radius: 7px;
+      background: #e5e5ea;
+      color: #1d1d1f;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(.96); }
+    button.mini { padding: 3px 8px; font-size: 11px; }
+    button.primary {
+      width: 100%;
+      padding: 9px 10px;
+      background: #0a84ff;
+      color: #fff;
+      font-size: 13px;
+    }
+    .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+    .row + .row { margin-top: 7px; }
+    .label { opacity: .62; }
+    .value { font-weight: 600; }
+    .tip { margin: 12px 0; opacity: .7; font-size: 12px; }
+    kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: rgba(127,127,127,.18);
+      font: inherit;
+      font-weight: 600;
+    }
+    #status { margin-top: 9px; font-size: 12px; min-height: 17px; opacity: .7; text-align: center; }
+    .err { color: #d03636 !important; opacity: 1 !important; }
+  </style>
+</head>
+<body>
+  <h1>Option Click Saver</h1>
+  <p class="sub">设置保存位置，然后按住 Option 点击图片。</p>
+
+  <div class="card">
+    <div class="card-title">默认保存位置</div>
+
+    <label class="option">
+      <input type="radio" name="destination" value="downloads" id="destDownloads">
+      <span class="option-body">
+        <strong>下载文件夹</strong>
+        <small>保存到 ~/Downloads，不建子目录</small>
+      </span>
+    </label>
+
+    <label class="option">
+      <input type="radio" name="destination" value="photos" id="destPhotos">
+      <span class="option-body">
+        <strong>照片 App</strong>
+        <small>写入系统「照片」图库</small>
+      </span>
+    </label>
+
+    <div class="photo-box" id="photoBox" hidden>
+      <span class="dot" id="photoDot"></span>
+      <span class="label-text" id="photoStatusText">照片权限：读取中…</span>
+      <button class="mini" id="grantPhoto" hidden>授权</button>
+      <button class="mini" id="photoSettings" hidden>系统设置</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">状态</div>
+    <div class="row">
+      <span class="label">上次保存</span>
+      <span class="value" id="lastSave">—</span>
+    </div>
+    <div class="row">
+      <span class="label">配置存储</span>
+      <span class="value" id="configStore">—</span>
+    </div>
+  </div>
+
+  <p class="tip">在任意网页按住 <kbd>Option</kbd> 点击图片即可保存；页面底部会提示结果。</p>
+  <button class="primary" id="openSafariPreferences">在 Safari 中启用扩展…</button>
+  <div id="status"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,131 @@
+import Foundation
+import CoreGraphics
+import AppKit
+
+/// 亮度/音量键监听器：Apple 键盘 F1/F2、音量键与蓝牙键盘 keycode 144/145、160/161/158。
+/// 统一交给 LevelKeyEngine，和 K380 HID 键共享同一套 16 档 + 连发手感。
+final class KeyMonitor {
+    static let shared = KeyMonitor()
+
+    private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
+    var isRunning = false
+
+    /// 累计拦截的按键次数（用于验证授权后拦截是否生效）。
+    private(set) var interceptedCount: Int = 0
+
+    /// NX_SYSDEFINED = 14（Apple 键盘媒体键事件），CGEventType 未暴露命名常量。
+    private let systemDefinedType = CGEventType(rawValue: 14)!
+
+    var onPermissionDenied: (() -> Void)?
+
+    private init() {}
+
+    deinit { stop() }
+
+    func start() {
+        guard !isRunning else { return }
+        let mask: CGEventMask = (1 << systemDefinedType.rawValue)
+            | (1 << CGEventType.keyDown.rawValue)
+            | (1 << CGEventType.keyUp.rawValue)
+        guard let tap = CGEvent.tapCreate(tap: .cghidEventTap,
+                                          place: .headInsertEventTap,
+                                          options: .defaultTap,
+                                          eventsOfInterest: mask,
+                                          callback: { _, type, event, _ in
+                                              KeyMonitor.shared.handle(type: type, event: event)
+                                          },
+                                          userInfo: nil) else {
+            NSLog("媒体助手: CGEventTap 建立失败（辅助功能未授权？）")
+            onPermissionDenied?()
+            return
+        }
+        eventTap = tap
+        runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        if let source = runLoopSource {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        CGEvent.tapEnable(tap: tap, enable: true)
+        isRunning = true
+    }
+
+    func stop() {
+        if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: false) }
+        if let source = runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        eventTap = nil
+        runLoopSource = nil
+        isRunning = false
+    }
+
+    var isAuthorized: Bool { AXIsProcessTrusted() }
+
+    // MARK: - 事件处理
+
+    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: true) }
+            return nil
+        }
+
+        var keycode: Int64 = -1
+        var isDown = true
+
+        if type == systemDefinedType {
+            let data = event.getIntegerValueField(.eventSourceUserData)
+            keycode = (data >> 16) & 0xFF
+            let keyState = data & 0xFF
+            isDown = keyState == 0x0A
+            guard keyState == 0x0A || keyState == 0x0B else { return Unmanaged.passRetained(event) }
+        } else if type == .keyDown || type == .keyUp {
+            keycode = event.getIntegerValueField(.keyboardEventKeycode)
+            isDown = type == .keyDown
+        } else {
+            return Unmanaged.passRetained(event)
+        }
+
+        // 144/145 = 亮度 +/-；160/161 = 音量 +/-；158 = 静音
+        let brightnessUp = keycode == 144
+        let brightnessDown = keycode == 145
+        let volumeUp = keycode == 160
+        let volumeDown = keycode == 161
+        let mute = keycode == 158
+        guard brightnessUp || brightnessDown || volumeUp || volumeDown || mute else {
+            return Unmanaged.passRetained(event)
+        }
+
+        let isBrightness = brightnessUp || brightnessDown
+        // 音量键只在「光标位于支持 DDC 的显示器」且「默认音频输出就是该显示器」时才接管；
+        // 否则放行给系统，让系统调整 HomePod / AirPods / 扬声器等真实输出设备。
+        if !isBrightness {
+            guard let display = DisplayResolver.target(),
+                  DisplayAudioGate.isDisplayOutput(display) else {
+                return Unmanaged.passRetained(event)
+            }
+        }
+
+        interceptedCount += 1
+        let direction: Int = (brightnessUp || volumeUp) ? 1 : -1
+
+        if mute {
+            if isDown, let display = DisplayResolver.target() {
+                NativeLevel.volume.toggleMute(on: display)
+            }
+        } else if isBrightness {
+            let engine = LevelKeyEngine.brightness
+            if isDown, let display = DisplayResolver.target() {
+                engine.keyDown(direction, on: display)
+            } else {
+                engine.keyUp(direction)
+            }
+        } else {
+            let engine = LevelKeyEngine.volume
+            if isDown, let display = DisplayResolver.target() {
+                engine.keyDown(direction, on: display)
+            } else {
+                engine.keyUp(direction)
+            }
+        }
+        // 吞掉事件，避免同时改变系统亮度/音量
+        return nil
+    }
+}

@@ -1,0 +1,28 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# 编译产物 / 缓存
+.build/
+*.o
+*.scpt
+*.pyc
+__pycache__/
+
+# 本地备份与日志
+*.bak
+*.bak.*
+*.log
+hammerspoon.log
+init.lua.bak*
+
+# 本地依赖二进制（由 scripts/install-tools.sh 安装到 ~/.local/bin，不入库）
+bin/
+m1ddc
+showosd
+
+# Swift 构建产物与工作区数据
+build/
+.workbuddy/
