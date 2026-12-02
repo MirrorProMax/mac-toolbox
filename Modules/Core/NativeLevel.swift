@@ -21,7 +21,7 @@ enum LevelChannel: String {
 /// - 显示器 DDC 值对齐到该档区间的中点，避免贴边跳变；
 /// - OSD 只在目标显示器上显示 16 格；
 /// - 档位按显示器 EDID 标识分别持久化，并启动时按实际 DDC 值校准；
-/// - 亮度档位之间走 DDC 值渐变（与 #01 窗口动画共用开关与时长），音量仍是瞬时写入。
+/// - 亮度档位之间走 DDC 值渐变（与 #02 窗口动画共用开关与时长），音量仍是瞬时写入。
 /// 仍走纯硬件 DDC/CI，不做软件调光/软件音量。
 final class NativeLevel {
     static let brightness = NativeLevel(channel: .brightness)
@@ -193,7 +193,7 @@ final class NativeLevel {
         timer.resume()
     }
 
-    /// 与 #01 窗口动画相同的五次方缓动：首尾速度为零，中段平滑加速。
+    /// 与 #02 窗口动画相同的五次方缓动：首尾速度为零，中段平滑加速。
     private static func smootherstep(_ t: Double) -> Double {
         t * t * t * (t * (t * 6 - 15) + 10)
     }

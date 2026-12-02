@@ -18,7 +18,7 @@
 - `Toggle("启用亮度控制")` 绑定 `Preferences.brightnessEnabledKey`（默认 `true`），`onChange` **必须调 `Preferences.setBrightnessEnabled(value)`**——单独改 `@AppStorage` 不会发 `.toolboxBrightnessDidChange`，运行中的 service 不会重配置。
 - `GroupBox("快捷操作")`：`调亮一档 / 调暗一档` 按钮直接调 `MediaLevelService.shared.brightnessUp/Down`（**不检查 `brightnessOn`**，即使开关关闭按钮仍可跳档；菜单则隐藏操作项，这是有意的差异）。
 - `GroupBox("亮度变化")`：
-  - `平滑变化` Toggle → `smoothAnimationKey`（默认 `true`），**与 #01 窗口动画共用**，帮助文字已注明。
+  - `平滑变化` Toggle → `smoothAnimationKey`（默认 `true`），**与 #02 窗口动画共用**，帮助文字已注明。
   - 开启时 `NumberRow("动画时长", unit:"毫秒", fieldWidth:70)` → `animationDurationKey`（默认 200，范围 16~60000，越界回落 200）。
 - `GroupBox("家庭灯亮度跟随")`：开关绑定 `homeLightFollowEnabledKey`（默认 **关闭**，需先配置快捷指令），`onChange` 必须走 `Preferences.setHomeLightFollowEnabled` 发 `.toolboxHomeLightFollowDidChange`。快捷指令选择器是 `SearchableShortcutPicker`：按钮弹出搜索框 + 过滤列表，列表按 `localizedStandardCompare` 名称自然排序，支持中英文/子串不区分大小写搜索，选中即写偏好并发通知；旁边「刷新」重新跑 `shortcuts list`。其余为目标显示器下拉（空 = 光标所在）、灯最暗/最亮（默认 30/100）、显示器最暗/最亮（默认 0/100）、读取间隔（默认 1500ms）、状态文本与「立即应用」按钮。`.onAppear` 刷新快捷指令与显示器列表（命令行 swiftc 下不用 `@State`，状态放 `HomeLightFollowService` 的 `@Published`）。
 - `PermissionStatusView()`：显示辅助功能授权状态。
@@ -27,7 +27,7 @@
 
 - **DDC/CI**：`DDCController` 通过 IOAVService I2C 读写外接显示器 VCP `0x10`（亮度）。排除内建屏，按 EDID vendor+serial 配对；`stableKey = "%04X-%08X"`。内建屏/不支持 DDC 的显示器调节无效——这是限制，不是 bug。
 - **16 档模型**：`NativeLevel.brightness`，`levelCount=16`，0=全灭、默认 8；档位→DDC 值：0→0，1~15 取区间中点，16→满值。`syncFromDisplay` 用 DDC 实际值反推档位校准，档位按 stableKey 持久化（`NativeLevel.brightness.<stableKey>`）。
-- **平滑渐变**：仅 `channel == .brightness && Preferences.smoothAnimation` 时启用。20ms `DispatchSourceTimer`，`duration = max(0.016, animationDurationMs/1000)`，`eased = smootherstep(t)=t³(t(6t-15)+10)`（首尾速度为 0，与 #01 窗口动画相同）。`animationID` 代际检查让连发时**新目标从当前实际写入值 `animatedValues[key]` 续接、旧回调自退**，避免跳回起点；只在值变化时写 `writeVCPOnly`。关闭平滑则瞬时写。
+- **平滑渐变**：仅 `channel == .brightness && Preferences.smoothAnimation` 时启用。20ms `DispatchSourceTimer`，`duration = max(0.016, animationDurationMs/1000)`，`eased = smootherstep(t)=t³(t(6t-15)+10)`（首尾速度为 0，与 #02 窗口动画相同）。`animationID` 代际检查让连发时**新目标从当前实际写入值 `animatedValues[key]` 续接、旧回调自退**，避免跳回起点；只在值变化时写 `writeVCPOnly`。关闭平滑则瞬时写。
 - **按键手感**：`LevelKeyEngine.brightness` 单击立即 ±1，连发间隔 140ms→50ms 递减，按下瞬间锁定目标显示器（按住期间移动光标不跳屏），到顶/到底停写。
 - **按键来源**：Apple 键盘走 `KeyMonitor`（CGEventTap，keycode 144/145）；K380 等走 `HIDKeyMonitor`（usage 0x6F/0x70，HID 事件不产生 CGEvent，无需吞）。两条通道都由 `enabledChannels` 放行。
 

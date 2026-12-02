@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 /// 02 自适应居中模块。能力：菜单开关 + 设置 + 生命周期（后台监听）。
-/// 菜单栏上的独立「复位」按钮属于 #01，不在本模块内。
+/// 菜单栏上的独立「复位」按钮属于 #02，不在本模块内。
 final class AdaptiveCenterModule: ToolkitModule {
-    let code = "02"
+    let code = "01"
     let name = "自适应居中"
     let symbolName = "circle.grid.2x2"
     let summary = "激活或跨屏时自动居中，居中时拉伸锁定中心。"

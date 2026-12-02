@@ -1,19 +1,19 @@
-# AGENT.md — #01 复位窗口模块
+# AGENT.md — #02 复位窗口模块
 
 本文件是 `Modules/WindowReset/` 的模块级协作约定。修改本模块或与之联动的窗口逻辑前先读完。
 
 ## 1. 身份与接入
 
-- `manifest.json`：`code = "01"`、`name = "复位窗口"`、`symbol = "macwindow"`、`kind = "feature"`、`moduleClass = "WindowResetModule"`。
+- `manifest.json`：`code = "02"`、`name = "复位窗口"`、`symbol = "macwindow"`、`kind = "feature"`、`moduleClass = "WindowResetModule"`。
 - 参与编译的源文件（即 `sources` 白名单）：`WindowResetModule.swift`、`WindowResetSettings.swift`。新增文件必须同步登记到 `manifest.json`。
 - 模块类 `WindowResetModule`：
-  - `code = "01"`、`name = "复位窗口"`、`symbolName = "macwindow"`。
+  - `code = "02"`、`name = "复位窗口"`、`symbolName = "macwindow"`。
   - `capabilities = [.menu, .settings, .statusItem]`——**复合模块**：菜单 + 设置 + 独立菜单栏图标。
   - 三个 spec 都显式标注可选类型（`: MenuSpec?` / `: SettingsSpec?` / `: StatusItemSpec?`）。若写成非可选推断值，会静默落到协议扩展默认 `nil`，菜单/设置/图标全部消失且无编译错误（根 `AGENT.md` 第 12 行）。
 
 ## 2. 关键交互约定（最容易被改错的地方）
 
-- **下拉菜单里的 `#01` 是「开关」，不是复位动作本身。** 用 Core 的 `NSMenuItem.toggle(_:isOn:target:action:toolTip:)` 构造：勾选走 `item.state`（显示在菜单最左侧，与 #02 统一），点它只切换 `Preferences.setWindowReset`，标题在「复位窗口：已开启/已关闭」间变化，tooltip 写明「开关：控制菜单栏上『复位窗口』按钮的显示」。**禁止在标题里手打 `✓`**。
+- **下拉菜单里的 `#02` 是「开关」，不是复位动作本身。** 用 Core 的 `NSMenuItem.toggle(_:isOn:target:action:toolTip:)` 构造：勾选走 `item.state`（显示在菜单最左侧，与 #01 统一），点它只切换 `Preferences.setWindowReset`，标题在「复位窗口：已开启/已关闭」间变化，tooltip 写明「开关：控制菜单栏上『复位窗口』按钮的显示」。**禁止在标题里手打 `✓`**。
 - **复位动作由菜单栏上独立的 `macwindow` 小图标承担**——点击执行 `WindowManager.adjustCurrentWindow()`。图标位于工具箱主图标左边，由宿主 `StatusItemManager` 统一创建/移除。
 - 菜单项用 `lazy var menuSpec` + `[weak self]` 保证每次打开菜单重建、读到最新状态。
 - 独立图标的显隐由 `StatusItemSpec` 声明式驱动，模块内不要自己 new `NSStatusItem`：
@@ -46,7 +46,7 @@
 
 - `adjustCurrentWindow()`：取焦点窗口 → 按 `Preferences.windowMode(for: bundleID)` 的记忆模式算 `targetFrame` → 应用布局（写 AX 位置/尺寸），含台前调度预留、最小宽度保底、竖屏自适应。
 - 记忆模式：`Preferences.windowMode` / `effectiveFrame`（键 `windowMode.<bundleID>` / `effectiveFrame.<mode>.<bundleID>`，rawValue 是持久化契约不可改）。
-- 例外判定：`WindowManager.isIgnoredByArea(frame, for: .reset)` 用**复位专用**阈值（与 #02 各自独立）；命中忽略列表的 App 直接跳过。
+- 例外判定：`WindowManager.isIgnoredByArea(frame, for: .reset)` 用**复位专用**阈值（与 #01 各自独立）；命中忽略列表的 App 直接跳过。
 - 平滑动画：`NSScreen.displayLink` + `CADisplayLink` + `smootherstep`，像素对齐去重；中途再次触发先跳终点。部署目标 macOS 14.0。
 - 诊断：`Diag.log` / `Diag.windowPID` / `cgRenderedFrame`，只在显式动作路径记录，不进轮询。
 
@@ -59,7 +59,7 @@
 ## 6. 修改指引与验证
 
 - 改菜单文案/勾选 → 只动 `WindowResetModule.menuSpec`；改图标显隐 → 只动 `StatusItemSpec`；两者职责不要混。
-- 改复位布局/动画 → 动 `Modules/Core/WindowManager.swift`，并回归 #02（共用 `targetFrame`/动画）。
-- 改偏好 → 同步 `Preferences` 的读取器、设置面板、以及 #02 是否该共用。
-- 验证：`./build.sh --modules 01`（单独打包）、`--modules 01,05`、`--modules all` 均 0 error/0 warning；运行后确认：菜单 #01 带勾选且点击只切换不复位、菜单栏 `macwindow` 图标随开关显隐、点击图标才复位、动画平滑不卡顿。
+- 改复位布局/动画 → 动 `Modules/Core/WindowManager.swift`，并回归 #01（共用 `targetFrame`/动画）。
+- 改偏好 → 同步 `Preferences` 的读取器、设置面板、以及 #01 是否该共用。
+- 验证：`./build.sh --modules 02`（单独打包）、`--modules 02,05`、`--modules all` 均 0 error/0 warning；运行后确认：菜单 #02 带勾选且点击只切换不复位、菜单栏 `macwindow` 图标随开关显隐、点击图标才复位、动画平滑不卡顿。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节。

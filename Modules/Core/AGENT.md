@@ -42,7 +42,7 @@
 | 键常量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `stageManagerDetectKey` / `marginKey` | `true` / `245` | 台前调度预留；`effectiveMargin` 由开关 + 系统状态共同决定，允许显式 0 |
-| `windowResetKey` / `adaptiveCenterKey` | `true` / `true` | #01 独立按钮显示、#02 后台监听 |
+| `windowResetKey` / `adaptiveCenterKey` | `true` / `true` | #02 独立按钮显示、#01 后台监听 |
 | `narrowWidthSourceKey` / `minimumWidthKey` | `.halfScreenWidth`(0) / `1710` | 窄窗口模式与最小宽度保底 |
 | `portraitAdaptiveKey` | `false` | 高>宽时优先竖屏布局 |
 | `brightnessEnabledKey` / `volumeEnabledKey` | `true` / `true` | #03/#04 通道开关 |
@@ -51,14 +51,14 @@
 | `homeLightMinKey` / `homeLightMaxKey` | `30` / `100` | 灯亮度映射区间（百分比） |
 | `homeDisplayMinKey` / `homeDisplayMaxKey` | `0` / `100` | 显示器亮度映射区间（百分比） |
 | `homeLightPollKey` | `1500`ms | 快捷指令轮询间隔，clamp 300~10000 |
-| `smoothAnimationKey` / `animationDurationKey` | `true` / `200`ms | **#01 窗口动画与 #03 亮度渐变共用**；时长合法区间 `16...60000`，越界回落 200 |
-| `hapticStrengthKey` | `.light`(0) | #02 磁吸震动，默认轻；`HapticStrength` rawValue 是持久化契约不可改 |
+| `smoothAnimationKey` / `animationDurationKey` | `true` / `200`ms | **#02 窗口动画与 #03 亮度渐变共用**；时长合法区间 `16...60000`，越界回落 200 |
+| `hapticStrengthKey` | `.light`(0) | #01 磁吸震动，默认轻；`HapticStrength` rawValue 是持久化契约不可改 |
 | `ignoreResetAreaKey` / `ignoreAdaptiveCenterAreaKey` | `240000` | 两功能各自独立的面积阈值（≤ 阈值跳过，0 = 不启用） |
-| `snapRatioPercentKey` | `8` | #02 中心磁吸范围占可见区宽/高的百分比，clamp 1~20 |
+| `snapRatioPercentKey` | `8` | #01 中心磁吸范围占可见区宽/高的百分比，clamp 1~20 |
 | `ignoredAppsKey` | 见下 | `[IgnoredApp]` JSON；默认含 iPhone 镜像 `com.apple.ScreenContinuity`，仅勾 `skipReset` |
 
 - 派生读取：`effectiveMargin`、`narrowWidth(for:)`、`windowAreaThreshold(for:)`、`snapRatio`、`ignoredApp(for:)`。
-- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`、`setHomeLightFollowEnabled`→`.toolboxHomeLightFollowDidChange`、`setHomeLightShortcutName`→`.toolboxHomeLightFollowDidChange`（切换跟随的快捷指令后立刻重载）；**`setAdaptiveCenter` 不发通知**，由 #02 模块自己发 `.toolboxAdaptiveCenterDidChange`。
+- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`、`setHomeLightFollowEnabled`→`.toolboxHomeLightFollowDidChange`、`setHomeLightShortcutName`→`.toolboxHomeLightFollowDidChange`（切换跟随的快捷指令后立刻重载）；**`setAdaptiveCenter` 不发通知**，由 #01 模块自己发 `.toolboxAdaptiveCenterDidChange`。
 - 持久化键格式是兼容契约，不可改：`windowMode.<bundleID>`、`effectiveFrame.<mode>.<bundleID>`（值 `"x,y,w,h"`）、`NativeLevel.<channel>.<stableKey>`（stableKey = `"%04X-%08X"` vendor+serial）。
 - 迁移：旧键 `minimumWindowArea` 保留不删（便于回滚）；两新键各自判断「已存在（含显式 0）不动」；`ignoredApps` 显式空数组必须保持为空；读取按 Bundle ID 去重。
 - 类型：`NarrowWidthSource`(0/1)、`WindowMode`(0/1，rawValue 不可改)、`HapticStrength`(0/1/2 → pattern `.alignment/.generic/.levelChange`，脉冲 1/2/2)、`IgnoredApp: Codable`（两个 bool 为 true = 对应功能不生效）、`IgnoreFeature`(.reset/.adaptiveCenter/...)。
@@ -67,7 +67,7 @@
 ## 4. 关键机制
 
 ### WindowManager（#01/#02 共用）
-- 主入口 `adjustCurrentWindow()`（#01 点图标）、`targetFrame(for:frame:visible:screen:margin:)`（记忆模式目标布局）、`applyLayout(_:to:mode:bundleID:)`。
+- 主入口 `adjustCurrentWindow()`（#02 点图标）、`targetFrame(for:frame:visible:screen:margin:)`（记忆模式目标布局）、`applyLayout(_:to:mode:bundleID:)`。
 - 读：`focusedWindow()`、`getFrame()`、`readStableFrame`（同步阻塞、0.8s/25ms，**只用于显式动作**，禁止进 60ms 轮询）。
 - 写：`setPosition`、`setVerticalFill`、`setHorizontalFill`；写尺寸仅用于贴边补齐与首次摆正。
 - 平滑动画：`NSScreen.displayLink` + `CADisplayLink` + `smootherstep(t)=t³(t(6t-15)+10)`，像素对齐去重；部署目标 macOS 14.0 下限即为此。中途再次触发先 `finishPendingAnimation()` 跳终点，避免中间帧污染判定。
@@ -97,6 +97,6 @@
 ## 6. 修改指引与验证
 
 - 改公共偏好/类型 → 全局搜索该键的所有读写点，确认默认值、clamp、通知、持久化格式一致。
-- 改窗口/DDC/按键引擎 → 在真实硬件上验证：#01 平滑复位、#02 居中与震动、#03 亮度渐变、#04 HomePod 切回；看菜单信息行与 `/tmp/mactoolkit_media_status.txt`（每 2s 刷新）。
-- 编译验证：`./build.sh --modules all`，以及 `--modules 01,06`、`03`、`04`、`03,04` 等组合必须 0 error/0 warning（验证 Core 无 feature 交叉引用）。
+- 改窗口/DDC/按键引擎 → 在真实硬件上验证：#02 平滑复位、#01 居中与震动、#03 亮度渐变、#04 HomePod 切回；看菜单信息行与 `/tmp/mactoolkit_media_status.txt`（每 2s 刷新）。
+- 编译验证：`./build.sh --modules all`，以及 `--modules 02,06`、`03`、`04`、`03,04` 等组合必须 0 error/0 warning（验证 Core 无 feature 交叉引用）。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节：禁止真实姓名、个人路径（`/Users/<用户名>/...`）、设备 UID、凭据入库。
