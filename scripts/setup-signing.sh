@@ -41,7 +41,11 @@ openssl pkcs12 -export -in "$TMP/dev.crt" -inkey "$TMP/dev.key" \
 security import "$TMP/dev.p12" -k "$KEYCHAIN" \
   -P "$P12_PASSWORD" -T /usr/bin/codesign
 
-echo "==> 已导入钥匙串。重新运行 ./build.sh 即可用固定证书签名。"
+# 自签名证书必须设为受信任根，find-identity 才会将其列为可用签名身份。
+security find-certificate -a -c "$CERT_NAME" -p "$KEYCHAIN" > "$TMP/dev.cer"
+security add-trusted-cert -r trustRoot -k "$KEYCHAIN" "$TMP/dev.cer"
+
+echo "==> 已导入钥匙串并设为受信任根。重新运行 ./build.sh 即可用固定证书签名。"
 echo "==> 若之前用 ad-hoc 签名授权过，需重置一次旧授权："
 echo "    tccutil reset Accessibility com.example.mactoolkit.app"
 echo "    然后重新打开 App 并授权一次，之后不再反复提示。"
