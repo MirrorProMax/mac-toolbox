@@ -20,7 +20,7 @@ CERT_NAME="${MACTOOLKIT_SIGN_NAME:-MacToolkit Local Signing}"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 P12_PASSWORD="${MACTOOLKIT_SIGN_PASSWORD:-mactoolkit-local}"
 
-if security find-certificate -a -c "$CERT_NAME" "$KEYCHAIN" >/dev/null 2>&1; then
+if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$CERT_NAME"; then
   echo "==> 已存在证书「$CERT_NAME」，无需重复生成。"
   exit 0
 fi

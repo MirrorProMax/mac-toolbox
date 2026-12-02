@@ -166,7 +166,7 @@ SIGN_ARGS=()
 if [ -n "${SIGN_IDENTITY:-}" ]; then
   echo "==> 签名（指定证书：$SIGN_IDENTITY）"
   SIGN_ARGS=(--force --options runtime --timestamp --sign "$SIGN_IDENTITY")
-elif security find-certificate -a -c "$LOCAL_SIGN_NAME" "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1; then
+elif security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$LOCAL_SIGN_NAME"; then
   echo "==> 签名（固定自签名证书；TCC 授权跨构建稳定）"
   SIGN_ARGS=(--force --sign "$LOCAL_SIGN_NAME")
 else
