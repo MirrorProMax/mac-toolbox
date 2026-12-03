@@ -31,6 +31,10 @@ enum Preferences {
     static let homepodConnectOnUnlockKey = "homepodConnectOnUnlock"
     /// #07 目标 HomePod 名（空 = 任意 HomePod）。记名字不记 ID：AirPlay 设备 ID 每次开机都会变。
     static let homepodConnectTargetNameKey = "homepodConnectTargetName"
+    /// #07 App 触发开关（前台切到列表里的 App 时切目标输出）。
+    static let homepodAppTriggerEnabledKey = "homepodAppTriggerEnabled"
+    /// #07 触发 App 列表（JSON：bundleID + 显示名；按 bundleID 匹配，改名不受影响）。
+    static let homepodAppTriggerAppsKey = "homepodAppTriggerApps"
     /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
     static let ejectLockHoldKey = "ejectLockHoldMs"
     // MARK: 接入 Home Assistant（#02-5）
@@ -180,6 +184,7 @@ enum Preferences {
     static let ejectLockEnabledDefault = true
     static let homepodConnectOnUnlockDefault = true
     static let homepodConnectTargetNameDefault = ""
+    static let homepodAppTriggerEnabledDefault = true
     static let ejectLockHoldDefault = 1000
     static let ejectLockHoldMin = 200
     static let ejectLockHoldMax = 10000
@@ -273,6 +278,41 @@ enum Preferences {
 
     static func setHomepodConnectTargetName(_ name: String) {
         UserDefaults.standard.set(name, forKey: homepodConnectTargetNameKey)
+        NotificationCenter.default.post(name: .toolboxHomePodConnectDidChange, object: nil)
+    }
+
+    /// #07 触发 App 条目：按 bundleID 匹配，name 仅用于界面显示。
+    struct HomePodTriggerApp: Codable, Equatable {
+        let bundleID: String
+        let name: String
+    }
+
+    // MARK: App 触发（#07）
+
+    /// #07 App 触发开关（默认开；列表为空时无实际效果）。
+    static var homepodAppTriggerEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: homepodAppTriggerEnabledKey) != nil else {
+            return homepodAppTriggerEnabledDefault
+        }
+        return UserDefaults.standard.bool(forKey: homepodAppTriggerEnabledKey)
+    }
+
+    static func setHomepodAppTriggerEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: homepodAppTriggerEnabledKey)
+        NotificationCenter.default.post(name: .toolboxHomePodConnectDidChange, object: nil)
+    }
+
+    /// #07 触发 App 列表。
+    static var homepodAppTriggerApps: [HomePodTriggerApp] {
+        guard let data = UserDefaults.standard.data(forKey: homepodAppTriggerAppsKey),
+              let list = try? JSONDecoder().decode([HomePodTriggerApp].self, from: data) else { return [] }
+        return list
+    }
+
+    static func setHomepodAppTriggerApps(_ apps: [HomePodTriggerApp]) {
+        if let data = try? JSONEncoder().encode(apps) {
+            UserDefaults.standard.set(data, forKey: homepodAppTriggerAppsKey)
+        }
         NotificationCenter.default.post(name: .toolboxHomePodConnectDidChange, object: nil)
     }
 

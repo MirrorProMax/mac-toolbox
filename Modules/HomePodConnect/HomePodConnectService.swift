@@ -14,18 +14,21 @@ final class HomePodConnectService {
     private let retryDelays: [Double] = [1.0, 2.5, 5.0]
 
     private var observersInstalled = false
+    private var appObserverInstalled = false
     private var pendingWork: [DispatchWorkItem] = []
 
     // MARK: - 生命周期（#07 lifecycleSpec 调用）
 
     func start() {
         installObservers()
-        Diag.log("解锁连HomePod：监听已启动（解锁/唤醒后自动切到 HomePod）")
+        installAppObserver()
+        Diag.log("解锁连HomePod：监听已启动（解锁/唤醒后自动切到 HomePod；App 触发 \(Preferences.homepodAppTriggerApps.count) 个）")
     }
 
     func stop() {
         cancelPending()
         removeObservers()
+        removeAppObserver()
         Diag.log("解锁连HomePod：监听已停止")
     }
 
@@ -123,5 +126,51 @@ final class HomePodConnectService {
 
     @objc private func unlockEvent() {
         handleUnlock()
+    }
+
+    // MARK: - App 触发（前台切到列表里的 App → 切目标输出）
+
+    private func installAppObserver() {
+        guard !appObserverInstalled else { return }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(appActivated(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        appObserverInstalled = true
+    }
+
+    private func removeAppObserver() {
+        guard appObserverInstalled else { return }
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        appObserverInstalled = false
+    }
+
+    @objc private func appActivated(_ note: Notification) {
+        guard Preferences.homepodAppTriggerEnabled else { return }
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              let bundleID = app.bundleIdentifier else { return }
+        guard Preferences.homepodAppTriggerApps.contains(where: { $0.bundleID == bundleID }) else { return }
+        guard !isCurrentTarget else { return }   // 已连上目标，不折腾
+        let name = app.localizedName ?? bundleID
+        Diag.log("解锁连HomePod：前台切到触发 App「\(name)」→ 切到目标输出")
+        attemptSwitchWithRetry(reason: "App触发「\(name)」")
+    }
+
+    /// App 触发的切换：立即试一次，失败 2 秒后重试一次
+    ///（AirPlay 可能刚上下线；连上即停，全部失败只写日志）。
+    private func attemptSwitchWithRetry(reason: String) {
+        cancelPending()
+        for (index, delay) in [0.0, 2.0].enumerated() {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, Preferences.homepodAppTriggerEnabled else { return }
+                guard !self.isCurrentTarget else { return }
+                if self.connectNow() {
+                    if index > 0 { Diag.log("解锁连HomePod：\(reason) 第 \(index + 1) 次尝试成功") }
+                } else if index == [0.0, 2.0].count - 1 {
+                    Diag.log("解锁连HomePod：\(reason) 两次尝试均未连上目标")
+                }
+            }
+            pendingWork.append(work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
     }
 }

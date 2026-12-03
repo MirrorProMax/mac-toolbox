@@ -20,6 +20,10 @@ final class HomePodConnectModule: ToolboxModule {
             .info("当前输出：\(svc.currentOutputName)"),
             .info("解锁目标：\(target.isEmpty ? "任意 HomePod" : target)"),
         ]
+        if Preferences.homepodAppTriggerEnabled {
+            let apps = Preferences.homepodAppTriggerApps
+            items.append(.info("App 触发：\(apps.isEmpty ? "未添加" : apps.map { $0.name }.joined(separator: "、"))"))
+        }
         if !Preferences.homepodConnectOnUnlock {
             items.append(.info("已关闭"))
             return items
@@ -71,16 +75,39 @@ private final class OutputStatusModel: ObservableObject {
     /// HomePod 候选列表（枚举自 CoreAudio，会随 AirPlay 上下线变化）。
     @Published var homePods: [String] = HomePodConnectService.shared.availableHomePods()
     @Published var targetName: String = Preferences.homepodConnectTargetName
+    /// 触发 App 列表。
+    @Published var triggerApps: [Preferences.HomePodTriggerApp] = Preferences.homepodAppTriggerApps
+    /// 当前运行的常规 App（去重，按名称排序），供添加选择器。
+    @Published var runningApps: [(bundleID: String, name: String)] = OutputStatusModel.enumerateRunningApps()
+    /// 添加选择器的当前选中项。
+    @Published var selectedBundleID: String = ""
+
+    static func enumerateRunningApps() -> [(bundleID: String, name: String)] {
+        var seen = Set<String>()
+        return NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
+            .compactMap { app -> (String, String)? in
+                guard let id = app.bundleIdentifier, seen.insert(id).inserted else { return nil }
+                return (id, app.localizedName ?? id)
+            }
+            .sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
+    }
 
     func refresh() {
         outputName = HomePodConnectService.shared.currentOutputName
         homePods = HomePodConnectService.shared.availableHomePods()
         targetName = Preferences.homepodConnectTargetName
+        triggerApps = Preferences.homepodAppTriggerApps
+        runningApps = OutputStatusModel.enumerateRunningApps()
+        if selectedBundleID.isEmpty || !runningApps.contains(where: { $0.bundleID == selectedBundleID }) {
+            selectedBundleID = runningApps.first?.bundleID ?? ""
+        }
     }
 }
 
 private struct HomePodConnectSettings: View {
     @AppStorage(Preferences.homepodConnectOnUnlockKey) private var enabled = Preferences.homepodConnectOnUnlockDefault
+    @AppStorage(Preferences.homepodAppTriggerEnabledKey) private var appTriggerEnabled = Preferences.homepodAppTriggerEnabledDefault
     @ObservedObject private var status = OutputStatusModel()
 
     var body: some View {
@@ -114,6 +141,61 @@ private struct HomePodConnectSettings: View {
                         Text("设备列表来自系统当前可见的 AirPlay 设备。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                }.padding(8)
+            }
+
+            GroupBox("App 触发") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("前台切到以下 App 时，切到目标输出", isOn: $appTriggerEnabled)
+                        .onChange(of: appTriggerEnabled) { _, value in
+                            Preferences.setHomepodAppTriggerEnabled(value)
+                        }
+                        .help("例如把「音乐」加进来：一切到音乐 App，输出就自动切到目标 HomePod。")
+
+                    if status.triggerApps.isEmpty {
+                        Text("尚未添加 App。从下方选择当前运行的 App 添加。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(status.triggerApps, id: \.bundleID) { app in
+                            HStack {
+                                Text(app.name)
+                                Spacer()
+                                Button("移除") {
+                                    var apps = Preferences.homepodAppTriggerApps
+                                    apps.removeAll { $0.bundleID == app.bundleID }
+                                    Preferences.setHomepodAppTriggerApps(apps)
+                                    status.refresh()
+                                }
+                            }
+                        }
+                    }
+
+                    if status.runningApps.isEmpty {
+                        Text("没有可添加的运行中 App。").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        HStack(spacing: 10) {
+                            Picker("添加", selection: $status.selectedBundleID) {
+                                ForEach(status.runningApps, id: \.bundleID) { app in
+                                    Text(app.name).tag(app.bundleID)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(maxWidth: 220)
+
+                            Button("添加") {
+                                var apps = Preferences.homepodAppTriggerApps
+                                guard let running = status.runningApps.first(where: { $0.bundleID == status.selectedBundleID }),
+                                      !apps.contains(where: { $0.bundleID == status.selectedBundleID }) else { return }
+                                apps.append(Preferences.HomePodTriggerApp(bundleID: running.bundleID, name: running.name))
+                                Preferences.setHomepodAppTriggerApps(apps)
+                                status.refresh()
+                            }
+                        }
+                    }
+
+                    Text("匹配按 App 的 Bundle ID 进行，App 改名不受影响；只有列表里的 App 且未连上目标时才切换。切走 App 后不会自动切回，恢复仍由 #02-4 处理。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }.padding(8)
             }
 
