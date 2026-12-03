@@ -323,17 +323,35 @@ final class HADisplayBridge {
 
     /// 家庭 App 百分比 → 该屏目标 DDC 百分比：`min + p·(max-min)/100`。
     /// 家庭 0 → min（最低亮度）；家庭 100 → max（最高亮度）。
+    /// 家庭百分比 → 该屏 DDC 百分比，结果夹紧 0~hi（DDC 不接受负值）。
+    /// 下限 ≥ 0：线性插值 `lo + p·(hi-lo)/100`（家庭 0 → lo）。
+    /// 下限 < 0：负数段是「低于 0」的缓冲，滑条先走完缓冲才落到真正的 0——
+    /// `(p+lo)·hi/(100+lo)`。例：lo=-10 时家庭 10 恰好 → 0，家庭 100 → hi 不变。
     static func ddcPercent(fromHAPercent p: Int, minLevel m: Int, maxLevel M: Int) -> Int {
         let lo = min(m, M), hi = max(m, M)
-        return Int(round(Double(lo) + Double(min(100, max(0, p))) * Double(hi - lo) / 100.0))
+        let clampedP = Double(min(100, max(0, p)))
+        let v: Double
+        if lo < 0 {
+            v = (clampedP + Double(lo)) * Double(hi) / Double(100 + lo)
+        } else {
+            v = Double(lo) + clampedP * Double(hi - lo) / 100.0
+        }
+        return Int(round(min(Double(hi), max(0, v))))
     }
 
-    /// 该屏 DDC 百分比 → 家庭 App 百分比（反算，用于状态上报）：`(d-min)·100/(max-min)`。
+    /// 该屏 DDC 百分比 → 家庭 App 百分比（反算，用于状态上报）。
+    /// 与 ddcPercent(fromHAPercent:) 互逆：下限 < 0 时 DDC 0 反算出滑条 |下限| 位置。
     static func haPercent(fromDDCPercent d: Int, minLevel m: Int, maxLevel M: Int) -> Int {
         let lo = min(m, M), hi = max(m, M)
         guard hi > lo else { return d >= hi ? 100 : 0 }
-        let v = Int(round(Double(min(hi, max(lo, d)) - lo) * 100.0 / Double(hi - lo)))
-        return min(100, max(0, v))
+        let dd = Double(min(hi, max(0, d)))
+        let v: Double
+        if lo < 0 {
+            v = dd * Double(100 + lo) / Double(hi) - Double(lo)
+        } else {
+            v = (dd - Double(lo)) * 100.0 / Double(hi - lo)
+        }
+        return min(100, max(0, Int(round(v))))
     }
 
     /// 状态上报 / 本机调光同步用的参考屏：第一台**跟随联动**的 DDC 屏

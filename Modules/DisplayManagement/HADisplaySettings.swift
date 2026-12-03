@@ -64,8 +64,8 @@ private final class HADisplaySettingsState: ObservableObject {
     }
 
     func setMin(_ v: Int, for key: String) {
-        let capped = min((maxLevels[key] ?? 100) - 1, min(100, max(0, v)))
-        minLevels[key] = max(0, capped)
+        let capped = min((maxLevels[key] ?? 100) - 1, min(100, max(-100, v)))
+        minLevels[key] = capped
         Preferences.setHABrightnessMin(minLevels[key] ?? 0, for: key)
     }
 
@@ -105,6 +105,7 @@ struct HADisplaySettings: View {
 
     private let portFormatter = integerFormatter(min: 1, max: 65535)
     private let levelFormatter = integerFormatter(min: 0, max: 100)
+    private let minLevelFormatter = integerFormatter(min: -100, max: 100)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -149,7 +150,7 @@ struct HADisplaySettings: View {
 
                 GroupBox("亮度映射") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("勾选的显示器跟随家庭 App 亮度；最低 / 最高亮度 = 家庭滑条调到 0 / 100 时的实际亮度。")
+                        Text("勾选的显示器跟随家庭 App 亮度。最低亮度可为负：负数是滑条底部的缓冲，如 -10 表示滑条调到 10 才是真正的 0。")
                             .font(.caption).foregroundStyle(.secondary)
                         ForEach(state.displays, id: \.stableKey) { d in
                             HStack(spacing: 8) {
@@ -165,9 +166,9 @@ struct HADisplaySettings: View {
                                 NumberRow("最低", value: Binding(
                                     get: { state.minLevels[d.stableKey] ?? 0 },
                                     set: { state.setMin($0, for: d.stableKey) }),
-                                          formatter: levelFormatter,
+                                          formatter: minLevelFormatter,
                                           unit: "%",
-                                          help: "家庭滑条 0 时的亮度。iPad 扩展屏建议 20 起，避免断连。",
+                                          help: "家庭滑条 0 时的亮度；负数 = 滑条底部的缓冲。iPad 扩展屏建议 20 起。",
                                           fieldWidth: 55)
                                     .disabled(!(state.follows[d.stableKey] ?? true))
                                     .opacity((state.follows[d.stableKey] ?? true) ? 1 : 0.4)

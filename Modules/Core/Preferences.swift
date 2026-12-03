@@ -348,19 +348,21 @@ enum Preferences {
     }
 
     /// 各显示器亮度映射下限（家庭 App 滑条 0 对应的实际亮度百分比）。
-    /// JSON dict：stableKey → 0~100。默认 0（家庭 0 → 该屏亮度 0）。
+    /// JSON dict：stableKey → -100~100。默认 0（家庭 0 → 该屏亮度 0）。
+    /// 负数 = 滑条底部的「低于 0」缓冲：如 -10 表示家庭滑条调到 10 才是真正的 0，
+    /// 0~10 全部落 0；滑条 100 仍对应最高亮度。0 以上照旧：家庭 0 → 该值。
     /// 例：mi monitor 设 0、iPad 扩展屏设 20 —— 家庭调到 0 时 mi 到 0、iPad 到 20。
     static let haBrightnessMinKey = "haBrightnessMinLevels"
 
     static func haBrightnessMin(for stableKey: String) -> Int {
         guard let dict = UserDefaults.standard.dictionary(forKey: haBrightnessMinKey) as? [String: Int],
               let v = dict[stableKey] else { return 0 }
-        return min(100, max(0, v))
+        return min(100, max(-100, v))
     }
 
     static func setHABrightnessMin(_ value: Int, for stableKey: String) {
         var dict = (UserDefaults.standard.dictionary(forKey: haBrightnessMinKey) as? [String: Int]) ?? [:]
-        let v = min(100, max(0, value))
+        let v = min(100, max(-100, value))
         if v == 0 { dict.removeValue(forKey: stableKey) } else { dict[stableKey] = v }
         UserDefaults.standard.set(dict, forKey: haBrightnessMinKey)
     }
