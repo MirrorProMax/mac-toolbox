@@ -13,6 +13,7 @@ import Darwin
 ///   如 mi monitor 0、iPad 扩展屏 20 —— 家庭调到 0 时 mi 到 0、iPad 到 20）。
 ///   **平滑变化**：每台屏一个 BrightnessChaser（「目标 + 实际」逐帧逼近，120ms/帧，
 ///   大距离 6 帧走完）；拖滑条连发命令只更新目标不重启动画，键盘手动调光会取消追赶。
+///   **HA 滑条绑定目标亮度**：目标值立即上报，实际亮度不上报（本机静默向目标对齐）。
 ///   0 = 各屏最暗（不再息屏，息屏由下面的开关承担）；从 0 调到 1~100 = 唤醒一次后写亮度。
 ///   DDC 外接屏走 0x10，iPad Sidecar 等无 DDC 的虚拟屏走 CoreDisplay 软件调光。
 /// - `light.显示器音量`（brightness 滑条 → **Mac 当前音频输出设备的系统音量**；
@@ -504,30 +505,28 @@ final class HADisplayBridge {
             isAsleep = false
             if needsWake {
                 DisplayWake.wakeDisplay()
-                // 先把目标亮度报给 HA，滑条立刻响应；DDC 等显示器恢复应答后再开始追赶。
-                // publishProgress=false：目标值已先行上报，中间帧会让滑条回跳，只报最终值。
+                // 目标亮度立即上报，滑条立刻响应；DDC 等显示器恢复应答后再开始追赶。
                 publishBrightnessState(p)
                 let work = DispatchWorkItem { [weak self] in
-                    self?.startBrightnessChase(percent: p, publishProgress: false)
+                    self?.startBrightnessChase(percent: p)
                 }
                 pendingBrightnessWrite = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
                 return
             }
         }
-        writeChannelDDC(channel, percent: p, publishState: true)
+        writeChannelDDC(channel, percent: p)
     }
 
-    /// 真正执行命令并按需回报状态。percent 0~100。
-    /// 亮度 = 全部显示器平滑追赶（每台按自己的映射上下限换算）；
+    /// 真正执行命令并回报状态。percent 0~100。
+    /// 亮度 = 全部显示器平滑追赶；**HA 滑条绑定目标亮度**——目标值立即上报，
+    /// 实际亮度由本机平滑向目标对齐，中间帧不上报（HA 滑条不爬行）。
     /// 音量 = Mac 当前音频输出设备的系统音量（SystemVolumeController）。
-    private func writeChannelDDC(_ channel: LevelChannel, percent p: Int, publishState: Bool) {
+    private func writeChannelDDC(_ channel: LevelChannel, percent p: Int) {
         if channel == .brightness {
-            // 平滑追赶：进度（含最终值）由追赶器逐帧上报，这里不立即发目标值，
-            // 否则家庭 App 滑条会先跳到目标再回跳追帧。publishState 即 publishProgress
-            //（唤醒路径传 false 的语义一致：不报中间帧）。
-            startBrightnessChase(percent: p, publishProgress: publishState)
+            startBrightnessChase(percent: p)
             if p > 0 { lastBrightness = p }
+            publishBrightnessState(p)
             return
         }
 
@@ -542,8 +541,8 @@ final class HADisplayBridge {
 
     /// 家庭亮度命令 → 全部**跟随联动**的显示器平滑追赶（「目标 + 实际」，FrameChaser 同款思路）。
     /// 已在追赶的屏只更新目标（拖滑条连发命令不重启动画）。
-    /// publishProgress=false 用于唤醒路径：目标值已先行上报，不再发中间帧。
-    private func startBrightnessChase(percent p: Int, publishProgress: Bool) {
+    /// HA 状态绑定目标亮度：目标已由 writeChannelDDC 立即上报，追赶过程不再发任何状态。
+    private func startBrightnessChase(percent p: Int) {
         let targets = Self.brightnessTargets().filter {
             Preferences.haBrightnessFollow(for: $0.stableKey)
         }
@@ -552,10 +551,7 @@ final class HADisplayBridge {
         for key in chasers.keys where !validKeys.contains(key) {
             chasers.removeValue(forKey: key)?.cancel()
         }
-        guard !targets.isEmpty else {
-            publishBrightnessState(p)
-            return
-        }
+        guard !targets.isEmpty else { return }
         for display in targets {
             let minLevel = Preferences.haBrightnessMin(for: display.stableKey)
             let maxLevel = Preferences.haBrightnessMax(for: display.stableKey)
@@ -567,28 +563,20 @@ final class HADisplayBridge {
             let chaser = BrightnessChaser(display: display,
                                           isVirtual: Self.isVirtualDisplay(display),
                                           targetDDCPct: target)
-            chaser.publishesProgress = publishProgress
-            chaser.onProgress = { [weak self, weak chaser] ddcPct, max in
-                self?.handleChaseEvent(display: display, chaser: chaser,
-                                       finished: false, ddcPct: ddcPct, max: max)
-            }
             chaser.onFinish = { [weak self, weak chaser] ddcPct, max in
-                self?.handleChaseEvent(display: display, chaser: chaser,
-                                       finished: true, ddcPct: ddcPct, max: max)
+                self?.handleChaseFinish(display: display, ddcPct: ddcPct, max: max)
             }
             chasers[display.stableKey] = chaser
             chaser.start()
         }
     }
 
-    /// 追赶器事件（主线程）：缓存 max；参考屏的进度换算成家庭滑条口径上报，
-    /// 其它屏的追赶不上报，避免滑条口径抖动。
-    private func handleChaseEvent(display: DisplayDevice, chaser: BrightnessChaser?,
-                                  finished: Bool, ddcPct: Int, max: Int) {
+    /// 追赶完成（主线程）：缓存 max；参考屏到达后按映射反算上报一次最终校准
+    /// （正常应与目标一致，防止舍入漂移；过程帧一律不上报）。
+    private func handleChaseFinish(display: DisplayDevice, ddcPct: Int, max: Int) {
         if max > 0 { brightnessMaxByDisplay[display.stableKey] = max }
-        if finished { chasers[display.stableKey] = nil }
+        chasers[display.stableKey] = nil
         guard let ref = Self.referenceDisplay(), ref.stableKey == display.stableKey else { return }
-        if !finished && !(chaser?.publishesProgress ?? true) { return }
         let minLevel = Preferences.haBrightnessMin(for: display.stableKey)
         let maxLevel = Preferences.haBrightnessMax(for: display.stableKey)
         publishBrightnessState(Self.haPercent(fromDDCPercent: ddcPct,
@@ -612,15 +600,11 @@ final class HADisplayBridge {
 /// - 拖滑条连发命令不重启动画：已存在的追赶器只更新目标。
 /// - 「实际」是软件模型：起点读一次真实 DDC 值（顺带拿 max），之后不再逐帧读
 ///   （DDC 读取要上百 ms）；外部改动（键盘调光）会取消追赶，模型不会长期失真。
+/// - HA 滑条绑定目标亮度：追赶过程不产生任何状态上报，只触发 onFinish 最终校准。
 /// - 状态变更全部在串行 chaseQueue 上执行；retarget/cancel 可从主线程调用（加锁保护）。
 final class BrightnessChaser {
-    /// 进度回调（主线程）：ddcPct = 当前模型百分比，max = 该屏 DDC 最大值（0 = 未读到）。
-    var onProgress: ((_ ddcPct: Int, _ max: Int) -> Void)?
     /// 到达目标回调（主线程）。cancel 不触发。
     var onFinish: ((_ ddcPct: Int, _ max: Int) -> Void)?
-    /// 是否上报中间帧。唤醒路径已先把目标值发给家庭 App（滑条立即响应），
-    /// 中间帧会让滑条先回跳再追上来，所以唤醒路径关掉；onFinish 永远上报最终值。
-    var publishesProgress = true
 
     private let display: DisplayDevice
     private let isVirtual: Bool
@@ -709,7 +693,6 @@ final class BrightnessChaser {
         actualDDCPct += delta > 0 ? step : -step
         writeCurrent()
         Diag.log("MQTT 亮度动画 \(display.name)：帧 实际=\(actualDDCPct)% → 目标 \(target)%")
-        if publishesProgress { fireOnMain(.progress(ddcPct: actualDDCPct, max: maxVal)) }
         if actualDDCPct == target { finish() }
     }
 
@@ -742,17 +725,13 @@ final class BrightnessChaser {
     }
 
     private enum Event {
-        case progress(ddcPct: Int, max: Int)
         case finish(ddcPct: Int, max: Int)
     }
 
     private func fireOnMain(_ e: Event) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            switch e {
-            case .progress(let d, let m): self.onProgress?(d, m)
-            case .finish(let d, let m): self.onFinish?(d, m)
-            }
+            if case .finish(let d, let m) = e { self.onFinish?(d, m) }
         }
     }
 }
