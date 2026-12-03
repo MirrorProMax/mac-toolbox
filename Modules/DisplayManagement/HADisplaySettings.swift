@@ -82,7 +82,6 @@ struct HADisplaySettings: View {
     @AppStorage(Preferences.haPortKey) private var port = 1883
     @AppStorage(Preferences.haUsernameKey) private var username = ""
     @AppStorage(Preferences.haPasswordKey) private var password = ""
-    @AppStorage(Preferences.haTargetDisplayKey) private var targetKey = ""
     @AppStorage(Preferences.haKeepAwakeKey) private var keepAwake = true
 
     @ObservedObject private var state = HADisplaySettingsState()
@@ -175,18 +174,10 @@ struct HADisplaySettings: View {
 
                 GroupBox("其它") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Picker("音量目标显示器", selection: $targetKey) {
-                            Text("第一台外接显示器").tag("")
-                            ForEach(state.displays, id: \.stableKey) { d in
-                                Text("\(d.name)（\(d.stableKey)）").tag(d.stableKey)
-                            }
-                        }
-                        .onChange(of: targetKey) { _, _ in Preferences.notifyHAConfigChanged() }
-                        .help("音量滑条只作用于这一台显示器；亮度滑条始终联动全部显示器。")
                         Toggle("阻止 Mac 睡眠", isOn: $keepAwake)
                             .onChange(of: keepAwake) { _, _ in Preferences.notifyHAConfigChanged() }
                             .help("息屏期间保持 Mac 唤醒，Home Assistant 的命令才能送达。关闭后显示器息屏且 Mac 睡眠时无法远程唤醒。")
-                        Text("Home Assistant 侧：安装 Mosquitto broker 并在配置中添加本工具箱的账号；再用「HomeKit Bridge」集成勾选 light 域，扫码加入家庭 App。家庭 App 里说「把显示器亮度调到 0」= 所有显示器调到各自的最小亮度；手动息屏仍用菜单栏入口。")
+                        Text("Home Assistant 侧：安装 Mosquitto broker 并在配置中添加本工具箱的账号；再用「HomeKit Bridge」集成勾选 light / switch 域，扫码加入家庭 App。亮度滑条 = 所有显示器按各自映射调光；音量滑条 = Mac 当前音频输出设备（扬声器 / HomePod / 耳机）的系统音量；熄屏开关 = 显示器睡眠/唤醒。")
                             .font(.caption).foregroundStyle(.secondary)
                     }.padding(8)
                 }

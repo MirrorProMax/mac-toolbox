@@ -15,7 +15,8 @@ import Darwin
 ///   大距离 6 帧走完）；拖滑条连发命令只更新目标不重启动画，键盘手动调光会取消追赶。
 ///   0 = 各屏最暗（不再息屏，息屏由下面的开关承担）；从 0 调到 1~100 = 唤醒一次后写亮度。
 ///   DDC 外接屏走 0x10，iPad Sidecar 等无 DDC 的虚拟屏走 CoreDisplay 软件调光。
-/// - `light.显示器音量`（brightness 滑条 → DDC 0x62，单台；**HA 的 number 域进不了
+/// - `light.显示器音量`（brightness 滑条 → **Mac 当前音频输出设备的系统音量**；
+///   扬声器 / HomePod / 耳机等，随 Mac 默认输出切换自动跟随；**HA 的 number 域进不了
 ///   HomeKit 桥，light 亮度滑条是家庭 App 里唯一能出现滑条的形态**）
 /// - `switch.显示器熄屏`（ON = 亮屏 / OFF = 息屏，独立实体；因 HomeKit 桥限制，
 ///   家庭 App 中三个实体仍以三个设备的形式出现）
@@ -31,6 +32,9 @@ final class HADisplayBridge {
         NotificationCenter.default.addObserver(
             self, selector: #selector(nativeLevelDidChange(_:)),
             name: .toolboxNativeLevelDidChange, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(systemVolumeDidChange(_:)),
+            name: .toolboxSystemVolumeDidChange, object: nil)
     }
 
     // MARK: - 主题约定
@@ -65,8 +69,6 @@ final class HADisplayBridge {
     private var lastVolume = 30
     /// 各显示器亮度通道 DDC 最大值缓存（stableKey → max；首次写入时读取）。
     private var brightnessMaxByDisplay: [String: Int] = [:]
-    /// 音量通道 DDC 最大值缓存（单台）。
-    private var volumeMax: Int?
     /// 亮度滑条 0 对应的「已息屏」状态。仅主线程访问（MQTT 回调统一切主线程）。
     private var isAsleep = false
     /// 唤醒后 DDC 需要一点时间恢复应答，延迟写入；新命令到达会取消旧任务。
@@ -125,6 +127,8 @@ final class HADisplayBridge {
             t.sleepCmd,
         ])
         client.connect()
+        // 监听系统默认输出音量变化（键盘 / 控制中心 / AirPlay），同步家庭 App 滑条。
+        SystemVolumeController.shared.start()
 
         if Preferences.haKeepAwake {
             DisplayWake.setPreventSleep(true)
@@ -150,6 +154,7 @@ final class HADisplayBridge {
         client?.publish(topic: t.avail, payload: "offline", retain: true)
         client?.disconnect()
         client = nil
+        SystemVolumeController.shared.stop()
         DisplayWake.setPreventSleep(false)
     }
 
@@ -184,10 +189,29 @@ final class HADisplayBridge {
         }
     }
 
-    /// 本机键盘 / 百分比接口改了实际亮度或音量：同步给 HA，家庭 App 滑条才会跟着动。
-    /// 桥自己下发命令时走 DDCController、不经过 NativeLevel，因此不会形成回环。
+    /// 本机键盘 / 百分比接口改了实际亮度：同步给 HA，家庭 App 滑条才会跟着动。
+    /// 音量实体的目标已是系统输出音量，由 `.toolboxSystemVolumeDidChange` 单独同步；
+    /// 显示器 DDC 音量的本机变化不再上报（与 HA 音量口径无关）。
+    /// 桥自己下发命令走 DDCController、不经过 NativeLevel，因此不会形成回环。
     @objc private func nativeLevelDidChange(_ note: Notification) {
         DispatchQueue.main.async { [weak self] in self?.handleNativeLevel(note) }
+    }
+
+    /// 系统默认输出音量变化（键盘 / 控制中心 / AirPlay 等任何来源）：防抖后同步家庭滑条。
+    @objc private func systemVolumeDidChange(_ note: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, Preferences.haEnabled, self.client != nil else { return }
+            guard let p = note.userInfo?["percent"] as? Int else { return }
+            self.localLevelDebounce[.volume]?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.client != nil, Preferences.haEnabled else { return }
+                self.lastVolume = max(1, p)   // 0 = 静音/归零，不覆盖唤醒记忆值
+                self.publishVolumeState(p)
+                self.localLevelDebounce[.volume] = nil
+            }
+            self.localLevelDebounce[.volume] = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(self.localLevelDebounceMs), execute: work)
+        }
     }
 
     private func handleNativeLevel(_ note: Notification) {
@@ -197,32 +221,26 @@ final class HADisplayBridge {
               let channel = LevelChannel(rawValue: channelRaw),
               let stableKey = info[NativeLevelNotification.stableKey] as? String,
               let percent = info[NativeLevelNotification.percent] as? Int else { return }
+        // 音量已改口径为系统输出音量，见 systemVolumeDidChange；这里只处理亮度。
+        guard channel == .brightness else { return }
         // 只同步参考屏（第一台 DDC 屏）的调光：键盘/百分比调光只作用于光标屏，
         // 其它屏的调光不应污染家庭 App 的滑条。
         guard let ref = Self.referenceDisplay(), ref.stableKey == stableKey else { return }
         // 本地能把亮度写进去说明显示器已在工作，清掉可能过期的睡眠标记。
-        if channel == .brightness && isAsleep && percent > 0 { isAsleep = false }
+        if isAsleep && percent > 0 { isAsleep = false }
         // 用户手动调光 = 接管该屏：终止其家庭 App 追赶，避免动画和手动操作打架。
-        if channel == .brightness {
-            chasers[stableKey]?.cancel()
-            chasers.removeValue(forKey: stableKey)
-        }
+        chasers[stableKey]?.cancel()
+        chasers.removeValue(forKey: stableKey)
 
         localLevelDebounce[channel]?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.client != nil, Preferences.haEnabled else { return }
-            switch channel {
-            case .brightness:
-                // DDC 百分比 → 家庭滑条百分比（按该屏映射上下限反算），保持两端口径一致。
-                let haP = Self.haPercent(fromDDCPercent: percent,
-                                         minLevel: Preferences.haBrightnessMin(for: stableKey),
-                                         maxLevel: Preferences.haBrightnessMax(for: stableKey))
-                self.lastBrightness = max(1, haP)   // 0 只表示全暗，不覆盖唤醒记忆值
-                self.publishBrightnessState(haP)
-            case .volume:
-                self.lastVolume = max(1, percent)
-                self.publishVolumeState(percent)
-            }
+            // DDC 百分比 → 家庭滑条百分比（按该屏映射上下限反算），保持两端口径一致。
+            let haP = Self.haPercent(fromDDCPercent: percent,
+                                     minLevel: Preferences.haBrightnessMin(for: stableKey),
+                                     maxLevel: Preferences.haBrightnessMax(for: stableKey))
+            self.lastBrightness = max(1, haP)   // 0 只表示全暗，不覆盖唤醒记忆值
+            self.publishBrightnessState(haP)
             self.localLevelDebounce[channel] = nil
         }
         localLevelDebounce[channel] = work
@@ -250,7 +268,8 @@ final class HADisplayBridge {
         publishStates()
     }
 
-    /// 音量通道目标显示器（单台）：配置的 stableKey 优先，否则第一台 DDC 屏。
+    /// Discovery 设备标识用的参考显示器（第一台 DDC 屏，仅决定 HA 设备 uid / 家族名，
+    /// 不再是音量控制目标——音量已改系统输出设备）。
     private func targetDisplay() -> DisplayDevice? {
         let all = Self.ddcDisplays()
         guard !all.isEmpty else { return nil }
@@ -418,10 +437,8 @@ final class HADisplayBridge {
             lastBrightness = max(1, p)          // 0 = 全暗，不作为「当前值」记忆
             publishBrightnessState(p)
         }
-        if let display = targetDisplay(),
-           case .success(let v) = DDCController.shared.readVCP(VCPCode.volume, on: display.id) {
-            volumeMax = v.max
-            let p = v.max > 0 ? Int(round(Double(v.current) * 100.0 / Double(v.max))) : 0
+        // 音量 = Mac 当前音频输出设备的系统音量（随默认输出切换自动跟随）。
+        if let p = SystemVolumeController.shared.volumePercent() {
             lastVolume = max(1, p)
             publishVolumeState(p)
         }
@@ -501,9 +518,9 @@ final class HADisplayBridge {
         writeChannelDDC(channel, percent: p, publishState: true)
     }
 
-    /// 真正写 DDC 并按需回报状态。percent 0~100。
-    /// 亮度 = 遍历**全部**显示器逐台写入（每台按自己的映射下限换算）；
-    /// 音量 = 单台（targetDisplay）。
+    /// 真正执行命令并按需回报状态。percent 0~100。
+    /// 亮度 = 全部显示器平滑追赶（每台按自己的映射上下限换算）；
+    /// 音量 = Mac 当前音频输出设备的系统音量（SystemVolumeController）。
     private func writeChannelDDC(_ channel: LevelChannel, percent p: Int, publishState: Bool) {
         if channel == .brightness {
             // 平滑追赶：进度（含最终值）由追赶器逐帧上报，这里不立即发目标值，
@@ -514,23 +531,12 @@ final class HADisplayBridge {
             return
         }
 
-        guard let display = targetDisplay() else { return }
-        let code = channel.vcpCode
-        // 读取最大值（首次或未缓存时）；读失败就按 100 兜底，写入仍可进行。
-        var maxVal = volumeMax ?? 0
-        if maxVal == 0 {
-            if case .success(let v) = DDCController.shared.readVCP(code, on: display.id), v.max > 0 {
-                maxVal = v.max
-            } else {
-                maxVal = 100
-            }
-            volumeMax = maxVal
-        }
-        let value = Int(round(Double(p) * Double(maxVal) / 100.0))
-        let result = DDCController.shared.writeVCPOnly(code, value: value, on: display.id)
-        Diag.log("MQTT \(channel.rawValue) 写 DDC：p=\(p) max=\(maxVal) value=\(value) 结果=\(result)")
+        // 音量：写系统默认输出设备。设备不暴露音量（部分 HDMI 显示器音频）时写失败，
+        // 不回报状态，家庭滑条保持原值（optimistic=false 会弹回）。
+        let ok = SystemVolumeController.shared.setVolumePercent(p)
+        Diag.log("MQTT 音量 写系统输出：p=\(p) 结果=\(ok ? "success" : "fail（设备无音量控制）")")
+        guard ok else { return }
         if p > 0 { lastVolume = p }
-        guard publishState else { return }
         publishVolumeState(p)
     }
 

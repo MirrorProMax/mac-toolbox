@@ -22,6 +22,9 @@ extension Notification.Name {
     /// NativeLevel 实际值落定（亮度平滑追上目标 / 音量瞬时写入完成）：HA 桥据此把本机
     /// 调光同步到家庭 App。只在落定时发一次，不在每 20ms 的追赶循环里发。
     static let toolboxNativeLevelDidChange = Notification.Name("ToolboxNativeLevelDidChange")
+    /// 系统默认输出设备音量变化（键盘 / 控制中心 / AirPlay 等任何来源）：HA 桥据此把
+    /// 当前输出源的音量同步到家庭 App 滑条。
+    static let toolboxSystemVolumeDidChange = Notification.Name("ToolboxSystemVolumeDidChange")
 }
 
 /// `.toolboxNativeLevelDidChange` 的 userInfo 键。放 Core 供各模块共用，避免 feature 互相引用。
