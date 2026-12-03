@@ -373,7 +373,13 @@ enum Preferences {
 
     /// #01-2 平滑变换每帧步长（逻辑像素）。**0 = 不做过渡（瞬移）**（用户约定）；
     /// 未设置、或超出 0~100 时回落到默认 100。
+    /// ⚠️ 必须先判空：UserDefaults.integer 对不存在的键返回 0，而 0 恰是合法值
+    /// （= 瞬移）——不判空会导致「从没设置过的用户永远瞬移」（2026-12-03 实际事故，
+    /// 设置面板显示默认 100、实际读 0）。ejectLockHoldMs 的判空写法是同类正确范例。
     static var animationStepPx: Int {
+        guard UserDefaults.standard.object(forKey: animationStepPxKey) != nil else {
+            return animationStepPxDefault
+        }
         let v = UserDefaults.standard.integer(forKey: animationStepPxKey)
         return (0...100).contains(v) ? v : animationStepPxDefault
     }
@@ -396,6 +402,10 @@ enum Preferences {
     /// #01-1 离散居中每帧步长（逻辑像素）。**0 = 不做过渡（瞬移）**（用户约定）；
     /// 未设置、或超出 0~1000 时回落到默认 100。
     static var adaptiveCenterStepPx: Int {
+        // 判空理由同 animationStepPx：键不存在时 integer 返回 0（= 瞬移的合法值）。
+        guard UserDefaults.standard.object(forKey: adaptiveCenterStepPxKey) != nil else {
+            return adaptiveCenterStepPxDefault
+        }
         let v = UserDefaults.standard.integer(forKey: adaptiveCenterStepPxKey)
         return (0...1000).contains(v) ? v : adaptiveCenterStepPxDefault
     }

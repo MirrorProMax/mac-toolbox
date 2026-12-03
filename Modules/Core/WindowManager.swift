@@ -488,6 +488,7 @@ struct WindowManager {
         var lastWriteAt: CFTimeInterval = 0  // 上次实际写入的时刻（写频上限）
         var lastPosition: CGPoint?           // 上一帧写入的位置（子像素，独立去重）
         var lastSize: CGSize?                // 上一帧写入的尺寸（子像素，独立去重）
+        var tickCount = 0                    // 有效推进帧计数（诊断用）
 
         init(window: AXUIElement, writer: AXUIElement, from: CGRect, to: CGRect,
              stepPx: CGFloat, onFinish: ((CGRect) -> Void)?) {
@@ -620,6 +621,7 @@ struct WindowManager {
         let writer = makeLowTimeoutWriter(window)
         let chaser = FrameChaser(window: window, writer: writer, from: from, to: to,
                                  stepPx: stepPx, onFinish: onFinish)
+        Diag.log("frameChaser START from=\(from) to=\(to) step=\(stepPx) dist=(\(String(format: "%.0f", abs(to.width - from.width))), \(String(format: "%.0f", abs(to.height - from.height))))")
         chaser.linkTarget.onTick = { [weak chaser] link in
             guard let chaser else { return }
             WindowManager.chase(chaser, link)
@@ -707,9 +709,12 @@ struct WindowManager {
             writeAXSize(chaser.writer, CGSize(width: w, height: h))
             chaser.lastSize = CGSize(width: w, height: h)
         }
+        chaser.tickCount += 1
+        Diag.log("frameChaser frame=\(chaser.tickCount) actual=(\(String(format: "%.0f", x)), \(String(format: "%.0f", y)), \(String(format: "%.0f", w)), \(String(format: "%.0f", h)))")
 
         // 四条边（宽、高、x、y）全部追上才收尾。
         guard wAdv.reached && hAdv.reached && xAdv.reached && yAdv.reached else { return }
+        Diag.log("frameChaser DONE after \(chaser.tickCount) frames")
         finishChasing(chaser)
     }
 
