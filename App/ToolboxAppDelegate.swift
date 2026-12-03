@@ -33,6 +33,11 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(showQuickSettings(_:)),
             name: .toolboxQuickSettingsRequest, object: nil)
 
+        // 常规窗口被红点关闭时回收 .accessory 策略。
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowWillClose(_:)),
+            name: NSWindow.willCloseNotification, object: nil)
+
         // 只启动声明了生命周期能力的模块。
         for module in ModuleRegistry.shared.modules(with: .lifecycle) {
             module.lifecycleSpec?.start()
@@ -63,17 +68,39 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - 窗口
 
+    /// 菜单栏 App 平时是 .accessory（无 Dock 图标），其窗口不进台前调度、
+    /// 会被压在所有普通窗口后面（像拖动文件时的浮动小窗）。
+    /// 有常规窗口可见时临时切 .regular（窗口获得独立窗口位、可 Cmd-Tab），
+    /// 窗口全关后切回 .accessory。
+    private var showingRegularWindows = false
+    private func updateActivationPolicy() {
+        let hasVisibleWindow = [settingsWC?.window, aboutWC?.window, quickSettingsWC?.window]
+            .contains(where: { $0?.isVisible == true })
+        guard hasVisibleWindow != showingRegularWindows else { return }
+        showingRegularWindows = hasVisibleWindow
+        NSApp.setActivationPolicy(hasVisibleWindow ? .regular : .accessory)
+    }
+
+    @objc private func windowWillClose(_ note: Notification) {
+        guard let win = note.object as? NSWindow,
+              [settingsWC?.window, aboutWC?.window, quickSettingsWC?.window]
+                  .contains(where: { $0 === win }) else { return }
+        updateActivationPolicy()
+    }
+
     @objc func showSettings() {
         IgnoredAppsStore.shared.reload()
         if settingsWC == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: ToolboxSettingsView()))
             window.title = "Mac 工具箱设置"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 820, height: 620))
             window.center()
             settingsWC = NSWindowController(window: window)
         }
         settingsWC?.showWindow(nil)
+        updateActivationPolicy()
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -81,6 +108,7 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
     @objc func toggleSettings() {
         if let window = settingsWC?.window, window.isVisible {
             window.orderOut(nil)
+            updateActivationPolicy()
             return
         }
         showSettings()
@@ -115,6 +143,7 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
                     visible.maxY - size.height - 8)
         window.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
         quickSettingsWC?.showWindow(nil)
+        updateActivationPolicy()
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -123,10 +152,12 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
             let window = NSWindow(contentViewController: NSHostingController(rootView: ToolboxAboutView()))
             window.title = "关于 Mac 工具箱"
             window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
             window.center()
             aboutWC = NSWindowController(window: window)
         }
         aboutWC?.showWindow(nil)
+        updateActivationPolicy()
         NSApp.activate(ignoringOtherApps: true)
     }
 }
