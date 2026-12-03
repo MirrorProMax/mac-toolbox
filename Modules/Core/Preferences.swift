@@ -363,6 +363,24 @@ enum Preferences {
         UserDefaults.standard.set(dict, forKey: haBrightnessMinKey)
     }
 
+    /// 各显示器亮度映射上限（家庭 App 滑条 100 对应的实际亮度百分比）。
+    /// JSON dict：stableKey → 1~100。默认 100（家庭 100 → 该屏最亮）。
+    /// 例：iPad 扩展屏设 80 —— 家庭调到 100 时它只到 80，避免夜间过亮。
+    static let haBrightnessMaxKey = "haBrightnessMaxLevels"
+
+    static func haBrightnessMax(for stableKey: String) -> Int {
+        guard let dict = UserDefaults.standard.dictionary(forKey: haBrightnessMaxKey) as? [String: Int],
+              let v = dict[stableKey] else { return 100 }
+        return min(100, max(1, v))
+    }
+
+    static func setHABrightnessMax(_ value: Int, for stableKey: String) {
+        var dict = (UserDefaults.standard.dictionary(forKey: haBrightnessMaxKey) as? [String: Int]) ?? [:]
+        let v = min(100, max(1, value))
+        if v == 100 { dict.removeValue(forKey: stableKey) } else { dict[stableKey] = v }
+        UserDefaults.standard.set(dict, forKey: haBrightnessMaxKey)
+    }
+
     /// 各显示器是否跟随家庭 App 亮度联动。JSON dict：stableKey → Bool。
     /// 默认 true（新显示器接入即参与联动、映射 0~100）；字典只记录显式关闭（false）的屏。
     static let haBrightnessFollowKey = "haBrightnessFollowLevels"

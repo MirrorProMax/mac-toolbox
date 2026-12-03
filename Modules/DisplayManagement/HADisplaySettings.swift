@@ -4,25 +4,23 @@ import AppKit
 /// #02-5 接入 Home Assistant 的设置面板。MQTT 桥在 HADisplayBridge。
 /// 命令行 swiftc 下 `@State` 宏插件不可用，统一用 ObservableObject。
 private final class HADisplaySettingsState: ObservableObject {
-    /// 亮度联动目标（DDC 屏 + iPad Sidecar 等虚拟屏）。
+    /// 亮度联动目标（DDC 屏 + 软件调光屏：iPad Sidecar 等虚拟外接屏 + Mac 内建屏）。
     @Published var displays: [DisplayDevice]
     /// 每台显示器的亮度映射下限（家庭 App 0 对应的实际亮度）。
     @Published var minLevels: [String: Int]
+    /// 每台显示器的亮度映射上限（家庭 App 100 对应的实际亮度）。
+    @Published var maxLevels: [String: Int]
     /// 每台显示器是否跟随家庭 App 亮度联动（新显示器默认 true）。
     @Published var follows: [String: Bool]
     @Published var bridgeState: String
 
+    private var screenObserver: NSObjectProtocol?
+
     init() {
-        let list = HADisplayBridge.brightnessTargets()
-        displays = list
-        var mins: [String: Int] = [:]
-        var followFlags: [String: Bool] = [:]
-        for d in list {
-            mins[d.stableKey] = Preferences.haBrightnessMin(for: d.stableKey)
-            followFlags[d.stableKey] = Preferences.haBrightnessFollow(for: d.stableKey)
-        }
-        minLevels = mins
-        follows = followFlags
+        displays = []
+        minLevels = [:]
+        maxLevels = [:]
+        follows = [:]
         bridgeState = HADisplayBridge.shared.stateText
         HADisplayBridge.shared.onStateTextChange = { [weak self] in
             guard let self else { return }
@@ -30,11 +28,46 @@ private final class HADisplaySettingsState: ObservableObject {
                 self.bridgeState = HADisplayBridge.shared.stateText
             }
         }
+        refresh()
+        // 接拔显示器（合盖 / iPad Sidecar 连断）实时刷新列表，无需重开设置窗口。
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            self?.refresh()
+        }
+    }
+
+    deinit {
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+    }
+
+    /// 重新枚举显示器；已有键保留，新屏补默认值（勾选联动、0~100）。
+    func refresh() {
+        let list = HADisplayBridge.brightnessTargets()
+        displays = list
+        for d in list {
+            if minLevels[d.stableKey] == nil {
+                minLevels[d.stableKey] = Preferences.haBrightnessMin(for: d.stableKey)
+            }
+            if maxLevels[d.stableKey] == nil {
+                maxLevels[d.stableKey] = Preferences.haBrightnessMax(for: d.stableKey)
+            }
+            if follows[d.stableKey] == nil {
+                follows[d.stableKey] = Preferences.haBrightnessFollow(for: d.stableKey)
+            }
+        }
     }
 
     func setMin(_ v: Int, for key: String) {
-        minLevels[key] = min(100, max(0, v))
+        let capped = min((maxLevels[key] ?? 100) - 1, min(100, max(0, v)))
+        minLevels[key] = max(0, capped)
         Preferences.setHABrightnessMin(minLevels[key] ?? 0, for: key)
+    }
+
+    func setMax(_ v: Int, for key: String) {
+        let floored = max((minLevels[key] ?? 0) + 1, min(100, max(1, v)))
+        maxLevels[key] = min(100, floored)
+        Preferences.setHABrightnessMax(maxLevels[key] ?? 100, for: key)
     }
 
     func setFollow(_ follow: Bool, for key: String) {
@@ -55,13 +88,13 @@ struct HADisplaySettings: View {
     @ObservedObject private var state = HADisplaySettingsState()
 
     private let portFormatter = integerFormatter(min: 1, max: 65535)
-    private let minFormatter = integerFormatter(min: 0, max: 100)
+    private let levelFormatter = integerFormatter(min: 0, max: 100)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("启用接入 Home Assistant", isOn: $enabled)
                 .onChange(of: enabled) { _, _ in Preferences.notifyHAConfigChanged() }
-                .help("连接 Home Assistant 的 MQTT broker，自动注册亮度 / 音量两个滑条。亮度滑条联动所有显示器：家庭 App 0~100 对应每台显示器的「最小亮度~100」。配合 HA 的 HomeKit Bridge 集成即可在 Apple 家庭 App 与 Siri 控制。")
+                .help("连接 Home Assistant 的 MQTT broker，自动注册亮度 / 音量滑条与熄屏开关。亮度滑条联动所有显示器：家庭 App 0~100 对应每台显示器的「最低亮度~最高亮度」。配合 HA 的 HomeKit Bridge 集成即可在 Apple 家庭 App 与 Siri 控制。")
 
             if enabled {
                 GroupBox("MQTT Broker") {
@@ -100,7 +133,7 @@ struct HADisplaySettings: View {
 
                 GroupBox("亮度映射（家庭 App 0~100 → 各显示器实际亮度）") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("勾选 = 跟随家庭 App 亮度联动（新显示器默认勾选、映射 0~100）；取消勾选 = 该屏完全不跟随。勾选的显示器可设「最小亮度」：家庭调到 0 时，mi monitor 到 0、iPad 扩展屏到 20（示例）。调到 100 时全部到最亮。")
+                        Text("勾选 = 跟随家庭 App 亮度联动（新显示器默认勾选、映射 0~100）；取消勾选 = 该屏完全不跟随。勾选的显示器可设「最低亮度」和「最高亮度」：家庭调到 0 = 最低亮度，调到 100 = 最高亮度。例：mi monitor 最低 0，iPad 扩展屏最低 20、最高 80。")
                             .font(.caption).foregroundStyle(.secondary)
                         ForEach(state.displays, id: \.stableKey) { d in
                             HStack(spacing: 8) {
@@ -113,19 +146,28 @@ struct HADisplaySettings: View {
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                 Spacer()
-                                NumberRow("", value: Binding(
+                                NumberRow("最低", value: Binding(
                                     get: { state.minLevels[d.stableKey] ?? 0 },
                                     set: { state.setMin($0, for: d.stableKey) }),
-                                          formatter: minFormatter,
+                                          formatter: levelFormatter,
                                           unit: "%",
-                                          help: "家庭 App 滑条 0 对应这台显示器的实际亮度百分比。iPad 扩展屏建议 20 起（避免调到 0 时断连）。",
-                                          fieldWidth: 60)
+                                          help: "家庭 App 滑条 0 对应这台显示器的实际亮度。iPad 扩展屏建议 20 起（避免调到 0 时断连）。",
+                                          fieldWidth: 55)
+                                    .disabled(!(state.follows[d.stableKey] ?? true))
+                                    .opacity((state.follows[d.stableKey] ?? true) ? 1 : 0.4)
+                                NumberRow("最高", value: Binding(
+                                    get: { state.maxLevels[d.stableKey] ?? 100 },
+                                    set: { state.setMax($0, for: d.stableKey) }),
+                                          formatter: levelFormatter,
+                                          unit: "%",
+                                          help: "家庭 App 滑条 100 对应这台显示器的实际亮度。想让某台屏永远不过亮就设低一些，如 80。",
+                                          fieldWidth: 55)
                                     .disabled(!(state.follows[d.stableKey] ?? true))
                                     .opacity((state.follows[d.stableKey] ?? true) ? 1 : 0.4)
                             }
                         }
                         if state.displays.isEmpty {
-                            Text("未检测到外接显示器。")
+                            Text("未检测到显示器。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }.padding(8)

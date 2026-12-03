@@ -213,9 +213,10 @@ final class HADisplayBridge {
             guard let self, self.client != nil, Preferences.haEnabled else { return }
             switch channel {
             case .brightness:
-                // DDC 百分比 → 家庭滑条百分比（按该屏映射下限反算），保持两端口径一致。
+                // DDC 百分比 → 家庭滑条百分比（按该屏映射上下限反算），保持两端口径一致。
                 let haP = Self.haPercent(fromDDCPercent: percent,
-                                         minLevel: Preferences.haBrightnessMin(for: stableKey))
+                                         minLevel: Preferences.haBrightnessMin(for: stableKey),
+                                         maxLevel: Preferences.haBrightnessMax(for: stableKey))
                 self.lastBrightness = max(1, haP)   // 0 只表示全暗，不覆盖唤醒记忆值
                 self.publishBrightnessState(haP)
             case .volume:
@@ -260,19 +261,21 @@ final class HADisplayBridge {
 
     // MARK: - 亮度目标显示器与映射
 
-    /// 虚拟外接屏（iPad Sidecar / AirPlay 扩展）stableKey 前缀。这些屏没有 DDC/CI，
-    /// 亮度走 CoreDisplay 软件调光（写入的是系统用户亮度，不是背光硬件值）。
+    /// 无 DDC 的软件调光屏 stableKey 前缀：虚拟外接屏（iPad Sidecar / AirPlay 扩展）
+    /// 与内建屏。这些屏没有 DDC/CI，亮度走 CoreDisplay 用户亮度（不是背光硬件值）。
     private static let virtualKeyPrefix = "V-"
+    private static let builtinKeyPrefix = "B-"
 
-    /// 亮度联动目标 = 全部显示器：DDC 外接屏 + 无 DDC 的虚拟外接屏（iPad Sidecar 等）。
-    /// 内建屏不参与（亮度跟随 Mac 自身电源策略）。
+    /// 亮度联动目标 = 全部显示器：DDC 外接屏 + 无 DDC 的软件调光屏
+    /// （iPad Sidecar 等虚拟外接屏 + Mac 内建屏）。都在映射列表里，可逐屏配上下限。
     static func brightnessTargets() -> [DisplayDevice] {
         var targets = ddcDisplays()
         let knownIDs = Set(targets.map { $0.id })
         var online: [CGDirectDisplayID] = []
         var count: UInt32 = 0
         CGGetOnlineDisplayList(32, &online, &count)
-        for id in online.prefix(Int(count)) where CGDisplayIsBuiltin(id) == 0 && !knownIDs.contains(id) {
+        for id in online.prefix(Int(count)) where knownIDs.contains(id) == false {
+            let isBuiltin = CGDisplayIsBuiltin(id) != 0
             let vendor = CGDisplayVendorNumber(id)
             let serial = CGDisplaySerialNumber(id)
             let name = NSScreen.screens.first(where: {
@@ -283,7 +286,7 @@ final class HADisplayBridge {
                 name: name,
                 vendor: vendor,
                 serial: serial,
-                stableKey: String(format: "\(virtualKeyPrefix)%04X-%08X", vendor, serial),
+                stableKey: String(format: "\(isBuiltin ? builtinKeyPrefix : virtualKeyPrefix)%04X-%08X", vendor, serial),
                 avService: NSNull() as CFTypeRef,
                 chip: 0))
         }
@@ -295,19 +298,21 @@ final class HADisplayBridge {
     }
 
     static func isVirtualDisplay(_ d: DisplayDevice) -> Bool {
-        d.stableKey.hasPrefix(virtualKeyPrefix)
+        d.stableKey.hasPrefix(virtualKeyPrefix) || d.stableKey.hasPrefix(builtinKeyPrefix)
     }
 
-    /// 家庭 App 百分比 → 该屏目标 DDC 百分比：`min + p·(100-min)/100`。
-    /// 家庭 0 → min；家庭 100 → 100。
-    static func ddcPercent(fromHAPercent p: Int, minLevel m: Int) -> Int {
-        Int(round(Double(m) + Double(min(100, max(0, p))) * Double(100 - m) / 100.0))
+    /// 家庭 App 百分比 → 该屏目标 DDC 百分比：`min + p·(max-min)/100`。
+    /// 家庭 0 → min（最低亮度）；家庭 100 → max（最高亮度）。
+    static func ddcPercent(fromHAPercent p: Int, minLevel m: Int, maxLevel M: Int) -> Int {
+        let lo = min(m, M), hi = max(m, M)
+        return Int(round(Double(lo) + Double(min(100, max(0, p))) * Double(hi - lo) / 100.0))
     }
 
-    /// 该屏 DDC 百分比 → 家庭 App 百分比（反算，用于状态上报）：`(ddc-min)·100/(100-min)`。
-    static func haPercent(fromDDCPercent d: Int, minLevel m: Int) -> Int {
-        guard m < 100 else { return d >= 100 ? 100 : 0 }
-        let v = Int(round(Double(min(100, max(0, d)) - m) * 100.0 / Double(100 - m)))
+    /// 该屏 DDC 百分比 → 家庭 App 百分比（反算，用于状态上报）：`(d-min)·100/(max-min)`。
+    static func haPercent(fromDDCPercent d: Int, minLevel m: Int, maxLevel M: Int) -> Int {
+        let lo = min(m, M), hi = max(m, M)
+        guard hi > lo else { return d >= hi ? 100 : 0 }
+        let v = Int(round(Double(min(hi, max(lo, d)) - lo) * 100.0 / Double(hi - lo)))
         return min(100, max(0, v))
     }
 
@@ -408,7 +413,8 @@ final class HADisplayBridge {
             brightnessMaxByDisplay[ref.stableKey] = v.max
             let ddcPct = v.max > 0 ? Int(round(Double(v.current) * 100.0 / Double(v.max))) : 0
             let p = Self.haPercent(fromDDCPercent: ddcPct,
-                                   minLevel: Preferences.haBrightnessMin(for: ref.stableKey))
+                                   minLevel: Preferences.haBrightnessMin(for: ref.stableKey),
+                                   maxLevel: Preferences.haBrightnessMax(for: ref.stableKey))
             lastBrightness = max(1, p)          // 0 = 全暗，不作为「当前值」记忆
             publishBrightnessState(p)
         }
@@ -546,7 +552,8 @@ final class HADisplayBridge {
         }
         for display in targets {
             let minLevel = Preferences.haBrightnessMin(for: display.stableKey)
-            let target = Self.ddcPercent(fromHAPercent: p, minLevel: minLevel)
+            let maxLevel = Preferences.haBrightnessMax(for: display.stableKey)
+            let target = Self.ddcPercent(fromHAPercent: p, minLevel: minLevel, maxLevel: maxLevel)
             if let existing = chasers[display.stableKey] {
                 existing.retarget(to: target)
                 continue
@@ -577,7 +584,9 @@ final class HADisplayBridge {
         guard let ref = Self.referenceDisplay(), ref.stableKey == display.stableKey else { return }
         if !finished && !(chaser?.publishesProgress ?? true) { return }
         let minLevel = Preferences.haBrightnessMin(for: display.stableKey)
-        publishBrightnessState(Self.haPercent(fromDDCPercent: ddcPct, minLevel: minLevel))
+        let maxLevel = Preferences.haBrightnessMax(for: display.stableKey)
+        publishBrightnessState(Self.haPercent(fromDDCPercent: ddcPct,
+                                              minLevel: minLevel, maxLevel: maxLevel))
     }
 
     // MARK: - 工具
