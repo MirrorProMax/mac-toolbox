@@ -21,6 +21,9 @@ final class HADisplayBridge {
         NotificationCenter.default.addObserver(
             self, selector: #selector(configChanged),
             name: .toolboxHADisplayDidChange, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(nativeLevelDidChange(_:)),
+            name: .toolboxNativeLevelDidChange, object: nil)
     }
 
     // MARK: - 主题约定
@@ -58,6 +61,12 @@ final class HADisplayBridge {
     private var isAsleep = false
     /// 唤醒后 DDC 需要一点时间恢复应答，延迟写入；新命令到达会取消旧任务。
     private var pendingBrightnessWrite: DispatchWorkItem?
+    /// 本机调光回传的防抖：亮度 / 音量各自合并，按住键连发时上限约 5 次/秒。
+    private var localLevelDebounce: [LevelChannel: DispatchWorkItem] = [:]
+    private let localLevelDebounceMs = 200
+    /// 已上报值去重：相同百分比不再重复 publish，避免 MQTT 抖动。
+    private var lastPublishedBrightness: Int?
+    private var lastPublishedVolume: Int?
 
     // MARK: - 生命周期
 
@@ -104,6 +113,10 @@ final class HADisplayBridge {
     func stop() {
         pendingBrightnessWrite?.cancel()
         pendingBrightnessWrite = nil
+        for work in localLevelDebounce.values { work.cancel() }
+        localLevelDebounce.removeAll()
+        lastPublishedBrightness = nil
+        lastPublishedVolume = nil
         // 先发 offline 再断开，让 HA 侧实体立刻显示不可用。
         client?.publish(topic: t.avail, payload: "offline", retain: true)
         client?.disconnect()
@@ -139,6 +152,41 @@ final class HADisplayBridge {
         }
     }
 
+    /// 本机键盘 / 家庭灯跟随改了实际亮度或音量：同步给 HA，家庭 App 滑条才会跟着动。
+    /// 桥自己下发命令时走 DDCController、不经过 NativeLevel，因此不会形成回环。
+    @objc private func nativeLevelDidChange(_ note: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.handleNativeLevel(note) }
+    }
+
+    private func handleNativeLevel(_ note: Notification) {
+        guard Preferences.haEnabled, client != nil,
+              let info = note.userInfo,
+              let channelRaw = info[NativeLevelNotification.channel] as? String,
+              let channel = LevelChannel(rawValue: channelRaw),
+              let stableKey = info[NativeLevelNotification.stableKey] as? String,
+              let percent = info[NativeLevelNotification.percent] as? Int else { return }
+        // 只同步桥当前控制的那台显示器，另一台外接屏的调光不应污染这个实体。
+        guard let display = targetDisplay(), display.stableKey == stableKey else { return }
+        // 本地能把亮度写进去说明显示器已在工作，清掉可能过期的睡眠标记。
+        if channel == .brightness && isAsleep && percent > 0 { isAsleep = false }
+
+        localLevelDebounce[channel]?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.client != nil, Preferences.haEnabled else { return }
+            switch channel {
+            case .brightness:
+                self.lastBrightness = max(1, percent)   // 0 只表示息屏，不覆盖唤醒记忆值
+                self.publishBrightnessState(percent)
+            case .volume:
+                self.lastVolume = max(1, percent)
+                self.publishVolumeState(percent)
+            }
+            self.localLevelDebounce[channel] = nil
+        }
+        localLevelDebounce[channel] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(localLevelDebounceMs), execute: work)
+    }
+
     private func setState(_ s: String) {
         DispatchQueue.main.async {
             self.stateText = s
@@ -149,6 +197,9 @@ final class HADisplayBridge {
     // MARK: - 连接成功后的握手
 
     private func onConnected() {
+        // 重连后强制同步一次状态：即使百分比与断线前相同也要上报，避免家庭 App 停留在旧值。
+        lastPublishedBrightness = nil
+        lastPublishedVolume = nil
         // 1) availability
         client?.publish(topic: t.avail, payload: "online", retain: true)
         // 2) MQTT Discovery：注册/更新实体（retain，HA 重启后仍有效）
@@ -230,12 +281,16 @@ final class HADisplayBridge {
         }
     }
 
-    private func publishBrightnessState(_ percent: Int) {
+    private func publishBrightnessState(_ percent: Int, force: Bool = false) {
+        guard force || lastPublishedBrightness != percent else { return }
+        lastPublishedBrightness = percent
         client?.publish(topic: t.brightBrightState, payload: "\(percent)", retain: true)
         client?.publish(topic: t.brightState, payload: percent > 0 ? "ON" : "OFF", retain: true)
     }
 
-    private func publishVolumeState(_ percent: Int) {
+    private func publishVolumeState(_ percent: Int, force: Bool = false) {
+        guard force || lastPublishedVolume != percent else { return }
+        lastPublishedVolume = percent
         client?.publish(topic: t.volBrightState, payload: "\(percent)", retain: true)
         client?.publish(topic: t.volState, payload: percent > 0 ? "ON" : "OFF", retain: true)
     }
