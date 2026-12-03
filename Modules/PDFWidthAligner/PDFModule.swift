@@ -42,15 +42,12 @@ private struct PDFSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("把 PDF 或文件夹拖到工具箱图标上（或开始拖动时自动展开的接收区域），输出与原文件同目录，命名为「原名_对齐宽度.pdf」，同名文件会跳过。")
+            Text("把 PDF 或文件夹拖到工具箱图标上，输出到原文件同目录，命名为「原名_对齐宽度.pdf」。同名文件会跳过。")
                 .foregroundStyle(.secondary)
             GroupBox("接收区域") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Toggle("拖动文件时自动显示", isOn: $autoShow)
-                        .help("开始拖动文件时在工具箱图标下方自动展开接收区域。与菜单 #04 的开关是同一个设置。")
-                    Text("关闭后，仍可把文件拖到工具箱图标上打开接收区域。菜单 #04 可直接切换本开关。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }.padding(8)
+                Toggle("拖动文件时自动显示", isOn: $autoShow)
+                    .help("开始拖动文件时在工具箱图标下方展开接收区域，菜单 #04 可切换。")
+                    .padding(8)
             }
             Spacer()
         }

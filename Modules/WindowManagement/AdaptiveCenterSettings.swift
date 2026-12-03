@@ -48,7 +48,7 @@ struct AdaptiveCenterSettings: View {
                     if centerAnimation {
                         NumberRow("每帧步长", value: $stepPx, formatter: stepFormatter,
                                   unit: "px",
-                                  help: "切换窗口 / 跨屏 / 磁吸居中时，每帧移动多少逻辑像素。默认 100，范围 0~1000；0 = 不做过渡（瞬移）。")
+                                  help: "每帧移动多少像素，默认 100；0 = 直接到位。")
                     }
                 }
                 Section("磁吸与反馈") {

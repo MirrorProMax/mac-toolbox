@@ -151,7 +151,7 @@ private struct HomePodConnectSettings: View {
 
                     HStack(spacing: 10) {
                         Button("刷新设备列表") { status.refresh() }
-                        Text("列表为系统当前可见的全部输出源。")
+                        Text("系统当前可见的全部输出源。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(8)
@@ -166,7 +166,7 @@ private struct HomePodConnectSettings: View {
                         .help("例如把「音乐」加进来：一切到音乐 App，输出就自动切到目标 HomePod。")
 
                     if status.triggerApps.isEmpty {
-                        Text("尚未添加 App。从下方选择当前运行的 App 添加。")
+                        Text("还没有添加 App")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         ForEach(status.triggerApps, id: \.bundleID) { app in
@@ -207,7 +207,7 @@ private struct HomePodConnectSettings: View {
                         }
                     }
 
-                    Text("匹配按 App 的 Bundle ID 进行，App 改名不受影响；只有列表里的 App 且未连上目标时才切换。切走 App 后不会自动切回，恢复仍由 #02-4 处理。")
+                    Text("App 改名不影响匹配；切走 App 后不会自动切回。")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(8)
             }
@@ -238,15 +238,15 @@ private struct HomePodConnectSettings: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 10) {
                         SystemRoutePicker()
-                        Text("点此图标选择 AirPlay / HomePod 目标")
+                        Text("选择 AirPlay / HomePod 输出")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Text("AirPlay 设备只在被使用时才出现在系统设备列表里，切走几秒后就会被 macOS 摘除（这是系统行为，公开 API 无法激活未连接的 AirPlay 目标）。上面的「立即连上」只能在目标在线时生效；目标不在线时用这个系统路由选择器重连——它和控制中心同源，始终能看到全部 AirPlay 设备。")
+                    Text("「立即连上」只在目标在线时有效。目标不在线时用上面的路由选择器重连，它始终能看到全部 AirPlay 设备。")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(8)
             }
 
-            Text("解锁后 1~5 秒内重试切换，等 AirPlay 设备出现在系统设备列表；已连上目标时不重复切换。与 #02-4 的「掉线自动切回」互不冲突：解锁时本功能强制接管，其余时刻仍由 #02-4 按恢复语义处理。")
+            Text("解锁后自动重试几次直到连上；已连上时不重复切换。")
                 .font(.caption).foregroundStyle(.secondary)
 
             Spacer()
