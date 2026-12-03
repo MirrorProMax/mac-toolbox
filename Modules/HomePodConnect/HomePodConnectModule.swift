@@ -92,8 +92,8 @@ private final class OutputStatusModel: ObservableObject {
     @Published var lastAction: String = ""
     /// 当前运行的常规 App（去重，按名称排序），供添加选择器。
     @Published var runningApps: [(bundleID: String, name: String)] = OutputStatusModel.enumerateRunningApps()
-    /// 添加选择器的当前选中项。
-    @Published var selectedBundleID: String = ""
+    /// App 触发列表的选中项（List 单选）。
+    @Published var selectedTriggerID: String?
 
     static func enumerateRunningApps() -> [(bundleID: String, name: String)] {
         var seen = Set<String>()
@@ -112,9 +112,31 @@ private final class OutputStatusModel: ObservableObject {
         targetName = Preferences.homepodConnectTargetName
         triggerApps = Preferences.homepodAppTriggerApps
         runningApps = OutputStatusModel.enumerateRunningApps()
-        if selectedBundleID.isEmpty || !runningApps.contains(where: { $0.bundleID == selectedBundleID }) {
-            selectedBundleID = runningApps.first?.bundleID ?? ""
+        // 选中的触发 App 被移除后清掉选中态。
+        if let id = selectedTriggerID, !triggerApps.contains(where: { $0.bundleID == id }) {
+            selectedTriggerID = nil
         }
+    }
+
+    /// 添加触发 App（＋菜单选择）。
+    func addTriggerApp(bundleID: String) {
+        var apps = Preferences.homepodAppTriggerApps
+        guard let running = runningApps.first(where: { $0.bundleID == bundleID }),
+              !apps.contains(where: { $0.bundleID == bundleID }) else { return }
+        apps.append(Preferences.HomePodTriggerApp(bundleID: running.bundleID, name: running.name))
+        Preferences.setHomepodAppTriggerApps(apps)
+        selectedTriggerID = bundleID
+        refresh()
+    }
+
+    /// 移除选中的触发 App（－按钮）。
+    func removeSelectedTriggerApp() {
+        guard let id = selectedTriggerID else { return }
+        var apps = Preferences.homepodAppTriggerApps
+        apps.removeAll { $0.bundleID == id }
+        Preferences.setHomepodAppTriggerApps(apps)
+        selectedTriggerID = nil
+        refresh()
     }
 }
 
@@ -165,50 +187,57 @@ private struct HomePodConnectSettings: View {
                         }
                         .help("例如把「音乐」加进来：一切到音乐 App，输出就自动切到目标 HomePod。")
 
-                    if status.triggerApps.isEmpty {
+                    List(selection: $status.selectedTriggerID) {
+                        ForEach(status.triggerApps, id: \.bundleID) { app in
+                            Text(app.name).tag(app.bundleID)
+                        }
+                    }
+                    .listStyle(.inset(alternatesRowBackgrounds: true))
+                    .frame(minHeight: 96)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+                    .disabled(!appTriggerEnabled)
+                    .opacity(appTriggerEnabled ? 1 : 0.4)
+
+                    if status.triggerApps.isEmpty && appTriggerEnabled {
                         Text("还没有添加 App")
                             .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        ForEach(status.triggerApps, id: \.bundleID) { app in
-                            HStack {
-                                Text(app.name)
-                                Spacer()
-                                Button("移除") {
-                                    var apps = Preferences.homepodAppTriggerApps
-                                    apps.removeAll { $0.bundleID == app.bundleID }
-                                    Preferences.setHomepodAppTriggerApps(apps)
-                                    status.refresh()
-                                }
-                            }
-                        }
                     }
 
-                    if status.runningApps.isEmpty {
-                        Text("没有可添加的运行中 App。").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        HStack(spacing: 10) {
-                            Picker("添加", selection: $status.selectedBundleID) {
+                    // 标准偏好设置样式：底部固定 ＋ / － 按钮。
+                    HStack(spacing: 8) {
+                        Button {
+                            status.removeSelectedTriggerApp()
+                        } label: {
+                            Image(systemName: "minus")
+                                .frame(width: 18, height: 18)
+                        }
+                        .disabled(!appTriggerEnabled || status.selectedTriggerID == nil)
+                        .help("移除选中的 App")
+
+                        Menu {
+                            if status.runningApps.isEmpty {
+                                Text("没有可添加的 App")
+                            } else {
                                 ForEach(status.runningApps, id: \.bundleID) { app in
-                                    Text(app.name).tag(app.bundleID)
+                                    Button(app.name) {
+                                        status.addTriggerApp(bundleID: app.bundleID)
+                                    }
+                                    .disabled(status.triggerApps.contains(where: { $0.bundleID == app.bundleID }))
                                 }
                             }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .frame(maxWidth: 220)
-
-                            Button("添加") {
-                                var apps = Preferences.homepodAppTriggerApps
-                                guard let running = status.runningApps.first(where: { $0.bundleID == status.selectedBundleID }),
-                                      !apps.contains(where: { $0.bundleID == status.selectedBundleID }) else { return }
-                                apps.append(Preferences.HomePodTriggerApp(bundleID: running.bundleID, name: running.name))
-                                Preferences.setHomepodAppTriggerApps(apps)
-                                status.refresh()
-                            }
+                        } label: {
+                            Image(systemName: "plus")
+                                .frame(width: 18, height: 18)
                         }
-                    }
+                        .disabled(!appTriggerEnabled || status.runningApps.isEmpty)
+                        .help("从当前运行的 App 中添加")
 
-                    Text("App 改名不影响匹配；切走 App 后不会自动切回。")
-                        .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+
+                        Text("App 改名不影响匹配；切走 App 后不会自动切回。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .disabled(!appTriggerEnabled)
                 }.padding(8)
             }
 
