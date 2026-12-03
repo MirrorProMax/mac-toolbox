@@ -14,6 +14,10 @@ private final class HADisplaySettingsState: ObservableObject {
     @Published var follows: [String: Bool]
     @Published var bridgeState: String
 
+    /// HA 里出现的设备名（编辑后防抖保存，保存即重发 Discovery）。
+    @Published var deviceName: String
+    private var nameSaveWork: DispatchWorkItem?
+
     private var screenObserver: NSObjectProtocol?
 
     init() {
@@ -21,6 +25,7 @@ private final class HADisplaySettingsState: ObservableObject {
         minLevels = [:]
         maxLevels = [:]
         follows = [:]
+        deviceName = Preferences.haDeviceName
         bridgeState = HADisplayBridge.shared.stateText
         HADisplayBridge.shared.onStateTextChange = { [weak self] in
             guard let self else { return }
@@ -73,6 +78,18 @@ private final class HADisplaySettingsState: ObservableObject {
     func setFollow(_ follow: Bool, for key: String) {
         follows[key] = follow
         Preferences.setHABrightnessFollow(follow, for: key)
+    }
+
+    /// 编辑设备名：停顿 0.6 秒才落盘并重发 Discovery，避免每个按键都重连 MQTT。
+    func setDeviceName(_ name: String) {
+        deviceName = name
+        nameSaveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            Preferences.setHADeviceName(self.deviceName)
+        }
+        nameSaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 }
 
@@ -174,6 +191,14 @@ struct HADisplaySettings: View {
 
                 GroupBox("其它") {
                     VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("设备名称").frame(width: 70, alignment: .leading)
+                            TextField("显示器", text: Binding(
+                                get: { state.deviceName },
+                                set: { state.setDeviceName($0) }))
+                                .textFieldStyle(.roundedBorder)
+                                .help("出现在 Home Assistant / 家庭 App 里的设备名，改完即生效。")
+                        }
                         Toggle("阻止 Mac 睡眠", isOn: $keepAwake)
                             .onChange(of: keepAwake) { _, _ in Preferences.notifyHAConfigChanged() }
                             .help("息屏期间保持 Mac 唤醒，否则无法远程唤醒。")

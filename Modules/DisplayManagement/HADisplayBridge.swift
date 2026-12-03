@@ -365,7 +365,7 @@ final class HADisplayBridge {
         let uid = targetDisplay()?.stableKey ?? "default"
         let device: [String: Any] = [
             "identifiers": ["mactoolbox_\(uid)"],
-            "name": "Mac 显示器",
+            "name": Preferences.haDeviceName,
             "manufacturer": "Mac 工具箱",
             "model": "DDC/CI",
         ]

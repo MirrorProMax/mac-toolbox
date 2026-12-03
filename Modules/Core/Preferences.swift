@@ -50,6 +50,8 @@ enum Preferences {
     static let haTargetDisplayKey = "haTargetDisplayKey"
     /// 桥运行时阻止 Mac 空闲睡眠（默认开）：息屏后 HA 命令仍能送达。
     static let haKeepAwakeKey = "haKeepMacAwake"
+    /// HA 里出现的设备名（MQTT Discovery device.name）；空/未设 = 默认「显示器」。
+    static let haDeviceNameKey = "haDeviceName"
     /// 平滑变化开关（#01-2 窗口动画 / #02-1 亮度渐变共用）。
     static let smoothAnimationKey = "smoothAnimation"
     /// #01-2 平滑变换的每帧步长（逻辑像素）：语义 = **每条边缘**每帧移动的像素（用户约定），
@@ -401,6 +403,24 @@ enum Preferences {
     static var haKeepAwake: Bool {
         guard UserDefaults.standard.object(forKey: haKeepAwakeKey) != nil else { return true }
         return UserDefaults.standard.bool(forKey: haKeepAwakeKey)
+    }
+
+    /// HA 设备名（家庭 App / HA 设备列表里显示的名字）。空串视为未设置，回落默认。
+    static let haDeviceNameDefault = "显示器"
+
+    static var haDeviceName: String {
+        let v = UserDefaults.standard.string(forKey: haDeviceNameKey) ?? ""
+        return v.isEmpty ? haDeviceNameDefault : v
+    }
+
+    static func setHADeviceName(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == haDeviceNameDefault {
+            UserDefaults.standard.removeObject(forKey: haDeviceNameKey)
+        } else {
+            UserDefaults.standard.set(trimmed, forKey: haDeviceNameKey)
+        }
+        notifyHAConfigChanged()
     }
 
     /// #02-5 任一配置变化统一走这里：写 UserDefaults + 发通知，桥据此重连 / 停止。
