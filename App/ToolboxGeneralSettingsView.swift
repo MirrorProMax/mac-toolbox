@@ -12,6 +12,12 @@ struct ToolboxGeneralSettingsView: View {
                 ))
                 .help("登录 Mac 时自动打开工具箱。")
             }
+
+            // 辅助功能是应用级授权（所有模块共用一次 TCC 授权），统一在这里展示，
+            // 不再散落在各模块设置面板里。
+            Section("权限") {
+                PermissionStatusRow()
+            }
         }
         .formStyle(.grouped)
     }

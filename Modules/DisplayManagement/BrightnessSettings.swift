@@ -24,7 +24,6 @@ struct BrightnessSettings: View {
                 }.padding(8)
             }
 
-            PermissionStatusView()
             Spacer()
         }
     }

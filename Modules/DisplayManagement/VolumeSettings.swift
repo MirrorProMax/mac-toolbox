@@ -40,7 +40,6 @@ struct VolumeSettings: View {
                 }.padding(8)
             }
 
-            PermissionStatusView()
             Spacer()
         }
     }

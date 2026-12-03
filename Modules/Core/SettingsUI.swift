@@ -78,27 +78,35 @@ final class PermissionMonitor: ObservableObject {
     }
 }
 
-/// macOS 辅助功能权限状态展示（03 / 04 设置面板相同）。
+/// 辅助功能授权状态行（无 GroupBox 包装）：应用设置与模块面板共用。
+/// 辅助功能是应用级 TCC 授权（整个 App 共用一次授权），权威展示位在「应用设置」。
 /// 未授权时提供「去授权」按钮：只有用户点它才弹系统授权框，
 /// 模块启动与运行时轮询一律不主动弹（否则 macOS 会反复弹「设备控制和数据访问」）。
-struct PermissionStatusView: View {
+struct PermissionStatusRow: View {
     @ObservedObject private var permission = PermissionMonitor.shared
 
     var body: some View {
-        GroupBox("权限") {
-            HStack {
-                Text("辅助功能")
-                Spacer()
-                Text(permission.trusted ? "已授权" : "未授权")
-                    .foregroundStyle(permission.trusted ? .green : .orange)
-                if !permission.trusted {
-                    Button("去授权") {
-                        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as CFString
-                        _ = AXIsProcessTrustedWithOptions([key: kCFBooleanTrue!] as CFDictionary)
-                    }
+        HStack {
+            Text("辅助功能")
+            Spacer()
+            Text(permission.trusted ? "已授权" : "未授权")
+                .foregroundStyle(permission.trusted ? .green : .orange)
+            if !permission.trusted {
+                Button("去授权") {
+                    let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as CFString
+                    _ = AXIsProcessTrustedWithOptions([key: kCFBooleanTrue!] as CFDictionary)
                 }
-            }.padding(8)
+            }
         }
         .onAppear { permission.start() }
+    }
+}
+
+/// 模块面板用的 GroupBox 包装版本。
+struct PermissionStatusView: View {
+    var body: some View {
+        GroupBox("权限") {
+            PermissionStatusRow().padding(8)
+        }
     }
 }
