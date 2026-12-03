@@ -77,6 +77,15 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// 菜单栏图标左键：设置窗口已显示就关掉，否则打开。
+    @objc func toggleSettings() {
+        if let window = settingsWC?.window, window.isVisible {
+            window.orderOut(nil)
+            return
+        }
+        showSettings()
+    }
+
     /// 右键独立菜单栏图标：弹出该模块自己的设置浮窗，位于点击处下方。
     @objc private func showQuickSettings(_ note: Notification) {
         guard let code = note.object as? String,
