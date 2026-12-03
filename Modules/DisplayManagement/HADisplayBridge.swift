@@ -281,15 +281,15 @@ final class HADisplayBridge {
         }
     }
 
-    private func publishBrightnessState(_ percent: Int, force: Bool = false) {
-        guard force || lastPublishedBrightness != percent else { return }
+    private func publishBrightnessState(_ percent: Int) {
+        guard lastPublishedBrightness != percent else { return }
         lastPublishedBrightness = percent
         client?.publish(topic: t.brightBrightState, payload: "\(percent)", retain: true)
         client?.publish(topic: t.brightState, payload: percent > 0 ? "ON" : "OFF", retain: true)
     }
 
-    private func publishVolumeState(_ percent: Int, force: Bool = false) {
-        guard force || lastPublishedVolume != percent else { return }
+    private func publishVolumeState(_ percent: Int) {
+        guard lastPublishedVolume != percent else { return }
         lastPublishedVolume = percent
         client?.publish(topic: t.volBrightState, payload: "\(percent)", retain: true)
         client?.publish(topic: t.volState, payload: percent > 0 ? "ON" : "OFF", retain: true)
