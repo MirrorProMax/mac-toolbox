@@ -16,4 +16,14 @@ extension Notification.Name {
     /// 显示器接入 HA（#02-5）配置变化（总开关 / broker / 目标显示器 / 阻止睡眠）：
     /// 桥据此即时重连或停止。
     static let toolboxHADisplayDidChange = Notification.Name("ToolboxHADisplayDidChange")
+    /// NativeLevel 实际值落定（亮度平滑追上目标 / 音量瞬时写入完成）：HA 桥据此把本机
+    /// 调光同步到家庭 App。只在落定时发一次，不在每 20ms 的追赶循环里发。
+    static let toolboxNativeLevelDidChange = Notification.Name("ToolboxNativeLevelDidChange")
+}
+
+/// `.toolboxNativeLevelDidChange` 的 userInfo 键。放 Core 供各模块共用，避免 feature 互相引用。
+enum NativeLevelNotification {
+    static let channel = "channel"
+    static let stableKey = "stableKey"
+    static let percent = "percent"
 }

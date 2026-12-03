@@ -59,6 +59,28 @@ final class NativeLevel {
         "NativeLevel.\(channel.rawValue).\(display.stableKey)"
     }
 
+    /// 实际值落定后发一条通知，供 HA 桥把本机调光同步到家庭 App。
+    /// 用全局队列投递，绝不阻塞 DDC 追赶队列；空闲时不产生任何开销。
+    private func postLevelDidChange(key: String) {
+        guard let value = actualValues[key] else { return }
+        let maxValue = maxima[key] ?? 100
+        guard maxValue > 0 else { return }
+        let percent = min(100, Swift.max(0, Int(round(Double(value) * 100.0 / Double(maxValue)))))
+        let prefix = "NativeLevel.\(channel.rawValue)."
+        let stableKey = key.hasPrefix(prefix) ? String(key.dropFirst(prefix.count)) : key
+        let channelRaw = channel.rawValue
+        DispatchQueue.global(qos: .utility).async {
+            NotificationCenter.default.post(
+                name: .toolboxNativeLevelDidChange,
+                object: nil,
+                userInfo: [
+                    NativeLevelNotification.channel: channelRaw,
+                    NativeLevelNotification.stableKey: stableKey,
+                    NativeLevelNotification.percent: percent,
+                ])
+        }
+    }
+
     /// 当前档位（0...16），没有记录时默认 8。
     func level(for display: DisplayDevice) -> Int {
         queue.sync {
@@ -155,6 +177,7 @@ final class NativeLevel {
                 _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: value, on: display.id)
                 self.targetValues[key] = value
                 self.actualValues[key] = value
+                self.postLevelDidChange(key: key)
                 return
             }
             // 平滑路径：只推进目标值，实际值交给匀速追赶循环。连发只是目标继续前移，
@@ -181,6 +204,7 @@ final class NativeLevel {
         timer.setEventHandler { [weak self] in
             guard let self else { timer.cancel(); return }
             var anyPending = false
+            var convergedKeys: [String] = []
             // 遍历所有已知显示器：各自独立匀速逼近，互不阻塞（否则第二台的目标永远无人推进）。
             for (key, target) in self.targetValues {
                 guard let actual = self.actualValues[key],
@@ -192,10 +216,14 @@ final class NativeLevel {
                 case .success:
                     // 只把真正写成功的值记为实际值；偶发丢包则下一步继续按绝对方向逼近。
                     self.actualValues[key] = next
+                    if next == target { convergedKeys.append(key) }
                 case .failure:
                     break
                 }
             }
+            // 只在真正追上目标的那一刻发一次：连发期间目标不断前移，chaser 不收敛，
+            // 因此按住键连发全程只产生一条通知，不会刷屏。
+            for key in convergedKeys { self.postLevelDidChange(key: key) }
             if !anyPending {
                 timer.cancel()
                 self.chaserTimer = nil
