@@ -75,7 +75,7 @@ final class DDCController {
     static let shared = DDCController()
 
     private var devices: [CGDirectDisplayID: DisplayDevice] = [:]
-    private let queue = DispatchQueue(label: "com.example.mactoolkit.mediaassistant.ddc", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "com.example.mactoolbox.mediaassistant.ddc", qos: .userInteractive)
 
     private init() {}
 

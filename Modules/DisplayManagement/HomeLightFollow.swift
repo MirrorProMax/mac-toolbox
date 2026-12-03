@@ -30,7 +30,7 @@ final class HomeLightFollowService: ObservableObject {
     @Published var shortcutPickerQuery = ""
     @Published var shortcutPickerPresented = false
 
-    private let queue = DispatchQueue(label: "com.example.mactoolkit.homelight", qos: .utility)
+    private let queue = DispatchQueue(label: "com.example.mactoolbox.homelight", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var observing = false
     private var observingSystemEvents = false
@@ -322,7 +322,7 @@ final class HomeLightFollowService: ObservableObject {
         DispatchQueue.main.async {
             self.statusText = text
             // 与 #02-1/#02-3 的媒体状态文件一致，便于命令行排查运行时状态。
-            try? text.write(toFile: "/tmp/mactoolkit_homelight_status.txt",
+            try? text.write(toFile: "/tmp/mactoolbox_homelight_status.txt",
                             atomically: true, encoding: .utf8)
         }
     }

@@ -20,7 +20,7 @@
 
 - `capabilities = [.menu, .settings, .lifecycle]`（**无 `.statusItem`**，工具箱不为其生成独立图标）。
 - `menuSpec`：`ExitLockService.shared.menuItems()` → 信息行 `退出锁 · 保护中/已关闭` + 「打开诊断日志」动作。
-- `settingsSpec`：`AnyView(ExitLockSettings())`，通过 `GeneratedModules` → `ModuleRegistry` → `ToolkitSettingsView`（按 `.settings` 过滤）并入总设置窗口左侧的 `#03` 项；宿主在 `capabilityPane` 调 `settings.view()`。**本模块没有自己的 PreferencesWindow**。
+- `settingsSpec`：`AnyView(ExitLockSettings())`，通过 `GeneratedModules` → `ModuleRegistry` → `ToolboxSettingsView`（按 `.settings` 过滤）并入总设置窗口左侧的 `#03` 项；宿主在 `capabilityPane` 调 `settings.view()`。**本模块没有自己的 PreferencesWindow**。
 - `lifecycleSpec`：`start: ExitLockService.shared.start()`、`stop: .stop()`。
 - 三个 spec 均显式标注可选类型（`: MenuSpec?` 等），否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
 
@@ -66,7 +66,7 @@
 ## 5. 权限与踩坑
 
 - **只需「辅助功能」，不需要「输入监控」**：`.defaultTap` 主动拦截属辅助功能范畴；输入监控只覆盖 `.listenOnly`。首次启动 `requestPermissionsIfNeeded()` 弹一次授权框；未授权 tap 创建失败后每 2s 轮询最多 30 次，授权后自动恢复。
-- 签名必须稳定（固定自签名 `MacToolkit Local Signing`）+ 固定安装路径 `/Applications/Mac 工具箱.app`，否则 TCC 静默失效反复弹框。
+- 签名必须稳定（固定自签名 `MacToolbox Local Signing`）+ 固定安装路径 `/Applications/Mac 工具箱.app`，否则 TCC 静默失效反复弹框。
 - 会话切换/睡眠唤醒会重建 tap + bezel；显示器变化只重定位 bezel。
 - 获取日志：设置面板「打开诊断日志」或菜单项 → Finder 选中文件。
 - **不要**照抄旧 README/AppDelegate 的描述当成现状（独立图标状态刷新、模块内登录自启都已不存在）。

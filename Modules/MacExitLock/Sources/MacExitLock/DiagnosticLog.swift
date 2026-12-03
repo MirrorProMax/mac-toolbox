@@ -21,7 +21,7 @@ enum DiagnosticLog {
     private static let maxBytes = 1_000_000
 
     /// 串行写入队列:保证多线程(主线程 + tap 线程)写日志时顺序一致、不交错。
-    private static let queue = DispatchQueue(label: "com.example.mactoolkit.macexitlock.diagnosticlog")
+    private static let queue = DispatchQueue(label: "com.example.mactoolbox.macexitlock.diagnosticlog")
 
     /// 日志文件的绝对路径:`~/Library/Logs/MacExitLock/diagnostic.log`。
     static var logFileURL: URL {

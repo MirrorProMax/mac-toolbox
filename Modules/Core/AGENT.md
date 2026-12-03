@@ -24,7 +24,7 @@
 | `SettingsUI.swift` | `NumberRow` / `integerFormatter` / `settingsUnitNote` / `PermissionStatusView` | 所有设置面板 |
 | `MenuItemFactory.swift` | `NSMenuItem.info(_:)` / `.action(_:target:action:)` / `.toggle(_:isOn:target:action:toolTip:)` 工厂 | #01-1 #01-2 #02-1 #03 #02-3 #02-5 菜单 |
 | `DebugLog.swift` | HID 原始上报与跳档日志（`/tmp/media_assistant_hid_events.log`，上限 256KB 自动清） | #02-1 #02-3 按键引擎 |
-| `Diag.swift` | `os_log` 诊断（subsystem `com.example.mactoolkit.windowresetter`）+ 窗口 PID/CG 帧匹配 | #01-1 #01-2 |
+| `Diag.swift` | `os_log` 诊断（subsystem `com.example.mactoolbox.windowresetter`）+ 窗口 PID/CG 帧匹配 | #01-1 #01-2 |
 | `DDCController.swift` | 纯 IOKit DDC/CI：IOAVService I2C 读写、EDID 配对、VCP 读写 | #02-1 #02-3 |
 | `DisplayResolver.swift` | 光标所在显示器 → `CGDirectDisplayID` / 名称 | #02-1 #02-3 菜单与监听 |
 | `DisplayAudioGate.swift` | 判断默认音频输出是否为当前显示器（HDMI/DP 回传），纯函数 `matches` 可自测 | #02-3 |
@@ -106,7 +106,7 @@
 1. **宿主源码列表在 `build.sh` 硬编码**；新增 `App/` 下 Swift 文件要同步改那里。Core 文件只在 `manifest.json` 登记。
 2. 命令行 `swiftc` 无 SwiftUI 宏插件：`@State` 不可用，状态容器统一 `ObservableObject + @ObservedObject` 单例（见 `IgnoredAppsStore`、`ExitLockModule`）；`@AppStorage` 可用，但写入后要调 `Preferences.setXxx` 才发通知即时刷新。
 3. 台前调度判据：`/usr/bin/defaults read com.apple.WindowManager GloballyEnabled`，读到明确值即返回；`AutoHide` 不是台前调度开关。
-4. 签名身份必须稳定：固定自签名 `MacToolkit Local Signing`（私钥只进钥匙串、禁止入库），ad-hoc 的 cdhash 每次变会让 TCC 授权静默失效；App 固定安装到 `/Applications/Mac 工具箱.app`。容器**不得**带 `com.apple.developer.web-extension` entitlement（Launch failed 163），签名禁止 `--deep`。
+4. 签名身份必须稳定：固定自签名 `MacToolbox Local Signing`（私钥只进钥匙串、禁止入库），ad-hoc 的 cdhash 每次变会让 TCC 授权静默失效；App 固定安装到 `/Applications/Mac 工具箱.app`。容器**不得**带 `com.apple.developer.web-extension` entitlement（Launch failed 163），签名禁止 `--deep`。
 5. `Info.plist` 的 `NSAccessibilityUsageDescription` 与 `main.swift` 的 `.accessory` / `LSUIElement` 必须保留。
 6. `gen_modules.py` docstring 写 `resources.txt`，实际产出与 `build.sh` 读的是 `resources.tsv`；`build/.generated/` 是产物禁止手改。
 7. 忽略列表 UI 的 `addCandidates` 排除自身 App 与已存在项，`addFromFile` 用 NSOpenPanel 读 Bundle ID。
@@ -114,6 +114,6 @@
 ## 6. 修改指引与验证
 
 - 改公共偏好/类型 → 全局搜索该键的所有读写点，确认默认值、clamp、通知、持久化格式一致。
-- 改窗口/DDC/按键引擎 → 在真实硬件上验证：#01-2 平滑复位、#01-1 居中与震动、#02-1 亮度渐变、#02-3 HomePod 切回；看菜单信息行与 `/tmp/mactoolkit_media_status.txt`（每 2s 刷新）。
+- 改窗口/DDC/按键引擎 → 在真实硬件上验证：#01-2 平滑复位、#01-1 居中与震动、#02-1 亮度渐变、#02-3 HomePod 切回；看菜单信息行与 `/tmp/mactoolbox_media_status.txt`（每 2s 刷新）。
 - 编译验证：`./build.sh --modules all`，以及 `--modules 01`、`02`、`01,03`、`02,05` 等组合必须 0 error/0 warning（验证 Core 无 feature 交叉引用）。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节：禁止真实姓名、个人路径（`/Users/<用户名>/...`）、设备 UID、凭据入库。

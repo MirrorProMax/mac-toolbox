@@ -21,7 +21,7 @@ final class MQTTClient {
 
     private(set) var state: State = .disconnected
 
-    private let queue = DispatchQueue(label: "com.example.mactoolkit.ha.mqtt", qos: .utility)
+    private let queue = DispatchQueue(label: "com.example.mactoolbox.ha.mqtt", qos: .utility)
     private var connection: NWConnection?
     /// TCP 流式缓冲：MQTT 包可能被拆包/粘包，先攒够再解析。
     private var buffer = Data()

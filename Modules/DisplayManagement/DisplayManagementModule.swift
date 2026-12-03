@@ -5,7 +5,7 @@ import SwiftUI
 /// 能力：菜单 + 设置 + 生命周期。
 /// 子功能编号只在源码 / 文档里区分：#02-1 亮度控制、#02-2 家庭灯亮度跟随、
 /// #02-3 音量控制、#02-4 HomePod 自动切回、#02-5 显示器接入；UI 不显示子编号。
-final class DisplayManagementModule: ToolkitModule {
+final class DisplayManagementModule: ToolboxModule {
     let code = "02"
     let name = "显示器管理"
     let symbolName = "display"

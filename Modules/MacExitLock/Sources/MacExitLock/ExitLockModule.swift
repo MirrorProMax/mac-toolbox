@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// 05 退出锁模块。能力：菜单 + 设置 + 生命周期。
-final class ExitLockModule: ToolkitModule {
+final class ExitLockModule: ToolboxModule {
     let code = "03"
     let name = "退出锁"
     let symbolName = "lock"

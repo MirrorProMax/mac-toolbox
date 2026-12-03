@@ -17,7 +17,7 @@ cd "$(dirname "$0")"
 CONFIG="${1:-release}"
 APP_NAME="Mac退出锁"
 BIN_NAME="MacExitLock"
-BUNDLE_ID="com.example.mactoolkit.macexitlock"
+BUNDLE_ID="com.example.mactoolbox.macexitlock"
 VERSION="2.0.2"
 
 if [[ "$CONFIG" == "debug" ]]; then
@@ -95,7 +95,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>© 2026 MacToolkit Contributors</string>
+    <string>© 2026 MacToolbox Contributors</string>
 </dict>
 </plist>
 EOF

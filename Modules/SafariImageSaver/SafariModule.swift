@@ -2,7 +2,7 @@ import Foundation
 
 /// 07 Safari 图片保存模块。能力：浏览器扩展。
 /// App 不把它当普通功能接入，而是由宿主的 BrowserExtensionPane 按 spec 渲染引导面板。
-final class SafariModule: ToolkitModule {
+final class SafariModule: ToolboxModule {
     let code = "05"
     let name = "Safari 图片保存"
     let symbolName = "puzzlepiece.extension"

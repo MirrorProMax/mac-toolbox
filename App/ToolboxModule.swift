@@ -84,7 +84,7 @@ struct LifecycleSpec {
 
 /// 功能模块只需描述身份 + 能力集合 + 各能力的实现入口。
 /// 所有能力默认关闭，模块声明哪项就实现哪项。
-protocol ToolkitModule: AnyObject {
+protocol ToolboxModule: AnyObject {
     var code: String { get }
     var name: String { get }
     var symbolName: String { get }
@@ -99,7 +99,7 @@ protocol ToolkitModule: AnyObject {
     var lifecycleSpec: LifecycleSpec? { get }
 }
 
-extension ToolkitModule {
+extension ToolboxModule {
     /// 对外展示的编号，统一带 # 前缀（如 #01-1）。内部 code 仍是纯数字，用于排序与存储。
     var displayCode: String { "#\(code)" }
 
@@ -116,18 +116,18 @@ extension ToolkitModule {
 final class ModuleRegistry {
     static let shared = ModuleRegistry()
 
-    private(set) var modules: [ToolkitModule] = []
+    private(set) var modules: [ToolboxModule] = []
 
     private init() {}
 
-    func install(_ modules: [ToolkitModule]) {
+    func install(_ modules: [ToolboxModule]) {
         self.modules = modules.sorted { $0.code < $1.code }
     }
 
     /// 宿主按能力取模块：菜单、设置、图标、文件、扩展、生命周期都走这里。
     /// 用交集判断「拥有其中任意一项」——不能用 contains，它对多值要求全部具备。
     /// 单能力传入时两种语义等价。
-    func modules(with capabilities: ModuleCapabilities) -> [ToolkitModule] {
+    func modules(with capabilities: ModuleCapabilities) -> [ToolboxModule] {
         modules.filter { !$0.capabilities.intersection(capabilities).isEmpty }
     }
 

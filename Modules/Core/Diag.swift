@@ -7,16 +7,16 @@ import os
 /// 仅在「点击菜单栏复位 / 首次激活摆正」这类显式动作路径上产生条目，
 /// 常驻轮询不产生任何日志。查看方式：
 ///
-///     log stream --level debug --predicate 'subsystem == "com.example.mactoolkit.windowresetter"'
+///     log stream --level debug --predicate 'subsystem == "com.example.mactoolbox.windowresetter"'
 ///
 /// 目的：企业微信 IKTTJ7 类问题已修复两版仍复现，需真机数据定位
 /// 「有效布局帧」链路（写入 → 回读 → 记忆 → 判定）哪一环失真。
 enum Diag {
-    private static let logger = Logger(subsystem: "com.example.mactoolkit.windowresetter", category: "diag")
+    private static let logger = Logger(subsystem: "com.example.mactoolbox.windowresetter", category: "diag")
 
     /// 诊断日志镜像文件（排查吸附动画问题时临时启用）：与 os_log 同步追加一行，
     /// 便于用 `cat` 直接读取而不依赖 `log stream`（后者在沙盒终端里跑不了）。
-    private static let mirrorURL = URL(fileURLWithPath: "/tmp/mactoolkit_diag.log")
+    private static let mirrorURL = URL(fileURLWithPath: "/tmp/mactoolbox_diag.log")
 
     static func log(_ message: String) {
         logger.notice("\(message, privacy: .public)")

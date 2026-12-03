@@ -3,7 +3,7 @@ import SwiftUI
 
 /// App 宿主：只负责注册模块、管理窗口，不认识任何具体功能。
 /// 功能的行为（菜单、设置、图标、监听）全部由 ModuleRegistry 中的模块自己实现。
-final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
+final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
     private var statusItemManager: StatusItemManager?
     private var settingsWC: NSWindowController?
@@ -66,7 +66,7 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
     @objc func showSettings() {
         IgnoredAppsStore.shared.reload()
         if settingsWC == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: ToolkitSettingsView()))
+            let window = NSWindow(contentViewController: NSHostingController(rootView: ToolboxSettingsView()))
             window.title = "Mac 工具箱设置"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.setContentSize(NSSize(width: 820, height: 620))
@@ -111,7 +111,7 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showAbout() {
         if aboutWC == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: ToolkitAboutView()))
+            let window = NSWindow(contentViewController: NSHostingController(rootView: ToolboxAboutView()))
             window.title = "关于 Mac 工具箱"
             window.styleMask = [.titled, .closable]
             window.center()
@@ -122,7 +122,7 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-struct ToolkitAboutView: View {
+struct ToolboxAboutView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "wrench.and.screwdriver").font(.system(size: 48))

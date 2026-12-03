@@ -77,7 +77,7 @@ import Foundation
 
 enum GeneratedModules {{
     static func install(into registry: ModuleRegistry) {{
-        let modules: [ToolkitModule] = [
+        let modules: [ToolboxModule] = [
 {registrations}
         ]
         registry.install(modules)

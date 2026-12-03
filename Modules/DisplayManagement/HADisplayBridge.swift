@@ -28,7 +28,7 @@ final class HADisplayBridge {
 
     // MARK: - 主题约定
 
-    private let base = "mactoolkit/display"
+    private let base = "mactoolbox/display"
     private var t: (avail: String, brightCmd: String, brightSet: String, brightState: String,
                     brightBrightCmd: String, brightBrightState: String,
                     volCmd: String, volSet: String, volState: String,
@@ -81,7 +81,7 @@ final class HADisplayBridge {
         let client = MQTTClient(
             host: host,
             port: UInt16(clamping: Preferences.haPort),
-            clientID: "mactoolkit-\(Int(Date().timeIntervalSince1970) % 100000)",
+            clientID: "mactoolbox-\(Int(Date().timeIntervalSince1970) % 100000)",
             username: Preferences.haUsername.isEmpty ? nil : Preferences.haUsername,
             password: Preferences.haPassword.isEmpty ? nil : Preferences.haPassword)
         self.client = client
@@ -225,7 +225,7 @@ final class HADisplayBridge {
     private func publishDiscovery() {
         let uid = targetDisplay()?.stableKey ?? "default"
         let device: [String: Any] = [
-            "identifiers": ["mactoolkit_\(uid)"],
+            "identifiers": ["mactoolbox_\(uid)"],
             "name": "Mac 显示器",
             "manufacturer": "Mac 工具箱",
             "model": "DDC/CI",
@@ -249,13 +249,13 @@ final class HADisplayBridge {
         }
 
         client?.publish(topic: "homeassistant/light/mac_display_brightness/config",
-                        payload: toJSON(lightConfig(name: "显示器亮度", uid: "mactoolkit_\(uid)_brightness",
+                        payload: toJSON(lightConfig(name: "显示器亮度", uid: "mactoolbox_\(uid)_brightness",
                                                     cmd: t.brightCmd,
                                                     state: t.brightState,
                                                     brightCmd: t.brightBrightCmd, brightState: t.brightBrightState)),
                         retain: true)
         client?.publish(topic: "homeassistant/light/mac_display_volume/config",
-                        payload: toJSON(lightConfig(name: "显示器音量", uid: "mactoolkit_\(uid)_volume",
+                        payload: toJSON(lightConfig(name: "显示器音量", uid: "mactoolbox_\(uid)_volume",
                                                     cmd: t.volCmd,
                                                     state: t.volState,
                                                     brightCmd: t.volBrightCmd, brightState: t.volBrightState)),

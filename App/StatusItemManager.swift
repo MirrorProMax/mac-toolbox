@@ -53,7 +53,7 @@ final class StatusItemManager {
         }
     }
 
-    private func refresh(_ module: ToolkitModule) {
+    private func refresh(_ module: ToolboxModule) {
         guard let spec = module.statusItemSpec else { return }
 
         let enabled: Bool
@@ -79,7 +79,7 @@ final class StatusItemManager {
         }
     }
 
-    private func configure(_ item: NSStatusItem, with spec: StatusItemSpec, module: ToolkitModule) {
+    private func configure(_ item: NSStatusItem, with spec: StatusItemSpec, module: ToolboxModule) {
         let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
         if let image = NSImage(systemSymbolName: spec.symbolName, accessibilityDescription: module.name)?
             .withSymbolConfiguration(config) {

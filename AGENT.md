@@ -5,13 +5,13 @@
 ## 1. 仓库定位
 
 - 本仓库是一个**面向开源**的 macOS 菜单栏 App，采用**宿主 + 可插拔模块**架构。
-- `App/` 是宿主层，**稳定不变**：只依赖 `ToolkitModule` 能力与 `ModuleCapabilities` 契约，不 import 任何具体模块。菜单、设置、独立图标、文件处理、扩展引导、生命周期各通道按能力过滤消费，全部遍历 `ModuleRegistry` 生成。
+- `App/` 是宿主层，**稳定不变**：只依赖 `ToolboxModule` 能力与 `ModuleCapabilities` 契约，不 import 任何具体模块。菜单、设置、独立图标、文件处理、扩展引导、生命周期各通道按能力过滤消费，全部遍历 `ModuleRegistry` 生成。
 - 每个功能是一个独立目录 `Modules/<模块名>/`，自带 `manifest.json`（编号、名称、符号、源文件列表、资源、模块类名）。核心公共代码在 `Modules/Core/`，始终参与编译。
 - `build.sh` 扫描 manifest，`scripts/gen_modules.py` 收集选中模块源码并生成 `build/.generated/GeneratedModules.swift` 注册表（构建产物，不入库）。打包时用 `--modules 01,03` 指定要包含的模块；`Core` 自动包含。
-- **能力契约**：`App/ToolkitModule.swift` 的 `ModuleCapabilities` 定义六项能力：`.menu`（`MenuSpec`）、`.settings`（`SettingsSpec`）、`.fileHandling`（`FileHandlingSpec`）、`.statusItem`（`StatusItemSpec`）、`.browserExtension`（`BrowserExtensionSpec`）、`.lifecycle`（`LifecycleSpec`）。模块声明哪些能力就提供哪些 spec；复合模块声明多项即可。
+- **能力契约**：`App/ToolboxModule.swift` 的 `ModuleCapabilities` 定义六项能力：`.menu`（`MenuSpec`）、`.settings`（`SettingsSpec`）、`.fileHandling`（`FileHandlingSpec`）、`.statusItem`（`StatusItemSpec`）、`.browserExtension`（`BrowserExtensionSpec`）、`.lifecycle`（`LifecycleSpec`）。模块声明哪些能力就提供哪些 spec；复合模块声明多项即可。
 - **⚠️ Spec 属性必须显式标注可选类型**：协议里所有 spec 都是 `XxxSpec?`，协议扩展给了默认 `nil` 实现。模块类里若写 `let settingsSpec = SettingsSpec {...}`（Swift 推断为非可选 `SettingsSpec`），**不会覆盖协议要求**，而是静默落到协议扩展的默认 `nil`，导致菜单/设置/图标/文件全部消失且无编译错误。必须写成 `let settingsSpec: SettingsSpec? = ...`。同理 `menuSpec`、`statusItemSpec`、`lifecycleSpec`、`fileHandlingSpec`、`browserExtensionSpec`。
 - **⚠️ 多能力查询**：`OptionSet.contains([.a, .b])` 要求「同时具备 a 和 b」，不是「任一」。`ModuleRegistry.modules(with:)` 内部统一用交集非空判断，单值和多值传入都正确；不要在别处直接用 `contains` 传多值。
-- **新增功能 = 加模块**：建目录 + `manifest.json` + 实现 `ToolkitModule` 的类（声明 `capabilities` 并提供对应 spec）。禁止为新增功能修改 `App/` 宿主代码；禁止在宿主里硬编码功能编号或类名。新增能力时先在 `ModuleCapabilities` 加一项，再在宿主侧补 consumer。
+- **新增功能 = 加模块**：建目录 + `manifest.json` + 实现 `ToolboxModule` 的类（声明 `capabilities` 并提供对应 spec）。禁止为新增功能修改 `App/` 宿主代码；禁止在宿主里硬编码功能编号或类名。新增能力时先在 `ModuleCapabilities` 加一项，再在宿主侧补 consumer。
 - **功能编号**写在模块的 `manifest.json` 和模块类的 `code` 属性里（纯数字，如 `01`）；菜单与设置统一显示协议给出的 `displayCode`（带 # 前缀，如 `#01`）。#01–#06 已分配，新增顺延。模块内并列的独立功能用**子功能编号**（`#01-1`、`#02-3` 等），只在源码与文档里区分，UI 不显示子编号（菜单 / 设置只显示主编号 `#01` / `#02`），不影响 `code` / 排序 / 偏好键。
 - 文件类功能实现 `App/FileFeature.swift` 的 `FileFeature` 协议，在所属模块的 `FileHandlingSpec` 中提供，拖放容器自动列出。
 - **Safari 扩展内嵌**：`#05` 的 `.appex` 由 `build.sh` 编译后塞进 `Contents/PlugIns/`，工具箱自身即容器 App。签名分层：扩展 ad-hoc（Safari「允许未签名扩展」识别），容器用固定自签名证书。**容器绝对不能带 `com.apple.developer.web-extension` entitlement**——那是受限 entitlement，自签名带上会被系统拒绝启动（Launch failed 163）；本地开发靠 Safari 开发者设置里的「允许未签名扩展」开关，无需 Apple 开发者账号。选择性打包不含 `05` 时不内嵌。
@@ -41,10 +41,10 @@
 
 | 类型 | 占位符 |
 | --- | --- |
-| 组织 / 作者 | `MacToolkit Contributors` 或 `your-org` |
+| 组织 / 作者 | `MacToolbox Contributors` 或 `your-org` |
 | 邮箱 | `opensource@example.com` |
-| 仓库地址 | `https://github.com/your-org/mac-toolkit` |
-| Bundle ID | `com.example.mactoolkit.*` |
+| 仓库地址 | `https://github.com/your-org/mac-toolbox` |
+| Bundle ID | `com.example.mactoolbox.*` |
 | 设备 UID | `XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX` |
 
 提交前必须运行 `AGENT.md` 第 5 节的安全扫描。
@@ -68,7 +68,7 @@
   3. 必要的 `.gitignore`
   4. 不依赖本机绝对路径的构建脚本
 - 整合层已落地在 `App/`（宿主外壳、能力契约、注册表驱动的总设置界面）；模块源码按 manifest 参与编译，不为整合而复制第二份。新增功能只加模块目录，不改 `App/`。
-- **签名身份必须稳定**：`build.sh` 优先用本机固定自签名证书 `MacToolkit Local Signing`（由 `scripts/setup-signing.sh` 生成，私钥只进钥匙串、禁止入库），其次才 ad-hoc。禁止把 ad-hoc 当默认发布方式——其 cdhash 每次构建都变，会让辅助功能等 TCC 授权静默失效、反复弹框。CI / 发布时用 `SIGN_IDENTITY` 指定 Developer ID 证书。
+- **签名身份必须稳定**：`build.sh` 优先用本机固定自签名证书 `MacToolbox Local Signing`（由 `scripts/setup-signing.sh` 生成，私钥只进钥匙串、禁止入库），其次才 ad-hoc。禁止把 ad-hoc 当默认发布方式——其 cdhash 每次构建都变，会让辅助功能等 TCC 授权静默失效、反复弹框。CI / 发布时用 `SIGN_IDENTITY` 指定 Developer ID 证书。
 - **安装位置固定**：`build.sh` 构建后自动安装到 `/Applications/Mac 工具箱.app` 并替换旧实例。TCC 授权同时绑定签名身份与 App 路径，禁止让用户从 `build/` 等临时目录运行正式 App，否则路径变化会导致授权再次失效。
 - **重建后自动拉起**：`build.sh` 会先 `pkill` 旧实例，再用 `WAS_RUNNING` 记录构建前是否在跑；安装后仅当原先在跑才 `open -a` 重新拉起（2026-12-02）。构建前没跑就不启动——尊重用户当前状态，不做后台自动运行。改脚本时别把这段丢掉，否则每次构建后菜单栏图标会凭空消失、所有监听静默停摆。
 

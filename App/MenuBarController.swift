@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// 主菜单栏图标：唯一常驻图标。左键菜单、拖入文件展开收集容器。
-/// 本类不含任何具体功能，菜单项全部由各模块通过 ToolkitModule 协议贡献。
+/// 本类不含任何具体功能，菜单项全部由各模块通过 ToolboxModule 协议贡献。
 final class MenuBarController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let dropState = DropCollectorState()
@@ -19,9 +19,9 @@ final class MenuBarController: NSObject {
     private var dropView: MenuBarDropTargetView?
     /// 全局拖拽会话监视：文件拖拽在任何地方开始时展开接收区域。
     private lazy var dragWatcher = DragSessionWatcher()
-    private weak var appDelegate: ToolkitAppDelegate?
+    private weak var appDelegate: ToolboxAppDelegate?
 
-    init(appDelegate: ToolkitAppDelegate) {
+    init(appDelegate: ToolboxAppDelegate) {
         self.appDelegate = appDelegate
         super.init()
         configureButton()

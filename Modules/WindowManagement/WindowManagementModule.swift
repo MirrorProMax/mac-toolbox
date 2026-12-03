@@ -4,7 +4,7 @@ import SwiftUI
 /// #01 窗口管理：合并原「自适应居中」(#01) 与「复位窗口」(#02)。
 /// 能力：菜单 + 设置 + 生命周期 + 独立复位图标。
 /// 子功能编号只在源码 / 文档里区分（#01-1 自适应居中、#01-2 复位窗口），UI 不显示子编号。
-final class WindowManagementModule: ToolkitModule {
+final class WindowManagementModule: ToolboxModule {
     let code = "01"
     let name = "窗口管理"
     let symbolName = "macwindow"

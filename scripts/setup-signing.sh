@@ -16,9 +16,9 @@
 #
 set -eo pipefail
 
-CERT_NAME="${MACTOOLKIT_SIGN_NAME:-MacToolkit Local Signing}"
+CERT_NAME="${MACTOOLBOX_SIGN_NAME:-MacToolbox Local Signing}"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
-P12_PASSWORD="${MACTOOLKIT_SIGN_PASSWORD:-mactoolkit-local}"
+P12_PASSWORD="${MACTOOLBOX_SIGN_PASSWORD:-mactoolbox-local}"
 
 if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$CERT_NAME"; then
   echo "==> 已存在证书「$CERT_NAME」，无需重复生成。"
@@ -59,5 +59,5 @@ security add-trusted-cert -r trustRoot -k "$KEYCHAIN" "$TMP/dev.cer"
 
 echo "==> 已导入钥匙串并设为受信任根。重新运行 ./build.sh 即可用固定证书签名。"
 echo "==> 若之前用 ad-hoc 签名授权过，需重置一次旧授权："
-echo "    tccutil reset Accessibility com.example.mactoolkit.app"
+echo "    tccutil reset Accessibility com.example.mactoolbox.app"
 echo "    然后重新打开 App 并授权一次，之后不再反复提示。"

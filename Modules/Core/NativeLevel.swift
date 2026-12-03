@@ -52,7 +52,7 @@ final class NativeLevel {
 
     private init(channel: LevelChannel) {
         self.channel = channel
-        self.queue = DispatchQueue(label: "com.example.mactoolkit.mediaassistant.level.\(channel.rawValue)", qos: .userInteractive)
+        self.queue = DispatchQueue(label: "com.example.mactoolbox.mediaassistant.level.\(channel.rawValue)", qos: .userInteractive)
     }
 
     private func defaultsKey(for display: DisplayDevice) -> String {

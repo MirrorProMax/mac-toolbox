@@ -2,7 +2,7 @@ import SwiftUI
 
 /// App 层通用设置：只放与整个应用有关、与具体模块无关的项目。
 /// 功能模块的「是否启用」和各自参数一律留在模块自己的设置面板里。
-struct ToolkitGeneralSettingsView: View {
+struct ToolboxGeneralSettingsView: View {
     var body: some View {
         Form {
             Section("启动") {

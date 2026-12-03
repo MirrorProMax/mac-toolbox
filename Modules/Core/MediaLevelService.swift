@@ -189,6 +189,6 @@ final class MediaLevelService {
         lines.append("output=\(currentOutputName)")
         lines.append("steps=brightness:\(brightnessSteps) volume:\(volumeSteps)")
         try? lines.joined(separator: "\n").write(
-            toFile: "/tmp/mactoolkit_media_status.txt", atomically: true, encoding: .utf8)
+            toFile: "/tmp/mactoolbox_media_status.txt", atomically: true, encoding: .utf8)
     }
 }

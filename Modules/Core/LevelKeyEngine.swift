@@ -33,7 +33,7 @@ final class LevelKeyEngine {
 
     private init(channel: LevelChannel) {
         self.channel = channel
-        self.queue = DispatchQueue(label: "com.example.mactoolkit.mediaassistant.keyrepeat.\(channel.rawValue)", qos: .userInteractive)
+        self.queue = DispatchQueue(label: "com.example.mactoolbox.mediaassistant.keyrepeat.\(channel.rawValue)", qos: .userInteractive)
     }
 
     private var levelController: NativeLevel {

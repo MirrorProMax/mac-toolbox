@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 06 PDF 宽度对齐模块。能力：文件处理 + 设置。
 /// 拖入文件后宿主从 fileHandlingSpec 取出功能，弹出功能选择列表。
-final class PDFModule: ToolkitModule {
+final class PDFModule: ToolboxModule {
     let code = "04"
     let name = "PDF 宽度对齐"
     let symbolName = "rectangle.on.rectangle.angled"

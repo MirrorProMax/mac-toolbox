@@ -1,4 +1,4 @@
-# Mac 工具箱 · MacToolkit
+# Mac 工具箱 · MacToolbox
 
 一个 macOS 菜单栏 App，用**模块化架构**把多个小工具聚合成同一 App 的多套功能。菜单栏常驻只有「工具箱」一个图标；模块可声明「独立图标」能力，开启时由宿主额外生成图标（如 #01-2 复位窗口）。
 
@@ -8,11 +8,11 @@
 
 ```
 App/                  宿主层（稳定，新增功能时无需改动）
-  ToolkitModule.swift     能力定义 ModuleCapabilities + 模块协议 + 注册表
+  ToolboxModule.swift     能力定义 ModuleCapabilities + 模块协议 + 注册表
   StatusItemManager.swift 独立菜单栏图标的统一创建 / 移除
   MenuBarController.swift 主菜单：消费 .menu 能力
-  ToolkitSettingsView.swift 设置窗口：App 通用项 + 消费 .settings / .browserExtension
-  ToolkitGeneralSettingsView.swift App 级设置面板（开机启动等）
+  ToolboxSettingsView.swift 设置窗口：App 通用项 + 消费 .settings / .browserExtension
+  ToolboxGeneralSettingsView.swift App 级设置面板（开机启动等）
   LoginItemManager.swift   App 级登录项（SMAppService）
   DropCollectorPanel.swift 拖放文件收集容器
   MenuBarController.swift 内含 DragSessionWatcher：全局感知文件拖拽
@@ -29,7 +29,7 @@ Modules/              功能模块，每个目录自带 manifest.json
   EjectLock/           #06 推出键锁屏
 ```
 
-**核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只认识 `ToolkitModule` 协议声明的能力，不 import、不硬编码任何具体模块。因此：
+**核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只认识 `ToolboxModule` 协议声明的能力，不 import、不硬编码任何具体模块。因此：
 
 - **打包时选模块**：`./build.sh --modules 01,03` 就得到只含窗口管理与退出锁的 App。
 - **新增功能 = 加模块**：建一个 `Modules/<名字>/`，写 `manifest.json`，让模块类声明能力与实现入口，App 层代码零改动。
@@ -37,16 +37,16 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 ## 能力体系：模块如何参与 App
 
-`App/ToolkitModule.swift` 定义 `ModuleCapabilities`，宿主的每个通道只消费自己负责的能力：
+`App/ToolboxModule.swift` 定义 `ModuleCapabilities`，宿主的每个通道只消费自己负责的能力：
 
 | 能力 | 模块提供 | 宿主消费方 | 效果 |
 | --- | --- | --- | --- |
 | `.menu` | `MenuSpec` | `MenuBarController` | 工具箱菜单出现带编号的功能项 |
-| `.settings` | `SettingsSpec` | `ToolkitSettingsView` | 设置窗口左侧出现该编号，右侧显示模块面板 |
+| `.settings` | `SettingsSpec` | `ToolboxSettingsView` | 设置窗口左侧出现该编号，右侧显示模块面板 |
 | `.fileHandling` | `FileHandlingSpec` | `FileFeatureRegistry` / 拖放容器 | 拖动文件时图标下方自动展开接收区域（也可点菜单对应编号展开），松手后可选为处理方式 |
 | `.statusItem` | `StatusItemSpec` | `StatusItemManager` | 开关开启时额外生成一个独立菜单栏图标 |
 | `.browserExtension` | `BrowserExtensionSpec` | `BrowserExtensionPane` | 构建时把 `.appex` 内嵌进工具箱，设置窗口显示启用引导 |
-| `.lifecycle` | `LifecycleSpec` | `ToolkitAppDelegate` | App 启动 / 退出时执行模块动作 |
+| `.lifecycle` | `LifecycleSpec` | `ToolboxAppDelegate` | App 启动 / 退出时执行模块动作 |
 
 **复合模块**只需声明多项能力。#01 窗口管理就是例子：`.menu + .settings + .lifecycle + .statusItem`。若某个模块想同时拥有独立图标和文件处理，再补一个 `.fileHandling` 并在 `FileHandlingSpec` 里给出功能实例即可，宿主侧不用改一行。
 
@@ -112,8 +112,8 @@ Modules/              功能模块，每个目录自带 manifest.json
 要求 macOS 14.0+（#01-2 的窗口平滑动画使用与屏幕刷新同步的 `CADisplayLink`）。
 
 ```bash
-git clone https://github.com/your-org/mac-toolkit.git
-cd mac-toolkit
+git clone https://github.com/your-org/mac-toolbox.git
+cd mac-toolbox
 
 ./build.sh                          # 全部模块，安装到 /Applications/Mac 工具箱.app
 ./build.sh --modules 01,02,06       # 只打包指定模块
@@ -132,9 +132,9 @@ SIGN_IDENTITY="..." ./build.sh      # 指定 Developer ID 证书
 macOS 把「辅助功能」等 TCC 权限绑定在 App 的**代码签名身份**上：
 
 - ad-hoc 签名（`codesign -s -`）的身份是二进制哈希，每次编译都变 → 权限静默失效、反复弹授权框（系统设置里开关还亮着，App 内却显示未授权）。
-- 本项目 `build.sh` 优先用本机固定自签名证书 `MacToolkit Local Signing`（`scripts/setup-signing.sh` 生成，私钥只进钥匙串不入仓库），身份变成「bundle id + 证书指纹」，跨构建恒定，授权一次后不再失效。
+- 本项目 `build.sh` 优先用本机固定自签名证书 `MacToolbox Local Signing`（`scripts/setup-signing.sh` 生成，私钥只进钥匙串不入仓库），身份变成「bundle id + 证书指纹」，跨构建恒定，授权一次后不再失效。
 
-TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要从 `build/` 等临时目录运行。切换签名身份或路径后需重新授权一次：在系统设置里删掉旧条目，或终端执行 `tccutil reset Accessibility com.example.mactoolkit.app` 后重新勾选。
+TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要从 `build/` 等临时目录运行。切换签名身份或路径后需重新授权一次：在系统设置里删掉旧条目，或终端执行 `tccutil reset Accessibility com.example.mactoolbox.app` 后重新勾选。
 
 自签名只解决本地权限持久化，不能消除 Gatekeeper 警告；正式发布用 Developer ID + 公证。
 
@@ -153,4 +153,4 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 
 ## 许可证
 
-[MIT](LICENSE) © MacToolkit Contributors
+[MIT](LICENSE) © MacToolbox Contributors

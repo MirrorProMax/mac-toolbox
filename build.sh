@@ -37,10 +37,10 @@ APP_DIR="$BUILD/Mac 工具箱.app"
 CONTENTS="$APP_DIR/Contents"
 MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
-EXEC="MacToolkit"
+EXEC="MacToolbox"
 
 APP_NAME="Mac 工具箱"
-BUNDLE_ID="com.example.mactoolkit.app"
+BUNDLE_ID="com.example.mactoolbox.app"
 VERSION="1.0.0"
 BUILD_VERSION="1"
 MIN_OS="14.0"
@@ -65,16 +65,16 @@ fi
 # App 宿主源码（固定）+ 生成注册表 + 各模块源码（来自清单）
 SOURCES=(
   "$APP_SRC/main.swift"
-  "$APP_SRC/ToolkitAppDelegate.swift"
-  "$APP_SRC/ToolkitModule.swift"
+  "$APP_SRC/ToolboxAppDelegate.swift"
+  "$APP_SRC/ToolboxModule.swift"
   "$APP_SRC/StatusItemManager.swift"
   "$GEN/GeneratedModules.swift"
   "$APP_SRC/MenuBarController.swift"
   "$APP_SRC/DropCollectorPanel.swift"
   "$APP_SRC/FileFeature.swift"
   "$APP_SRC/LoginItemManager.swift"
-  "$APP_SRC/ToolkitSettingsView.swift"
-  "$APP_SRC/ToolkitGeneralSettingsView.swift"
+  "$APP_SRC/ToolboxSettingsView.swift"
+  "$APP_SRC/ToolboxGeneralSettingsView.swift"
 )
 while IFS= read -r line; do
   [ -n "$line" ] && SOURCES+=("$line")
@@ -161,7 +161,7 @@ if [ "$INCLUDES_SAFARI" = "1" ]; then
 fi
 
 # 签名身份优先级：指定证书 > 固定自签名证书 > ad-hoc
-LOCAL_SIGN_NAME="MacToolkit Local Signing"
+LOCAL_SIGN_NAME="MacToolbox Local Signing"
 SIGN_ARGS=()
 if [ -n "${SIGN_IDENTITY:-}" ]; then
   echo "==> 签名（指定证书：$SIGN_IDENTITY）"
@@ -185,7 +185,7 @@ if [ "$INCLUDES_SAFARI" = "1" ]; then
   echo "==> 签名内嵌扩展（ad-hoc）"
   codesign --force --sign - --entitlements "$SAFARI_SRC/SafariExtension/SafariExtension.entitlements" "$APPEX"
 fi
-codesign "${SIGN_ARGS[@]}" --entitlements "$APP_SRC/Toolkit.entitlements" "$APP_DIR"
+codesign "${SIGN_ARGS[@]}" --entitlements "$APP_SRC/Toolbox.entitlements" "$APP_DIR"
 
 echo "==> designated requirement:"
 codesign -d -r- "$APP_DIR" 2>&1 | grep designated

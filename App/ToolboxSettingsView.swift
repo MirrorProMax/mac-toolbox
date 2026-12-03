@@ -11,11 +11,11 @@ final class SettingsSelection: ObservableObject {
 /// 工具箱总设置窗口。左侧分两段：
 /// - App：整个应用的设置（如开机启动），由宿主自己渲染；
 /// - 功能模块：只显示声明了「设置」或「浏览器扩展」能力的模块。
-struct ToolkitSettingsView: View {
+struct ToolboxSettingsView: View {
     @ObservedObject private var selection = SettingsSelection.shared
     private let appEntryCode = "__app__"
 
-    private var modules: [ToolkitModule] {
+    private var modules: [ToolboxModule] {
         ModuleRegistry.shared.modules(with: [.settings, .browserExtension])
     }
 
@@ -90,7 +90,7 @@ struct ToolkitSettingsView: View {
             detailPane(code: "App", title: "应用设置",
                        summary: "",
                        symbol: "gearshape") {
-                ToolkitGeneralSettingsView()
+                ToolboxGeneralSettingsView()
             }
         } else if let module = modules.first(where: { $0.code == selection.selectedCode }) {
             detailPane(code: module.displayCode, title: module.name,
@@ -131,7 +131,7 @@ struct ToolkitSettingsView: View {
 
     /// App 层按能力决定右侧显示什么：浏览器扩展走统一引导，其余走模块自己的设置面板。
     @ViewBuilder
-    private func capabilityPane(for module: ToolkitModule) -> some View {
+    private func capabilityPane(for module: ToolboxModule) -> some View {
         if module.capabilities.contains(.browserExtension), let spec = module.browserExtensionSpec {
             BrowserExtensionPane(spec: spec)
         } else if let settings = module.settingsSpec, let pane = settings.view() {

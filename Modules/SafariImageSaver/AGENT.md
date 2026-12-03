@@ -8,7 +8,7 @@
   - 注意 manifest 的 `summary` 仍是历史文案「需单独构建启用」，**与实际不符**；以 `SafariModule.swift` 的 `summary`「已随工具箱内置，去 Safari 启用即可」为准。
 - `manifest.json` 的 `sources` 只有 `SafariModule.swift`（模块类 + 引导 spec）。**扩展的 Swift/JS 不进 manifest**，由根 `build.sh` 单独编译/拷贝（见第 4 节）。
 - 模块类 `SafariModule`：`capabilities = [.browserExtension]`，`browserExtensionSpec` 显式标注可选类型（`: BrowserExtensionSpec?`），否则静默落默认 `nil`、引导面板消失且无编译错误。
-  - 宿主 `ToolkitSettingsView` 按 `.browserExtension` 取模块，`BrowserExtensionPane` 渲染 `detail`、编号 `steps`、`embeddedPath`（路径仅展示，不参与加载逻辑）。**模块自己不写界面、不进普通设置面板**。
+  - 宿主 `ToolboxSettingsView` 按 `.browserExtension` 取模块，`BrowserExtensionPane` 渲染 `detail`、编号 `steps`、`embeddedPath`（路径仅展示，不参与加载逻辑）。**模块自己不写界面、不进普通设置面板**。
 
 ## 2. 引导步骤（`SafariModule.swift`，文案与 README 一致）
 
@@ -27,7 +27,7 @@
 | `OptionClickSaver/AppSettings.swift` | `SaveDestination`（`.downloads`/`.photos`）；`destinationKey`；`extensionBundleID`；`appGroupID = group.com.optionclicksaver.app`。双存储：App Group（`UserDefaults(suiteName:)`，用户级、重装保留）为主，本地 `.standard` 兜底并迁移旧值；`groupAvailable` 用写探针实测可写性，回传 popup 显示「用户级（重装保留）/扩展本地（重装丢失）」。`destination.set` 同时写两处。 |
 | `SafariExtension/SafariWebExtensionHandler.swift` | `@objc(SafariWebExtensionHandler)` + `NSExtensionRequestHandling`。`beginRequest` 从 `SFExtensionMessageKey` 取消息，分派：`getSettings`/`setSettings`（写后回读校验）/`requestPhotoAccess`/`openPhotosSettings`/`openSafariPreferences`/`openSettings`/`saveImage`。 |
 | `SafariExtension/SafariExtension.entitlements` | app-sandbox、application-groups、downloads.read-write、network.client、photos-library。**不含** `com.apple.developer.web-extension`。 |
-| `SafariExtension/Info.plist` | `NSExtensionPointIdentifier = com.apple.Safari.web-extension`、`NSExtensionPrincipalClass = SafariWebExtensionHandler`、`NSPhotoLibraryAddUsageDescription`。bundle id 由 build.sh sed 为 `com.example.mactoolkit.app.extension`。 |
+| `SafariExtension/Info.plist` | `NSExtensionPointIdentifier = com.apple.Safari.web-extension`、`NSExtensionPrincipalClass = SafariWebExtensionHandler`、`NSPhotoLibraryAddUsageDescription`。bundle id 由 build.sh sed 为 `com.example.mactoolbox.app.extension`。 |
 | `Resources/manifest.json` | MV3；权限 `nativeMessaging`/`storage`，`host_permissions: <all_urls>`；`background.service_worker = background.js`；content script 全 URL、`document_start`、`all_frames`；`action.default_popup = popup.html`。 |
 | `Resources/content.js` | 只在 `event.altKey && button===0`（macOS Option）时触发；沿事件目标向上找 `<img>`（`currentSrc`/srcset）或 `<svg><image>`，兜底叶子节点 `background-image`（排除 `data:image/svg+xml`）；`blob:` fetch→FileReader 转 data URL；`data:` 超 18MB 拒绝；发 `{type:'saveImage', url, referer, filenameHint}`；页面底部 toast 显示结果。20s 超时。 |
 | `Resources/background.js` | `NATIVE_APP_ID = 'com.optionclicksaver.app'` 仅为占位（Safari 忽略该参数，消息由 Safari 路由到内嵌扩展 handler）；白名单转发 Web 消息到 `browser.runtime.sendNativeMessage`，25s 超时；`saveImage` 结果写 `browser.storage.local.lastSave` 供 popup 显示。 |
@@ -49,7 +49,7 @@
 
 - 触发条件：`build.sh` 在 `--modules all` 或参数含 `08` 时（`case ",$MODULES_ARG," in *,07,*)`）设 `INCLUDES_SAFARI=1`；不含 07 时完全不内嵌。
 - appex 编译：`swiftc -O -target <arch>-apple-macosx13.0`（容器是 14.0）-framework Foundation/AppKit/SafariServices/Photos `-Xlinker -e _NSExtensionMain`，只编 `AppSettings.swift` + `SafariWebExtensionHandler.swift`；产物放 `Contents/PlugIns/SafariExtension.appex/`，资源直接 cp `Resources/*`，Info.plist sed 替换 bundle id。
-- **签名分层**：扩展固定 ad-hoc（`codesign -s - --entitlements SafariExtension.entitlements`，Safari「允许未签名扩展」识别的就是 ad-hoc）；容器用固定自签名 `MacToolkit Local Signing`（或 `SIGN_IDENTITY`）+ `App/Toolkit.entitlements`。**禁止 `codesign --deep`**（会覆盖扩展的 sandbox/group 权限）。
+- **签名分层**：扩展固定 ad-hoc（`codesign -s - --entitlements SafariExtension.entitlements`，Safari「允许未签名扩展」识别的就是 ad-hoc）；容器用固定自签名 `MacToolbox Local Signing`（或 `SIGN_IDENTITY`）+ `App/Toolbox.entitlements`。**禁止 `codesign --deep`**（会覆盖扩展的 sandbox/group 权限）。
 - **容器绝对不能带 `com.apple.developer.web-extension` entitlement**——受限 entitlement，自签名带上会被系统拒绝启动（Launch failed 163）。本地开发靠 Safari 开发者设置「允许未签名扩展」，无需 Apple 开发者账号。容器 entitlements 只有 application-groups。
 - `OptionClickSaver/dist/OptionClickSaver.app/` 是旧独立 App 的构建残留（已 git 忽略），当前 build.sh 不生成也不清理；从旧方案升级的用户应删除 `/Applications/OptionClickSaver.app` 避免两个容器/同名扩展冲突。
 - 已知现状风险：`SafariWebExtensionHandler.openContainerApp()` 用 `optionclicksaver://settings`，但当前容器 `App/Info.plist` 没有 `CFBundleURLTypes`，该 scheme 只注册在旧独立 App 里——弹窗「在 Safari 中启用扩展…」可能打不开预期界面。修复需在容器 Info.plist 注册 scheme，而不是恢复独立 App。
