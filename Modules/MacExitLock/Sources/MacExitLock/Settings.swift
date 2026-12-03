@@ -25,7 +25,7 @@ final class Settings {
         set { defaults.set(min(1.0, max(0.1, newValue)), forKey: Key.holdDuration) }
     }
 
-    /// 不启用 Cmd+Q 防误触的 App(按 Bundle ID)。
+    /// 不启用 ⌘+Q 防误触的 App(按 Bundle ID)。
     /// 典型场景:会接管键盘输入的软件(如虚拟机 / 远程桌面类)。当前台 App 在列表内时,
     /// 本工具会完全停止事件监听(而非仅放行),以免主动型 tap 干扰其键盘虚拟化,导致如 Q 键失灵。
     var excludedApps: [String] {

@@ -35,9 +35,11 @@
 
 ## 4. 核心算法（`AdaptiveCenterManager.swift`，约 1000 行，改动成本最高）
 
-常驻服务，`setEnabled` 开关；开启时起 60ms 轮询 Timer + 全局鼠标监听 + 应用激活通知；关闭时全部拆除并 `clearState()`。关键常量：`pollInterval=0.06s`、`centerTolerance=2`、`manualMoveTolerance=12`、`verticalCompensationDivisor=6`、`edgeAnimationQuietPeriod=0.35s`、`dragSessionTimeout=5s`、`releaseGrace=0.1s`、`edgeFillStableThreshold=3`、`hapticBoundaryCooldown=0.15s`、`emptyFocusGrace=5`。
+常驻服务，`setEnabled` 开关；开启时起 60ms 轮询 Timer + 全局鼠标监听 + 应用激活通知；关闭时全部拆除并 `clearState()`。关键常量：`pollInterval=0.06s`、`centerTolerance=2`、`manualMoveTolerance=12`、`verticalCompensationDivisor=6`、`edgeAnimationQuietPeriod=0.35s`、`dragSessionTimeout=5s`、`releaseGrace=0.1s`、`edgeFillStableThreshold=3`、`hapticBoundaryCooldown=0.15s`、`emptyFocusGrace=5`、`edgeGestureValidFor=1.5s`（边缘手势有效期）、`edgeGrabTolerance=10`（边缘抓取容差 pt）。
 
-十条核心行为（改前务必理解，都是踩坑后固化的）：
+九条核心行为（改前务必理解，都是踩坑后固化的）：
+
+**职责边界（#01 vs #02，不可回退）**：#01 自适应居中**只写 `AXPosition`，永远不写 `AXSize`** —— 窗口的尺寸、拉伸、铺满、复位全部是 #02 复位窗口的职责。任何"把窗口拉到某个宽度/高度"的逻辑都不得放进本模块。
 
 1. **首次激活居中**：每窗口一份 `WindowRecord`，`userPositioned=false` 才居中；用户手动挪离中心后不再因激活居中，拖回中心/吸附后恢复；窗口销毁重新打开视为新的首次。记录用 `CFEqual` 匹配 AX 元素（同一窗口每次取到的实例可能不同）。
 2. **跨屏**：拖动中一律不写位置，挂起 `pendingCrossScreen`；**等光标松开 + 稳定期后**才用最终帧居中；拖回原屏则尊重用户摆位。
@@ -45,12 +47,26 @@
 4. **磁吸震动**：拖动窗口**穿越**磁吸边界（进/出都触发一次），与是否居中/锁定/用户定位无关；拉伸窗口（`updateSnapZone` 里尺寸变了）不触发；模糊系统浮层与过小窗口不触发。
 5. **系统浮层完全排除**：控制中心/通知中心/Spotlight/Siri/菜单栏菜单等——三层识别（显式名单 `excludedBundleIDs`/`excludedAppNames` + 系统自带非 Dock 常驻进程 + `AXSystemDialog` 子角色），并在**取窗口之前**判系统级 AX 焦点（`isExcludedFocusedApp`），否则浮层切换瞬间读不到窗口会绕过排除、把原窗口误判为首次激活。
 6. **松手判定**：全局鼠标事件（down/dragged/up）为主 + `NSEvent.pressedMouseButtons` 硬件左键状态兜底（`isPointerHeld`），避免系统级拖移丢失 down/up 时提前居中。
-7. **贴边补齐**：双击边缘后系统只顶一端，检测到单侧贴边 + 松手 + 帧稳定 3 轮后，主动把另一端拉到对侧边缘；垂直/水平各自独立状态机（每会话只补一次）。
-8. **忽略 App 优先于面积**：`trackingRule` 三态 `.skip`（列表勾了居中→透明跳过）/ `.listed`（列表未勾→豁免面积规则）/ `.unlisted`（走面积阈值）。阈值用 `WindowManager.isIgnoredByArea(frame, for: .adaptiveCenter)`，与 #02 的阈值各自独立。
-9. **系统边缘动画会话内整轮不写几何**：双击边缘后系统自跑的动画期间（松手 + 尺寸在变，宽/高任一），`edgeAnimationQuietPeriod=0.35s` 把全程串成会话，**整轮 return**，否则磁吸吸附/居中/贴边补齐/水平补偿任一都会把动画拽住（横向尤其明显）。用户按住鼠标拉伸不受门禁影响。
-10. **首次激活按记忆模式摆正**：新出现、垂直已铺满的窗口若尺寸与记忆布局不符，先 `straightenToRememberedMode`（拉伸到目标 + 居中），只平移会留下左右缝隙；「忽略列表」中勾了 `.reset` 的 App 完全不参与尺寸摆正。
+7. **忽略 App 优先于面积**：`trackingRule` 三态 `.skip`（列表勾了居中→透明跳过）/ `.listed`（列表未勾→豁免面积规则）/ `.unlisted`（走面积阈值）。阈值用 `WindowManager.isIgnoredByArea(frame, for: .adaptiveCenter)`，与 #02 的阈值各自独立。
+   - ⚠️ `.listed` = 在列表里但**没勾**居中 = **正常参与**居中，只是豁免面积规则。把 App 加入「例外列表」并不等于忽略它 —— 只有勾了对应功能的复选框才忽略。
+8. **系统边缘动画会话内整轮不写几何**：双击边缘后系统自跑的动画期间（松手 + 尺寸在变，宽/高任一），`edgeAnimationQuietPeriod=0.35s` 把全程串成会话，**整轮 return**，否则磁吸吸附/居中/水平补偿任一都会把动画拽住（横向尤其明显）。用户按住鼠标拉伸不受门禁影响。
+9. **首次激活只平移居中，不改尺寸**：优先级是「先居中，后自动对齐宽度」。窗口刚出现时系统常把它摆到一侧，此时只 `moveToCenter`；宽度对齐交给用户显式复位（#02），台前调度挤偏留下的缝隙同理。
 
-- 除贴边补齐与首次摆正需要写 `AXSize` 外，其余一律只写 `AXPosition`。AX 无法拦截系统拖动/拉伸，只能事后补偿，有一个轮询间隔内的短暂位移。
+**已移除的两条"写尺寸"路径（曾经造成"窗口被拉到最宽/上下顶到头"，禁止恢复）**：
+- ~~贴边补齐~~：双击边缘后检测单侧贴边 + 手势 + 帧稳定，把另一端拉到对侧边缘（写 `AXSize`）。它把"鼠标在窗口边缘按下"（例如点设置面板靠右的「移除」按钮）误记成双击手势，导致刚纳入居中的窗口被铺满可见区。**已整体删除**，`WindowManager.setVerticalFill/setHorizontalFill` 一并移除。
+- ~~首次激活按记忆模式摆正 / `straightenToRememberedMode`~~：把新窗口拉到记忆模式目标宽度（宽模式 = 整个可见宽度）。
+
+- 本模块一律只写 `AXPosition`。AX 无法拦截系统拖动/拉伸，只能事后补偿，有一个轮询间隔内的短暂位移。
+
+## 5.5 离散居中的平滑推进（2026-12-02 新增）
+
+- **两类居中动作严格区分**：
+  - **离散居中**（首次激活 / 跨屏松手 / 磁吸吸附，4 处调用点）→ `smoothMoveToCenter`：瞬间设定目标（保持尺寸、中心对齐锚点），由 `WindowManager.smoothCenter` 的 **PositionChaser** 按「每帧步长」把窗口对齐过去，追上即停、后台归零。步长独立参数 `adaptiveCenterStepPxKey`（默认 **100px**，范围 0~1000，**0 = 瞬移**），**与 #02 的 `animationStepPx`（默认 100px）完全无关**。「居中动画」独立开关 `adaptiveCenterAnimationKey`（默认开）：关闭后离散居中直接瞬移（`smoothMoveToCenter` 内 setPosition 后返回目标帧，不启动 chaser），#01 其余功能不受影响。
+  - **拖动/拉伸的跟手补偿**（锁定居中式拉伸）→ 仍走瞬移版 `moveToCenter`（每 60ms 轮询直接写位置）。平滑会让窗口滞后鼠标，禁止改成 chaser。
+- **PositionChaser 与 #02 FrameChaser 是两套独立实例**（`activePositionChaser` vs `activeChaser`）：互不 finish、互不干扰。共享的只有 `makeLowTimeoutWriter`（20ms 低超时写元素）和 `advance` 缓出步进函数（远端全速、近端按剩余距离 1/4 比例减速，剩余 ≤1px 吸附）。PositionChaser 只写位置、绝不写尺寸。
+- **poll 协调**：chaser 活跃期间（`WindowManager.isCentering(window)`）poll 对这扇窗口整轮 return——读到的全是中间帧，照常判定会误触发「用户手动移动」兜底或重复触发居中把动画拽住。chaser 完成回调里 `commit` 目标帧，之后状态机与实际帧一致自然恢复。
+- **abort 让位**：chaser 每帧检查 `isPointerHeld`，用户重新按下鼠标立即停（窗口停在当前位置交给手动拖动），不写终帧、不回调。
+- `clearState()` 必须调 `WindowManager.stopCentering()`：关闭 #01 / 清状态时不能让窗口停在半路继续滑。
 
 ## 5. 震动实现（踩坑固化，不可回退）
 
@@ -64,6 +80,6 @@
 ## 6. 权限、依赖与验证
 
 - 需要辅助功能；签名与路径约定同根 `AGENT.md`。
-- 依赖 Core：`Preferences`、`Notifications`、`WindowManager`（`focusedWindow/getFrame/setPosition/setVerticalFill/setHorizontalFill/targetFrame/applyLayout/isIgnoredByArea`）、`IgnoredAppsStore/Section`、`SettingsUI`、`Diag`、`StageManagerDetector`。
-- 验证：`./build.sh --modules 01`、`--modules all` 0 error/0 warning；运行后确认：菜单开关即时生效、首次激活居中、用户挪到一侧后激活不再居中、跨屏松手后居中、拉伸不卡顿（尤其双击边缘）、进/出磁吸边界各震一次（需在 Force Touch 触控板上）、浮层（控制中心/Spotlight）不被居中、小窗口透明跳过。
+- 依赖 Core：`Preferences`、`Notifications`、`WindowManager`（`focusedWindow/getFrame/setPosition/isIgnoredByArea/smoothCenter/isCentering/stopCentering`）、`IgnoredAppsStore/Section`、`SettingsUI`、`Diag`、`StageManagerDetector`。**不调用任何写尺寸 API**。
+- 验证：`./build.sh --modules 02`、`--modules all` 0 error/0 warning；运行后确认：菜单开关即时生效、首次激活居中、用户挪到一侧后激活不再居中、跨屏松手后居中、拉伸不卡顿（尤其双击边缘）、进/出磁吸边界各震一次（需在 Force Touch 触控板上）、浮层（控制中心/Spotlight）不被居中、小窗口透明跳过。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节。

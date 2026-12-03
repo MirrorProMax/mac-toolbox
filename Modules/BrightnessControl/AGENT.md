@@ -6,28 +6,29 @@
 
 - `manifest.json`：`code = "03"`、`name = "亮度控制"`、`symbol = "sun.max"`、`kind = "feature"`、`moduleClass = "BrightnessModule"`。
 - 源文件白名单：`BrightnessModule.swift`（模块类 + 私有设置面板）与 `HomeLightFollow.swift`（家庭灯亮度跟随服务）。**DDC/按键/档位引擎在 `Modules/Core/`**。
+- **本模块含两个子功能**，菜单与设置面板里用 `#主-子` 标注：`#03-1 亮度控制`、`#03-2 家庭灯亮度跟随`。主编号仍是 `03`，子编号只出现在 UI 文案里，不影响 `code` / 排序 / 偏好键。其它模块的并列子功能（如 #04）同此规则。
 - 模块类 `BrightnessModule`：
   - `capabilities = [.menu, .settings, .lifecycle]`。
-  - `menuSpec`：`MenuSpec` 闭包内取 `MediaLevelService.shared`，显示 `亮度控制`、目标显示器（光标所在屏名称）、`brightnessSummary()`；**若 `brightnessOn == false`，追加「已关闭」并提前 return**（不显示操作项）；否则给「调亮一档 / 调暗一档」两个动作。每次打开菜单重建，读到最新状态。
+  - `menuSpec`：`MenuSpec` 闭包内取 `MediaLevelService.shared`，**两段各自成段并带编号**：第一段 `#03-1  亮度控制`，显示目标显示器（光标所在屏名称）、`brightnessSummary()`，开启时给「调亮一档 / 调暗一档」、关闭时显示「已关闭」；分隔线后第二段 `#03-2  家庭灯亮度跟随`，显示跟随状态（关闭时显示「已关闭」）。每次打开菜单重建，读到最新状态。
   - `settingsSpec`：`AnyView(BrightnessSettings())`。
   - `lifecycleSpec`：`start:` 先 `MediaLevelService.shared.start(brightnessAvailable: true, volumeAvailable: false)`，再 `HomeLightFollowService.shared.start()`；`stop:` 反序停两者。两个服务互不依赖，跟随是否运行只看自己的开关。
   - 三个 spec 均显式标注可选类型（`: MenuSpec?` 等），否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
 
 ## 2. 设置面板（`BrightnessSettings.swift`，在 BrightnessModule.swift 内）
 
-- `Toggle("启用亮度控制")` 绑定 `Preferences.brightnessEnabledKey`（默认 `true`），`onChange` **必须调 `Preferences.setBrightnessEnabled(value)`**——单独改 `@AppStorage` 不会发 `.toolboxBrightnessDidChange`，运行中的 service 不会重配置。
-- `GroupBox("快捷操作")`：`调亮一档 / 调暗一档` 按钮直接调 `MediaLevelService.shared.brightnessUp/Down`（**不检查 `brightnessOn`**，即使开关关闭按钮仍可跳档；菜单则隐藏操作项，这是有意的差异）。
-- `GroupBox("亮度变化")`：
-  - `平滑变化` Toggle → `smoothAnimationKey`（默认 `true`），**与 #02 窗口动画共用**，帮助文字已注明。
-  - 开启时 `NumberRow("动画时长", unit:"毫秒", fieldWidth:70)` → `animationDurationKey`（默认 200，范围 16~60000，越界回落 200）。
-- `GroupBox("家庭灯亮度跟随")`：开关绑定 `homeLightFollowEnabledKey`（默认 **关闭**，需先配置快捷指令），`onChange` 必须走 `Preferences.setHomeLightFollowEnabled` 发 `.toolboxHomeLightFollowDidChange`。快捷指令选择器是 `SearchableShortcutPicker`：按钮弹出搜索框 + 过滤列表，列表按 `localizedStandardCompare` 名称自然排序，支持中英文/子串不区分大小写搜索，选中即写偏好并发通知；旁边「刷新」重新跑 `shortcuts list`。其余为目标显示器下拉（空 = 光标所在）、灯最暗/最亮（默认 30/100）、显示器最暗/最亮（默认 0/100）、读取间隔（默认 1500ms）、状态文本与「立即应用」按钮。`.onAppear` 刷新快捷指令与显示器列表（命令行 swiftc 下不用 `@State`，状态放 `HomeLightFollowService` 的 `@Published`）。
+- `GroupBox("#03-1  亮度控制")` 包住开关、快捷操作与亮度变化：
+  - `Toggle("启用亮度控制")` 绑定 `Preferences.brightnessEnabledKey`（默认 `true`），`onChange` **必须调 `Preferences.setBrightnessEnabled(value)`**——单独改 `@AppStorage` 不会发 `.toolboxBrightnessDidChange`，运行中的 service 不会重配置。
+  - `调亮一档 / 调暗一档` 按钮直接调 `MediaLevelService.shared.brightnessUp/Down`（**不检查 `brightnessOn`**，即使开关关闭按钮仍可跳档；菜单则隐藏操作项，这是有意的差异）。
+  - `平滑变化` Toggle → `smoothAnimationKey`（默认 `true`），**与 #02 窗口动画共用**，帮助文字已注明。开启即启用「目标/实际」DDC 追赶，**无时长/步长设置项**。
+  - 2026-12-02：删除原「动画时长 `animationDurationKey`」NumberRow——亮度是每 20ms 推 1 DDC 单位的匀速追赶，该控件不控制任何东西（纯 UI 废话）。
+- `GroupBox("#03-2  家庭灯亮度跟随")`：开关绑定 `homeLightFollowEnabledKey`（默认 **关闭**，需先配置快捷指令），`onChange` 必须走 `Preferences.setHomeLightFollowEnabled` 发 `.toolboxHomeLightFollowDidChange`。快捷指令选择器是 `SearchableShortcutPicker`：按钮弹出搜索框 + 过滤列表，列表按 `localizedStandardCompare` 名称自然排序，支持中英文/子串不区分大小写搜索，选中即写偏好并发通知；旁边「刷新」重新跑 `shortcuts list`。其余为目标显示器下拉（空 = 光标所在）、灯最暗/最亮（默认 30/100）、显示器最暗/最亮（默认 0/100）、「关灯时显示器开最亮」开关（默认 **开**，`homeLightZeroToMaxKey`，走 `Preferences.setHomeLightZeroToMax` 发通知）、「解锁 / 唤醒时同步」开关（默认开）、「低频兜底轮询」开关（默认关，打开后才显示轮询间隔，默认 10000ms）、状态文本与「立即应用」按钮。`.onAppear` 刷新快捷指令与显示器列表（命令行 swiftc 下不用 `@State`，状态放 `HomeLightFollowService` 的 `@Published`）。
 - `PermissionStatusView()`：显示辅助功能授权状态。
 
 ## 3. 核心算法（在 `Modules/Core/`，本模块只负责开关与 UI）
 
 - **DDC/CI**：`DDCController` 通过 IOAVService I2C 读写外接显示器 VCP `0x10`（亮度）。排除内建屏，按 EDID vendor+serial 配对；`stableKey = "%04X-%08X"`。内建屏/不支持 DDC 的显示器调节无效——这是限制，不是 bug。
 - **16 档模型**：`NativeLevel.brightness`，`levelCount=16`，0=全灭、默认 8；档位→DDC 值：0→0，1~15 取区间中点，16→满值。`syncFromDisplay` 用 DDC 实际值反推档位校准，档位按 stableKey 持久化（`NativeLevel.brightness.<stableKey>`）。
-- **平滑渐变**：仅 `channel == .brightness && Preferences.smoothAnimation` 时启用。20ms `DispatchSourceTimer`，`duration = max(0.016, animationDurationMs/1000)`，`eased = smootherstep(t)=t³(t(6t-15)+10)`（首尾速度为 0，与 #02 窗口动画相同）。`animationID` 代际检查让连发时**新目标从当前实际写入值 `animatedValues[key]` 续接、旧回调自退**，避免跳回起点；只在值变化时写 `writeVCPOnly`。关闭平滑则瞬时写。
+- **平滑渐变**：仅 `channel == .brightness && Preferences.smoothAnimation` 时启用。「目标值 + 实际值」匀速追赶：按键只推进 `targetValues`（连发只是目标继续前移，不重启任何循环），实际值由常驻 `chaserTimer` 每 20ms 向目标移动 1 个 DDC 单位、追上即停——匀速、无死区、节奏恒定。亮度没有时长/步长设置项（#02 窗口的「每帧步长」也不作用于亮度）。关闭平滑则瞬时写。
 - **按键手感**：`LevelKeyEngine.brightness` 单击立即 ±1，连发间隔 140ms→50ms 递减，按下瞬间锁定目标显示器（按住期间移动光标不跳屏），到顶/到底停写。
 - **按键来源**：Apple 键盘走 `KeyMonitor`（CGEventTap，keycode 144/145）；K380 等走 `HIDKeyMonitor`（usage 0x6F/0x70，HID 事件不产生 CGEvent，无需吞）。两条通道都由 `enabledChannels` 放行。
 
@@ -40,15 +41,22 @@
 - 服务用 `/usr/bin/shortcuts run <名称>` 读取输出；`shortcuts list` 给设置面板下拉。
 - **只从灯读、不回写灯**，不存在灯 ↔ 显示器反馈回路。
 
+**触发方式（事件驱动，不要改回高频轮询）**：
+- 周期性运行 `shortcuts run` 会让 macOS 菜单栏反复出现「正在运行快捷指令」提示。默认**不轮询**，只在：①屏幕解锁（分布式通知 `com.apple.screenIsUnlocked`）；②系统唤醒（ `NSWorkspace.didWakeNotification`）；③跟随开关/配置变更；④设置面板「立即应用」——这四种时机读一次。
+- 解锁通知**必须**用 `DistributedNotificationCenter.default()` 注册（`NotificationCenter.default` 收不到 loginwindow 发的跨进程通知）；唤醒用 `NSWorkspace.shared.notificationCenter`。两者常驻注册，是否响应由 `Preferences.homeLightOnUnlock` 决定（默认开）。
+- 低频兜底轮询默认关闭（`homeLightPollEnabledKey = false`），仅在用户明确打开时用 `DispatchSourceTimer`，间隔 `homeLightPollKey`（默认 10000ms、clamp 1000~60000）。开关经 `setHomeLightPollEnabled` 发通知即时重建/撤销定时器。
+
 **实现要点**：
-- 单例 `HomeLightFollowService: ObservableObject`，`@Published` 有 `statusText / lastLampBrightness / shortcutNames / displays`，另有 `shortcutPickerQuery / shortcutPickerPresented` 供搜索弹层使用（必须放单例里：状态每秒刷新会重建设置面板 View，局部状态会丢）。`shortcutNames` 在 `refreshShortcutNames()` 里已按 `localizedStandardCompare` 排序，UI 侧再排一次保险。后台串行 `queue` + `DispatchSourceTimer`，默认 1500ms（300~10000）。
-- `start/stop` 注册/注销 `.toolboxHomeLightFollowDidChange` 与 `.toolboxBrightnessDidChange`；`reconfigureLocked()` 每次重建定时器并立即 `pollLocked()`。**每个轮询周期都重新读 Preferences**，所以区间/显示器/指令名改动无需额外通知；开关改动必须发通知以便立即停表。
-- `pollLocked()` 用 `busy` 防重入；`runProcess` 必须先 `readDataToEndOfFile()` 再 `waitUntilExit()`，否则管道写满会死锁。
+- 单例 `HomeLightFollowService: ObservableObject`，`@Published` 有 `statusText / lastLampBrightness / shortcutNames / displays`，另有 `shortcutPickerQuery / shortcutPickerPresented` 供搜索弹层使用（必须放单例里：状态刷新会重建设置面板 View，局部状态会丢）。`shortcutNames` 在 `refreshShortcutNames()` 里已按 `localizedStandardCompare` 排序，UI 侧再排一次保险。后台串行 `queue`。
+- `start/stop` 注册/注销 `.toolboxHomeLightFollowDidChange` 与 `.toolboxBrightnessDidChange`；`reconfigureLocked()` 停旧定时器、立即 `pollLocked()` 一次，再按 `homeLightPollEnabled` 决定是否建兜底定时器。**每次读取都重新读 Preferences**，所以区间/显示器/指令名改动无需额外通知；开关改动必须发通知。
+- `eventTriggered(reason:)`：`followReady` 检查通过 → publish「XX触发 · 读取灯亮度…」→ `pollLocked()`。`busy` 防重入：若上一次读取卡住，新事件会被跳过。
+- `runProcess` 带 **15 秒超时**（DispatchSemaphore + terminate）：锁屏时快捷指令会挂起等待解锁，不能让队列被永久占住。先 terminate 再 `readDataToEndOfFile()`。
 - `firstPercent`：优先取带 `%` 的数字，其次取第一个 0~100 整数；避免灯名带数字（如「落地灯组2 80%」）时取错。输出解析失败（如「此快捷指令需要解锁Mac。」）只更新状态，不改亮度。
 - 映射：`clamp(灯, lampMin...lampMax)` 后线性映射到 `displayMin...displayMax`，再 clamp 到 0~100；灯值未变化时跳过写 DDC，避免抖动。
+- **关灯反转**（`homeLightZeroToMax`，默认开）：灯亮度**恰好为 0** 时目标直接置 100%（最大亮度），不走区间映射——关灯通常是白天，直接开最亮。只认 `lamp == 0`，其它低亮度仍按正常映射；状态文案加「（关灯→最亮）」便于排障。开关切换走 `setHomeLightZeroToMax` 发通知，`reconfigureLocked` 每次重读 Preferences 并立即读一次灯亮度。
 - 目标显示器：偏好 `homeLightDisplayKey` 存 `stableKey`，空则用 `DisplayResolver.target()`（光标所在，与亮度键一致）。
-- 写入走 `NativeLevel.brightness.setPercent(_:on:)`（Core 新增），与 `setLevel` 共用 `writeValue` 路径，因此平滑动画代际保护、`animatedValues` 续接都生效；百分比不量化成 16 档，灯连续变化时显示器也连续跟随。
-- 状态同时写 `/tmp/mactoolkit_homelight_status.txt`，便于命令行排障；用户态改开关后定时器会停。
+- 写入走 `NativeLevel.brightness.setPercent(_:on:)`，与 `setLevel` 共用 `writeValue` 路径，目标值/匀速追赶都生效；百分比不量化成 16 档，灯连续变化时显示器也连续跟随。灯跟随大跨度跳变（如 0→100）按匀速 50 单位/秒走完，约 2 秒，属于慢速跟随场景。
+- 状态同时写 `/tmp/mactoolkit_homelight_status.txt`，便于命令行排障。
 
 ## 4. 双通道隔离（与 #04 的关系，最关键）
 

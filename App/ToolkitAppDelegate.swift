@@ -8,6 +8,8 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
     private var statusItemManager: StatusItemManager?
     private var settingsWC: NSWindowController?
     private var aboutWC: NSWindowController?
+    private var quickSettingsWC: NSWindowController?
+    private var quickSettingsCode: String?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Preferences.registerAdaptiveCenterDefault()
@@ -25,6 +27,11 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
         // 独立图标由宿主统一管理；模块只声明 StatusItemSpec。
         statusItemManager = StatusItemManager()
         statusItemManager?.start()
+
+        // 独立图标右键 → 该模块的设置浮窗（如右键 #02 复位按钮直接看 #02 设置）。
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(showQuickSettings(_:)),
+            name: .toolboxQuickSettingsRequest, object: nil)
 
         // 只启动声明了生命周期能力的模块。
         for module in ModuleRegistry.shared.modules(with: .lifecycle) {
@@ -45,6 +52,15 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// Safari 扩展弹窗的「打开设置」按钮通过 `optionclicksaver://settings` 唤起容器 App
+    /// （scheme 注册在 Info.plist 的 CFBundleURLTypes）。
+    func application(_ application: NSApplication,
+                     open urls: [URL]) {
+        for url in urls where url.scheme == "optionclicksaver" {
+            showSettings()
+        }
+    }
+
     // MARK: - 窗口
 
     @objc func showSettings() {
@@ -58,6 +74,38 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
             settingsWC = NSWindowController(window: window)
         }
         settingsWC?.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// 右键独立菜单栏图标：弹出该模块自己的设置浮窗，位于点击处下方。
+    @objc private func showQuickSettings(_ note: Notification) {
+        guard let code = note.object as? String,
+              let module = ModuleRegistry.shared.modules.first(where: { $0.code == code }),
+              let pane = module.settingsSpec?.view() else { return }
+        if quickSettingsWC == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: pane))
+            window.styleMask = [.titled, .closable]
+            window.level = .floating
+            window.isReleasedWhenClosed = false
+            quickSettingsWC = NSWindowController(window: window)
+            quickSettingsCode = code
+        } else if quickSettingsCode != code {
+            quickSettingsWC?.window?.contentViewController = NSHostingController(rootView: pane)
+            quickSettingsCode = code
+        }
+        guard let window = quickSettingsWC?.window else { return }
+        window.title = "\(module.displayCode)  \(module.name)"
+        let size = NSSize(width: 520, height: 620)
+        window.setContentSize(size)
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let x = min(max(mouse.x - size.width / 2, visible.minX + 8),
+                    visible.maxX - size.width - 8)
+        let y = min(max(mouse.y - size.height - 12, visible.minY + 8),
+                    visible.maxY - size.height - 8)
+        window.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
+        quickSettingsWC?.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 

@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// 「忽略的 App」共享状态。01 复位与 02 自适应居中各看自己的一份列表：
+/// 「忽略的 App」共享状态。02 复位与 01 自适应居中各看自己的一份列表：
 /// 加入列表 = 该功能对此 App 不生效，移除 = 恢复生效，不需要复选框。
 /// - Note: 命令行 swiftc 编译（不经 Xcode），新版 SwiftUI 的 `@State` 是需要宏插件的 macro，
 ///   命令行下会报 `SwiftUIMacros ... not found`。这里用 `ObservableObject` + `@ObservedObject`

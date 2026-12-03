@@ -1,7 +1,7 @@
 import AppKit
 
 /// 屏幕中央的进度提示窗。无边框、置顶、不抢焦点。
-/// 显示 Cmd+Q 长按倒计时进度,松手即消失。
+/// 显示 ⌘+Q 长按倒计时进度,松手即消失。
 final class BezelWindowController: NSObject {
     private var window: NSWindow!
     private var containerView: NSView!

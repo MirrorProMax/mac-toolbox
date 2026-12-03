@@ -318,7 +318,7 @@ final class EventMonitor {
 
         case .flagsChanged:
             if !cmdDown {
-                // Cmd 松开 → 组合失效,必须重新按下 Cmd+Q 才再触发
+                // Cmd 松开 → 组合失效,必须重新按下 ⌘+Q 才再触发
                 if qCmdDown {
                     qCmdDown = false
                     sawQKeyUpSinceArm = true     // ⌘ 先松开同样视为本轮结束,绝不触发

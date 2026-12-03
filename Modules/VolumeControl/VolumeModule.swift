@@ -12,21 +12,22 @@ final class VolumeModule: ToolkitModule {
 
     let menuSpec: MenuSpec? = MenuSpec {
         let svc = MediaLevelService.shared
-        var items: [NSMenuItem] = [.info("音量控制")]
+        // 两个子功能各自成段：#04-1 音量控制、#04-2 HomePod 自动切回。
+        var items: [NSMenuItem] = [.info("#04-1  音量控制")]
         items.append(.info("当前输出：\(svc.currentOutputName)"))
-        items.append(.info("HomePod：\(svc.audioStatusText)"))
         items.append(.info(svc.volumeSummary()))
-        if !svc.volumeOn {
+        if svc.volumeOn {
+            items.append(.action("调高一档", target: svc, action: #selector(MediaLevelService.volumeUp)))
+            items.append(.action("调低一档", target: svc, action: #selector(MediaLevelService.volumeDown)))
+            items.append(.action("静音 / 恢复", target: svc, action: #selector(MediaLevelService.toggleMute)))
+        } else {
             items.append(.info("已关闭"))
-            return items
         }
         items.append(.separator())
+        items.append(.info("#04-2  HomePod 自动切回"))
+        items.append(.info(svc.audioStatusText))
         items.append(.action("检查音频输出", target: svc, action: #selector(MediaLevelService.checkNow)))
         items.append(.action("切回 HomePod", target: svc, action: #selector(MediaLevelService.switchBackFromMenu)))
-        items.append(.separator())
-        items.append(.action("调高一档", target: svc, action: #selector(MediaLevelService.volumeUp)))
-        items.append(.action("调低一档", target: svc, action: #selector(MediaLevelService.volumeDown)))
-        items.append(.action("静音 / 恢复", target: svc, action: #selector(MediaLevelService.toggleMute)))
         return items
     }
 
@@ -43,19 +44,21 @@ private struct VolumeSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Toggle("启用音量控制", isOn: $enabled)
-                .onChange(of: enabled) { _, value in Preferences.setVolumeEnabled(value) }
-                .help("开启后用音量键调节外接显示器，并自动切回 HomePod。")
+            GroupBox("#04-1  音量控制") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("启用音量控制", isOn: $enabled)
+                        .onChange(of: enabled) { _, value in Preferences.setVolumeEnabled(value) }
+                        .help("开启后用音量键调节外接显示器。")
 
-            GroupBox("快捷操作") {
-                HStack(spacing: 10) {
-                    Button("调高一档") { MediaLevelService.shared.volumeUp() }
-                    Button("调低一档") { MediaLevelService.shared.volumeDown() }
-                    Button("静音 / 恢复") { MediaLevelService.shared.toggleMute() }
+                    HStack(spacing: 10) {
+                        Button("调高一档") { MediaLevelService.shared.volumeUp() }
+                        Button("调低一档") { MediaLevelService.shared.volumeDown() }
+                        Button("静音 / 恢复") { MediaLevelService.shared.toggleMute() }
+                    }
                 }.padding(8)
             }
 
-            GroupBox("HomePod 自动切回") {
+            GroupBox("#04-2  HomePod 自动切回") {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(MediaLevelService.shared.audioStatusText)
                         .font(.callout)

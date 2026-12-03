@@ -1,20 +1,20 @@
-# AGENT.md — #06 PDF 宽度对齐模块
+# AGENT.md — #07 PDF 宽度对齐模块
 
 本文件是 `Modules/PDFWidthAligner/` 的模块级协作约定。修改本模块前先读完。**本模块是原生实现，严禁把 Python / PyMuPDF / 外部脚本依赖加回来。**
 
 ## 1. 身份与接入
 
-- `manifest.json`：`code = "06"`、`name = "PDF 宽度对齐"`、`symbol = "rectangle.on.rectangle.angled"`、`kind = "feature"`、`moduleClass = "PDFModule"`。
+- `manifest.json`：`code = "07"`、`name = "PDF 宽度对齐"`、`symbol = "rectangle.on.rectangle.angled"`、`kind = "feature"`、`moduleClass = "PDFModule"`。
 - 源文件白名单：`PDFAlignEngine.swift`、`PDFWidthAlignFeature.swift`、`PDFModule.swift`。**无历史独立构建残留**（没有 Package.swift / build.sh / main.swift）。
 - 模块类 `PDFModule`：
   - `capabilities = [.fileHandling, .settings]`（**无 `.menu`/`.lifecycle`**；菜单里由宿主的兜底项打开设置）。
   - `fileHandlingSpec: FileHandlingSpec?` 是 `let` 无初值，在 `init()` 里赋 `FileHandlingSpec(features: [PDFWidthAlignFeature()])`；`settingsSpec: SettingsSpec?` 给 `AnyView(PDFSettings())`。**两者都显式标注可选类型**，否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
-- 宿主链路：拖文件到菜单栏工具箱图标 → `DropCollectorPanel` → `FileFeatureRegistry.available(for:)`（对 `allFileFeatures()` 逐个调 `accepts`）→ 功能选择弹窗 → `MenuBarController.run(feature:urls:)` → `feature.run(urls, then:)`，结果用 `NSAlert` 呈现。
+- 宿主链路（三个入口都能展开接收区域）：①**开始拖动文件时**全局 `DragSessionWatcher`（轮询 drag pasteboard 的 changeCount）自动展开——**受设置面板「拖动文件时自动显示」开关控制**（`Preferences.dropZoneAutoShowKey`，默认开）；②**菜单里点 `#07  PDF 宽度对齐 · 拖入文件…`**（宿主对 `.fileHandling` 模块的菜单兜底项，经 `DropZoneOpener.shared.show`）展开，不受开关影响；③直接拖到工具箱图标上。接收区域本身**可拖动**（`isMovableByWindowBackground`，已可见时 `show` 不重新定位）。松手落入 → `FileFeatureRegistry.available(for:)`（对 `allFileFeatures()` 逐个调 `accepts`）→ 功能选择弹窗 → `MenuBarController.run(feature:urls:)` → `feature.run(urls, then:)`，结果用 `NSAlert` 呈现。
 - 构建：`build.sh` 必须链接 `-framework PDFKit`（当前链接列表已含）；引擎只用 `Foundation / AppKit / CoreGraphics / PDFKit`。
 
 ## 2. 设置面板与功能入口（`PDFModule.swift` / `PDFWidthAlignFeature.swift`）
 
-- `PDFSettings`：说明「把 PDF 文件或文件夹拖到菜单栏工具箱图标…选择 #06」、`PDFWidthAlignFeature.dependencySummary`（「已就绪：PDF 处理能力已编译进 App，无需安装 Python 或 PyMuPDF。」）、输出命名说明。
+- `PDFSettings`：顶部一句话说明用法与输出命名（`原名_对齐宽度.pdf`，同名跳过）+「接收区域」分组的自动显示开关。**不展示「运行状态 / 已就绪」之类填充信息**（2026-12-02 按用户要求移除，UI 只放用户关心的东西）。
 - `PDFWidthAlignFeature: FileFeature`：`id = "pdf-width-align"`、`title = "PDF 宽度对齐"`、`symbolName`、`detail`。
   - `accepts(_:)`：只要有一个条目是目录或扩展名为 `pdf`（大小写不敏感）就作为候选；**实际过滤在引擎里完成**，这里故意宽松。
   - `run(_:then:)`：`DispatchQueue.global(qos: .userInitiated).async` 调 `PDFAlignEngine.process(paths:)`（默认 suffix、`force:false`），回主线程按 `failed/ok/skipped` 组合给 `.ok/.error`（`FileFeatureResult`）；全跳过且有失败 → `.error("PDF 宽度对齐未成功", ...)`。
@@ -40,5 +40,5 @@
 
 - **无辅助功能需求**（纯文件处理）；无网络、不上传；偏好/状态只写本机日志。
 - 依赖 Core：`SettingsUI`（若面板用到）、无其他模块交叉引用。宿主提供 `FileFeature` 协议与拖放容器。
-- 验证：`./build.sh --modules 06`、`--modules 02,06`、`--modules all` 0 error/0 warning；端到端：拖入 PDF/文件夹 → 各页按最宽页等比对齐、输出 `_对齐宽度.pdf`、内容完整、链接与元数据保留、旋转页正确、已存在输出跳过、重复路径只处理一次、再次拖入生成文件不会套娃、日志可读。
+- 验证：`./build.sh --modules 07`、`--modules 01,07`、`--modules all` 0 error/0 warning；端到端：拖入 PDF/文件夹 → 各页按最宽页等比对齐、输出 `_对齐宽度.pdf`、内容完整、链接与元数据保留、旋转页正确、已存在输出跳过、重复路径只处理一次、再次拖入生成文件不会套娃、日志可读。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节。

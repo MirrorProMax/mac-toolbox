@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Combine
 import UniformTypeIdentifiers
 
 /// 拖放收集状态：在菜单栏图标附近展开的小容器里累计用户拖入的文件。
@@ -22,12 +23,19 @@ final class DropCollectorState: ObservableObject {
 }
 
 /// 附着在菜单栏图标下方的浮动面板：拖动时展开，收集文件并提供功能选择。
+/// 空状态是一个小正方形接收区（1.5 倍菜单栏图标边长，可拖动）；收到文件后展开成列表。
 final class DropCollectorPanel {
+    /// 空状态正方形的边长倍数：菜单栏图标边长 × 1.5。
+    private static let compactIconScale: CGFloat = 1.5
+    /// 有文件时展开面板的固定宽度。
+    private static let expandedWidth: CGFloat = 340
+
     private let panel: NSPanel
     private let state: DropCollectorState
     private weak var anchor: NSStatusBarButton?
     private var onChoose: ((FileFeature, [URL]) -> Void)?
     private var onDismiss: (() -> Void)?
+    private var sizeCancellable: AnyCancellable?
 
     init(state: DropCollectorState,
          onChoose: @escaping (FileFeature, [URL]) -> Void,
@@ -36,7 +44,7 @@ final class DropCollectorPanel {
         self.onChoose = onChoose
         self.onDismiss = onDismiss
 
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 260),
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40),
                         styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         panel.isOpaque = false
@@ -44,7 +52,7 @@ final class DropCollectorPanel {
         panel.hasShadow = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isMovableByWindowBackground = false
+        panel.isMovableByWindowBackground = true
 
         let root = DropCollectorView(state: state, onChoose: { [weak self] feature in
             guard let self else { return }
@@ -54,12 +62,38 @@ final class DropCollectorPanel {
             self?.hide()
             self?.onDismiss?()
         })
-        panel.contentViewController = NSHostingController(rootView: root)
+        // 不用 NSHostingController：它内部的 NSHostingView 默认把鼠标事件吃掉，
+        // `isMovableByWindowBackground` 不会生效，面板就拖不动了。换成声明了
+        // `mouseDownCanMoveWindow = true` 的宿主视图，非交互区域按住即可拖动窗口。
+        panel.contentView = MovableHostingView(rootView: root)
+
+        // 文件增删时在紧凑正方形 / 展开列表之间切换尺寸。
+        sizeCancellable = state.$files
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateSize() }
     }
 
-    /// 把面板定位到菜单栏按钮正下方。
+    /// 按内容状态调整面板尺寸：空 = 1.5 倍图标边长的正方形；有文件 = 展开列表。
+    private func updateSize() {
+        let size: NSSize
+        if state.files.isEmpty {
+            let iconSide = anchor?.bounds.height ?? 24
+            let side = ceil(iconSide * Self.compactIconScale)
+            size = NSSize(width: side, height: side)
+        } else {
+            size = NSSize(width: Self.expandedWidth, height: 260)
+        }
+        panel.setContentSize(size)
+    }
+
+    /// 把面板定位到菜单栏按钮正下方。已可见时不重新定位——用户可能刚把它拖到别处。
     func show(anchor: NSStatusBarButton?) {
         self.anchor = anchor
+        updateSize()
+        if panel.isVisible {
+            panel.orderFrontRegardless()
+            return
+        }
         guard let anchor, let window = anchor.window else {
             panel.center()
             panel.orderFrontRegardless()
@@ -68,7 +102,7 @@ final class DropCollectorPanel {
         // frame 在父视图坐标系，先转成窗口坐标再转屏幕坐标。
         let buttonRect = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         let panelSize = panel.frame.size
-        let x = min(max(buttonRect.minX - 40, 8),
+        let x = min(max(buttonRect.midX - panelSize.width / 2, 8),
                     NSScreen.main?.visibleFrame.maxX ?? buttonRect.minX - panelSize.width + 8)
         let y = buttonRect.minY - panelSize.height - 6
         panel.setFrameOrigin(NSPoint(x: x, y: y))
@@ -81,6 +115,21 @@ final class DropCollectorPanel {
     }
 }
 
+/// 菜单 / 模块触发展开拖放接收区域的统一入口。宿主（MenuBarController）启动时
+/// 注册 `show` 闭包；全部源码编译为单一 target，模块层与宿主菜单都可调用。
+final class DropZoneOpener {
+    static let shared = DropZoneOpener()
+    private init() {}
+    /// 展开接收区域（默认定位到工具箱图标下方）。宿主未注册时为空操作。
+    var show: (() -> Void)?
+}
+
+/// 声明「按住即拖动窗口」的宿主视图：覆盖 `mouseDownCanMoveWindow`，
+/// 让 SwiftUI 内容里的非交互区域（背景 / 虚线框）成为拖动手柄；按钮等交互控件不受影响。
+private final class MovableHostingView<Content: View>: NSHostingView<Content> {
+    override var mouseDownCanMoveWindow: Bool { true }
+}
+
 private struct DropCollectorView: View {
     @ObservedObject var state: DropCollectorState
     let onChoose: (FileFeature) -> Void
@@ -91,6 +140,36 @@ private struct DropCollectorView: View {
     }
 
     var body: some View {
+        if state.files.isEmpty {
+            compactDropZone
+        } else {
+            expandedList
+        }
+    }
+
+    /// 空状态：小正方形接收区，仅一个托盘图标。宽高由面板尺寸决定（1.5 倍图标边长）。
+    private var compactDropZone: some View {
+        RoundedRectangle(cornerRadius: 10)
+            .fill(Color(nsColor: .windowBackgroundColor))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(
+                style: StrokeStyle(lineWidth: 1.5, dash: [5])))
+            .foregroundStyle(state.isTargeted ? Color.accentColor : Color.secondary.opacity(0.5))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(
+                Image(systemName: state.isTargeted ? "tray.and.arrow.down.fill" : "tray.and.arrow.down")
+                    .font(.system(size: 13))
+                    .foregroundStyle(state.isTargeted ? Color.accentColor : .secondary)
+            )
+            .padding(2)
+            .help("把文件拖到这里")
+            .onDrop(of: [.fileURL], isTargeted: $state.isTargeted) { providers in
+                loadURLs(providers) { urls in state.add(urls) }
+                return true
+            }
+    }
+
+    /// 有文件后展开的列表 + 功能选择。
+    private var expandedList: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: "tray.and.arrow.down").font(.title2)
@@ -103,59 +182,44 @@ private struct DropCollectorView: View {
                 }.buttonStyle(.plain).help("关闭并清空")
             }
 
-            if state.files.isEmpty {
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6]))
-                    .foregroundStyle(state.isTargeted ? Color.accentColor : Color.secondary.opacity(0.5))
-                    .frame(height: 70)
-                    .overlay(
-                        Text(state.isTargeted ? "松开以添加" : "把文件拖到这里")
-                            .font(.callout).foregroundStyle(.secondary)
-                    )
-                    .onDrop(of: [.fileURL], isTargeted: $state.isTargeted) { providers in
-                        loadURLs(providers) { urls in state.add(urls) }
-                        return true
-                    }
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(state.files, id: \.self) { url in
-                            HStack(spacing: 6) {
-                                Image(systemName: url.hasDirectoryPath ? "folder" : "doc")
-                                Text(url.lastPathComponent).lineLimit(1)
-                                Spacer()
-                            }
-                            .font(.callout)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(state.files, id: \.self) { url in
+                        HStack(spacing: 6) {
+                            Image(systemName: url.hasDirectoryPath ? "folder" : "doc")
+                            Text(url.lastPathComponent).lineLimit(1)
+                            Spacer()
                         }
+                        .font(.callout)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: 96)
-                .onDrop(of: [.fileURL], isTargeted: $state.isTargeted) { providers in
-                    loadURLs(providers) { urls in state.add(urls) }
-                    return true
-                }
-
-                if !available.isEmpty {
-                    Button {
-                        state.showFeaturePicker = true
-                    } label: {
-                        Label("选择功能（\(available.count)）", systemImage: "square.stack.3d.up")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .popover(isPresented: $state.showFeaturePicker, arrowEdge: .bottom) {
-                        FeaturePickerView(features: available) { feature in
-                            state.showFeaturePicker = false
-                            onChoose(feature)
-                        }
-                    }
-                } else {
-                    Text("这些文件没有可用功能").font(.caption).foregroundStyle(.orange)
-                }
-
-                Button("清空") { state.clear() }.font(.caption)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(height: 96)
+            .onDrop(of: [.fileURL], isTargeted: $state.isTargeted) { providers in
+                loadURLs(providers) { urls in state.add(urls) }
+                return true
+            }
+
+            if !available.isEmpty {
+                Button {
+                    state.showFeaturePicker = true
+                } label: {
+                    Label("选择功能（\(available.count)）", systemImage: "square.stack.3d.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .popover(isPresented: $state.showFeaturePicker, arrowEdge: .bottom) {
+                    FeaturePickerView(features: available) { feature in
+                        state.showFeaturePicker = false
+                        onChoose(feature)
+                    }
+                }
+            } else {
+                Text("这些文件没有可用功能").font(.caption).foregroundStyle(.orange)
+            }
+
+            Button("清空") { state.clear() }.font(.caption)
         }
         .padding(14)
         .frame(width: 340)

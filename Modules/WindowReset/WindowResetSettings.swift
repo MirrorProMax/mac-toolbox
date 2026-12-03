@@ -1,11 +1,11 @@
 import SwiftUI
 import AppKit
 
-/// 01 复位窗口的设置面板。只保留与该功能相关的项。
+/// 02 复位窗口的设置面板。只保留与该功能相关的项。
 struct WindowResetSettings: View {
     private let areaFormatter = integerFormatter(min: 0, max: 100_000_000)
     private let pixelFormatter = integerFormatter(min: 0, max: 10000)
-    private let msFormatter = integerFormatter(min: 16, max: 60000)
+    private let stepFormatter = integerFormatter(min: 0, max: 100)
 
     @AppStorage(Preferences.windowResetKey) private var windowReset = Preferences.windowResetDefault
     @AppStorage(Preferences.ignoreResetAreaKey) private var ignoreResetArea = Preferences.windowAreaDefault
@@ -15,7 +15,7 @@ struct WindowResetSettings: View {
     @AppStorage(Preferences.stageManagerDetectKey) private var stageManagerDetect = Preferences.stageManagerDetectDefault
     @AppStorage(Preferences.marginKey) private var margin = Preferences.marginDefault
     @AppStorage(Preferences.smoothAnimationKey) private var smoothAnimation = Preferences.smoothAnimationDefault
-    @AppStorage(Preferences.animationDurationKey) private var animationDurationMs = Preferences.animationDurationMsDefault
+    @AppStorage(Preferences.animationStepPxKey) private var animationStepPx = Preferences.animationStepPxDefault
 
     var body: some View {
         Form {
@@ -53,10 +53,10 @@ struct WindowResetSettings: View {
 
             Section("窗口动画") {
                 Toggle("平滑变化", isOn: $smoothAnimation)
-                    .help("窗口和亮度调节平滑过渡。")
+                    .help("窗口逐帧平滑移动到目标位置。")
                 if smoothAnimation {
-                    NumberRow("动画时长", value: $animationDurationMs, formatter: msFormatter,
-                              unit: "毫秒", help: "默认 200，范围 16~60000。")
+                    NumberRow("每帧步长", value: $animationStepPx, formatter: stepFormatter,
+                              unit: "px", help: "每条边缘每帧移动多少逻辑像素（速度上限）。默认 100，范围 0~100；0 = 不做过渡（瞬移）。")
                 }
             }
         }

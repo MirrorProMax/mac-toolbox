@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 02 自适应居中模块。能力：菜单开关 + 设置 + 生命周期（后台监听）。
+/// 01 自适应居中模块。能力：菜单开关 + 设置 + 生命周期（后台监听）。
 /// 菜单栏上的独立「复位」按钮属于 #02，不在本模块内。
 final class AdaptiveCenterModule: ToolkitModule {
     let code = "01"

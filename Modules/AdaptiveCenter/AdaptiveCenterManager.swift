@@ -28,10 +28,11 @@ import Dispatch
 /// 6. **判定「光标是否松开」**：以全局鼠标事件（down / dragged / up）为主，
 ///    叠加 `NSEvent.pressedMouseButtons` 的硬件左键状态兜底 —— 系统级拖移有时不给到
 ///    `leftMouseDown`，只看事件状态会误判成「已松手」而在拖动中提前居中。
-/// 7. **贴边后拉伸另一面**：双击窗口上 / 下 / 左 / 右任意边缘后，系统只把那一端顶到
-///    可见区边缘，另一端不会跟着到底。本服务在检测到「单侧贴边 + 光标已松开 + 帧稳定」后，
-///    主动把另一端也拉到对侧边缘，使窗口在该轴铺满可见区（垂直或水平，另一轴不变）。
-///    垂直与水平各自用独立的状态机，一次双击只补一个方向。
+/// 7. **从不改尺寸，只写位置**：本服务一律只写 `AXPosition`，绝不写 `AXSize`。
+///    此前有一项「贴边补齐」：双击窗口边缘后检测单侧贴边 + 松手 + 帧稳定，把另一端也拉到
+///    对侧边缘（写 `AXSize`）。它与复位的目标布局重叠，而且"鼠标在窗口边缘附近按下"极易被
+///    误记成双击手势 —— 例如点设置面板里靠右的「移除例外 App」按钮，接着刚纳入居中的窗口
+///    就被拉到上下 / 左右铺满。已整体移除：窗口铺满、拉伸、尺寸摆正都是复位窗口（#02）的职责。
 /// 8. **忽略的 App 优先于面积规则**：设置里「忽略的 App」列表中的条目，是否参与自适应居中
 ///    完全由是否在「自适应居中」例外列表中决定（在列表 = 不参与），**不再叠加面积规则** ——
 ///    否则「不在列表 = 照常居中」会被按尺寸的一刀切悄悄覆盖（默认 iPhone 镜像就属于这种情况）。
@@ -49,16 +50,14 @@ import Dispatch
 ///    会话用「最近一次变化时刻 + 安静期」延续，覆盖动画缓动接近终点时尺寸差 <1px 的帧；
 ///    用户按住鼠标拉伸时 `isPointerHeld` 为真，不进门禁，中心锁定照常工作。
 ///    会话结束后帧稳定若干轮，再由第 7 项补齐另一端。
-/// 10. **首次激活时按记忆模式摆正**：重新打开的窗口（尤其在台前调度下被 macOS 挤偏 /
-///     缩进）若尺寸与该 App 记忆的宽 / 窄模式目标布局不符，先拉伸到目标尺寸再居中
-///     （「复位 + 居中」都完成），而不是只做平移居中 —— 只平移会保留左右缝隙，
-///     缝隙之和恰好等于居中前挤偏的空间。仅对真正新出现的窗口、且垂直方向已铺满
-///     可见区的窗口生效，避免拉伸对话框 / 小窗口；「忽略的 App」中勾了「复位」的
-///     条目完全不参与尺寸摆正。
+/// 10. **首次激活只平移居中，不改尺寸**：优先级是「先居中，后自动对齐宽度」。
+///     窗口刚出现时系统常把它摆到一侧（如「快捷指令」记住了靠右的位置），此时只做平移
+///     居中；宽度对齐交给用户显式复位（#02），绝不因「窗口刚出现」自动拉伸到目标宽度。
+///     台前调度挤偏留下的左右缝隙同样由用户复位处理。
 ///
 /// 技术边界：Accessibility API 不能拦截系统拖动 / 拉伸，只能观察结果后补偿，
 /// 所以「锁定居中式拉伸」是事后把位置写回去，会有一个轮询间隔内的短暂位移。
-/// 除第 7 项的贴边补齐与第 10 项的首次摆正（需要写 `AXSize`）外，本服务一律只写 `AXPosition`。
+/// 本服务永远只写 `AXPosition`，任何情况下都不写 `AXSize`。
 final class AdaptiveCenterManager {
     static let shared = AdaptiveCenterManager()
 
@@ -83,8 +82,6 @@ final class AdaptiveCenterManager {
     private let edgeAnimationQuietPeriod: TimeInterval = 0.35
     /// 判定窗口上 / 下端已顶到屏幕可见区边缘的容差（px）。
     private let verticalEdgeTolerance: CGFloat = 2
-    /// 判定窗口左 / 右端已顶到屏幕可见区边缘的容差（px）。与垂直对称。
-    private let horizontalEdgeTolerance: CGFloat = 2
     /// 系统面板的 AX 子角色：Siri / 聚焦搜索框 / 权限弹窗等系统浮层都是 `AXSystemDialog`，
     /// 普通 App 窗口是 `AXStandardWindow` / `AXDialog`。cmd+空格 的搜索框即此类型。
     /// 这一层只看窗口本身、不依赖进程归属，是排除浮层最稳的兜底。
@@ -100,19 +97,6 @@ final class AdaptiveCenterManager {
     /// 松手后的稳定宽限（秒）：等系统把跨屏 / 边缘吸附动画的最终位置写完再居中，
     /// 避免用拖动结束瞬间的中间帧算位置。
     private let releaseGrace: TimeInterval = 0.1
-    /// 「贴边补齐」要求窗口帧连续稳定的轮数：3 轮 × 60ms ≈ 180ms。
-    /// 等系统把双击边缘的动作（可能带动画）跑完再补写尺寸，避免抢在动画中途把窗口拽住。
-    private let edgeFillStableThreshold = 3
-
-    /// 窗口在垂直方向贴边的情况（Cocoa 坐标，左下原点；`top` = 靠菜单栏一侧）。
-    private enum VerticalEdge {
-        case none, top, bottom, both
-    }
-
-    /// 窗口在水平方向贴边的情况（Cocoa 坐标；`left` = 屏幕左侧）。与垂直对称。
-    private enum HorizontalEdge {
-        case none, left, right, both
-    }
 
     // MARK: - 磁吸震动（三档可选）
     /// 反馈模式与脉冲数由设置里的「震动强度」决定（见 `Preferences.hapticStrength` /
@@ -195,14 +179,6 @@ final class AdaptiveCenterManager {
     private var pendingMoveCheck: MoveCheck?
     private var inSnapZone = false
     private var pendingSnap = false
-    /// 「贴边补齐」状态机：帧连续稳定的轮数，以及本次贴边会话是否已补写过尺寸。
-    /// 贴边状态消失（用户把窗口拖离边缘）后才重置，避免尺寸被 App 夹断时每轮重复写 `AXSize`。
-    private var edgeFillStableCount = 0
-    private var edgeFillHandled = false
-    /// 「贴边补齐」水平方向的状态机，与垂直方向各自独立 —— 一次双击只补一个方向，
-    /// 两个状态机分开才不会互相跳过（例如窗口同时水平 + 垂直贴边时应各补各的）。
-    private var horizontalEdgeFillStableCount = 0
-    private var horizontalEdgeFillHandled = false
     /// 最近一次「进 / 出磁吸范围」反馈的时间，用于边界抖动冷却。
     private var lastBoundaryHapticAt = Date.distantPast
     /// 连续读不到焦点窗口的轮数（配合 `emptyFocusGrace` 区分瞬时 AX 失败与窗口真的关闭）。
@@ -264,6 +240,8 @@ final class AdaptiveCenterManager {
     }
 
     private func clearState() {
+        // 关闭 #01 / 清状态时立即停掉离散居中 chaser，避免窗口停在半路继续滑动。
+        WindowManager.stopCentering()
         lastWindow = nil
         lastFrame = nil
         lastScreenID = ""
@@ -279,10 +257,6 @@ final class AdaptiveCenterManager {
         pendingMoveCheck = nil
         inSnapZone = false
         pendingSnap = false
-        edgeFillStableCount = 0
-        edgeFillHandled = false
-        horizontalEdgeFillStableCount = 0
-        horizontalEdgeFillHandled = false
         lastBoundaryHapticAt = Date.distantPast
         lastSizeChangeAt = Date.distantPast
         emptyFocusCount = 0
@@ -484,11 +458,13 @@ final class AdaptiveCenterManager {
         let center = visibleCenter(of: screen)
         let sid = screenID(screen)
         let centeredNow = isCentered(frame, center: center)
-        // 该窗口是否为首次进入跟踪（记录尚不存在）：只有真正新出现的窗口才允许
-        // 「首次激活按记忆模式摆正」，避免服务启动后第一次聚焦到某个早已存在的
-        // 窗口时把它拉伸到记忆布局。
-        let isNewWindow = !records.contains { CFEqual($0.window, window) }
         let rec = record(for: window)
+
+        // #01 离散居中的平滑 chaser 正在移动这扇窗口：整轮让路。
+        // chaser 每 60Hz 写位置，poll 若照常判定，读到的全是中间帧——会误触发
+        // 「用户手动移动」兜底（把自动居中当成用户摆的）或重复触发居中把动画拽住。
+        // chaser 完成回调里 commit 目标帧，之后 poll 读到的帧与状态一致，自然恢复。
+        if WindowManager.isCentering(window) { return }
 
         // 定期清理已销毁窗口的记录。活跃窗口的记录一直保留（不管多久没激活），
         // 否则「用户固定在一侧」的窗口会被时间清掉、下次又被当成首次。
@@ -530,11 +506,9 @@ final class AdaptiveCenterManager {
 
         // ── 系统边缘动画会话门禁（横向 / 纵向统一） ──────────────────
         // 双击上 / 下边缘（改高度）或左 / 右边缘（改宽度）后，系统自己跑动画把那一端顶到
-        // 可见区边缘。只在「锁定居中式拉伸」分支跳过 y，但下面这些分支都会写完整两轴
-        // AXPosition / AXSize：
+        // 可见区边缘。下面这些分支都会写完整两轴 AXPosition：
         //   · pendingSnap（双击松手时窗口本就在中心范围内 → 被误判为吸附）
         //   · pendingCrossScreen、分支 1 / 2 的激活 / 跨屏居中
-        //   · setVerticalFill 贴边补齐（写 AXSize）
         //   · 分支 3 的水平居中补偿（每轮写 x）
         // 任意一个都能把系统动画拽住；横向动画尤其会被每轮的 x 补偿反复拉回中心。
         // 因此会话内整轮不写几何，只更新轮询状态；挂起的吸附是双击误触发，直接丢弃；
@@ -555,7 +529,8 @@ final class AdaptiveCenterManager {
                 pendingSnap = false
                 pendingMoveCheck = nil
                 rec.userPositioned = false
-                let moved = moveToCenter(window, frame: frame, center: center)
+                let moved = smoothMoveToCenter(window, frame: frame, center: center,
+                                               screenID: sid)
                 commit(window: window, frame: moved, screenID: sid, center: center)
                 return
             }
@@ -567,76 +542,13 @@ final class AdaptiveCenterManager {
             pendingMoveCheck = nil
             pendingCrossScreen = false
             rec.userPositioned = false   // 用户主动吸附到中心 ⇒ 恢复「允许激活居中」
-            let moved = moveToCenter(window, frame: frame, center: center)
+            let dx = center.x - frame.width / 2 - frame.origin.x
+            let dy = center.y - frame.height / 2 - frame.origin.y
+            Diag.log("adaptiveCenter snap fire: dist=(\(String(format: "%.1f", dx)), \(String(format: "%.1f", dy))) anim=\(Preferences.adaptiveCenterAnimation) step=\(Preferences.adaptiveCenterStepPx)")
+            let moved = smoothMoveToCenter(window, frame: frame, center: center,
+                                           screenID: sid)
             commit(window: window, frame: moved, screenID: sid, center: center)
             return
-        }
-
-        // 「贴边后拉伸另一面」：双击窗口上 / 下边缘后，系统只把那一端顶到可见区边缘，
-        // 另一端仍停在原处（顶部已顶到头、底部没拉到最下面）。
-        // 这里在单侧贴边、光标已松开、且窗口帧连续稳定若干轮后，主动把另一端也拉到
-        // 对侧边缘，使窗口垂直铺满 visibleFrame；x / width 保持不变，不打扰水平布局。
-        //   · 帧稳定是为了等系统的边缘动作（可能带动画）跑完，不抢在动画中途写尺寸；
-        //   · 每个贴边会话只补一次，直到窗口离开贴边状态才重置，避免尺寸被 App 夹断时反复写。
-        let edgeState = verticalEdgeState(frame, screen: screen)
-        let frameStable = lastFrame.map {
-            abs($0.origin.x - frame.origin.x) <= 1
-                && abs($0.origin.y - frame.origin.y) <= 1
-                && abs($0.width - frame.width) <= 1
-                && abs($0.height - frame.height) <= 1
-        } ?? false
-        if edgeState == .none {
-            edgeFillHandled = false
-            edgeFillStableCount = 0
-        } else if edgeFillHandled || edgeState == .both || isPointerHeld || !frameStable
-                    || Date().timeIntervalSince(releasedAt) < releaseGrace {
-            edgeFillStableCount = 0
-        } else {
-            edgeFillStableCount += 1
-            if edgeFillStableCount >= edgeFillStableThreshold {
-                edgeFillStableCount = 0
-                edgeFillHandled = true
-                // 清掉可能互相打架的挂起动作；这次写入是本服务自己的，不算用户手动移动。
-                pendingSnap = false
-                pendingCrossScreen = false
-                pendingMoveCheck = nil
-                inSnapZone = false
-                let filled = WindowManager.setVerticalFill(window, frame: frame,
-                                                           visible: screen.visibleFrame)
-                lastAutoWrite = Date()
-                commit(window: window, frame: filled, screenID: sid, center: center)
-                return
-            }
-        }
-
-        // 「贴边后拉伸另一面」水平版：与垂直完全对称。双击窗口左 / 右边缘后，系统只把
-        // 那一端顶到可见区边缘，另一端不动；这里在单侧贴边 + 松手 + 帧稳定若干轮后，
-        // 把另一端也拉到对侧边缘，使窗口水平铺满 visibleFrame；y / height 不变。
-        // 状态机独立于垂直方向：一次双击只补一个方向；两者同时命中时垂直先执行并 return，
-        // 下一轮再补水平，避免同一轮连写两次 AXSize 互相打架。
-        let horizontalEdge = horizontalEdgeState(frame, screen: screen)
-        if horizontalEdge == .none {
-            horizontalEdgeFillHandled = false
-            horizontalEdgeFillStableCount = 0
-        } else if horizontalEdgeFillHandled || horizontalEdge == .both || isPointerHeld
-                    || !frameStable || Date().timeIntervalSince(releasedAt) < releaseGrace {
-            horizontalEdgeFillStableCount = 0
-        } else {
-            horizontalEdgeFillStableCount += 1
-            if horizontalEdgeFillStableCount >= edgeFillStableThreshold {
-                horizontalEdgeFillStableCount = 0
-                horizontalEdgeFillHandled = true
-                pendingSnap = false
-                pendingCrossScreen = false
-                pendingMoveCheck = nil
-                inSnapZone = false
-                let filled = WindowManager.setHorizontalFill(window, frame: frame,
-                                                             visible: screen.visibleFrame)
-                Diag.log("edgeFill horizontal: \(horizontalEdge) frame=\(frame) -> \(filled)")
-                lastAutoWrite = Date()
-                commit(window: window, frame: filled, screenID: sid, center: center)
-                return
-            }
         }
 
         let windowChanged = !sameWindow(lastWindow, window)
@@ -668,25 +580,28 @@ final class AdaptiveCenterManager {
             // 1) 首次激活（记录里 userPositioned 为 false）→ 自动居中。
             // 用户已把这个窗口固定在某一侧时，再怎么切换激活都不打扰它；拖动中不打断。
             if !rec.userPositioned && !centeredNow && !isPointerHeld {
-                // 重新打开的窗口（尤其台前调度下被 macOS 挤偏 / 缩进）尺寸可能与该 App
-                // 记忆模式的目标布局不符：先按记忆模式摆正（拉伸到目标尺寸 + 居中），
-                // 而不是只平移居中 —— 只平移会保留左右缝隙（缝隙之和恰好等于居中前
-                // 挤偏的空间）。仅对真正新出现、且垂直已铺满可见区的窗口生效。
-                if isNewWindow, verticalEdgeState(frame, screen: screen) == .both,
-                   let straightened = straightenToRememberedMode(window, frame: frame, screen: screen) {
-                    lastAutoWrite = Date()
-                    result = straightened
-                } else {
-                    result = moveToCenter(window, frame: frame, center: center)
-                }
+                // 刚打开的窗口只做「平移居中」，绝不在此刻改尺寸。
+                // 优先级：先居中，后自动对齐宽度 —— 宽度对齐是用户手动点复位（#02）
+                // 才做的事，不能由「窗口刚出现」触发。此前这里会在新窗口 + 垂直铺满时
+                // 调 straightenToRememberedMode 把窗口拉伸到记忆模式的目标宽度（宽模式
+                // 就是整个可见宽度），系统只是把窗口摆到一侧，却被当成「需要摆正」拉到最宽。
+                // 台前调度挤偏留下的左右缝隙，交给用户显式复位，不再自动拉伸。
+                result = smoothMoveToCenter(window, frame: frame, center: center,
+                                            screenID: sid)
             }
-        } else if screenChanged {
+        } else if screenChanged && !pendingCrossScreen {
             // 2) 移动到另一块屏幕：只在光标松开后居中。拖动中由 pendingCrossScreen 挂起，
             //    这里既不写位置、也不改「用户定位」标记（避免拖动中被清掉）。
             //    换屏是新的布局意图，松手后清掉上一块屏上「固定在一侧」的标记。
+            //    **pendingCrossScreen 挂起期间本分支必须让路**：否则松手后第一轮轮询
+            //    （releaseGrace 之前）就会用松手瞬间的中间帧居中，并把 lastScreenID 写成
+            //    新屏——等宽限期过完，跨屏挂起路径发现 sid == lastScreenID 直接跳过，
+            //    releaseGrace 的「等稳定帧再居中」设计被整体架空。键盘 / 工具移动窗口
+            //    跨屏时 pendingCrossScreen 不会被置位，仍走本分支立即居中。
             if !isPointerHeld {
                 if !centeredNow {
-                    result = moveToCenter(window, frame: frame, center: center)
+                    result = smoothMoveToCenter(window, frame: frame, center: center,
+                                                screenID: sid)
                 }
                 rec.userPositioned = false
             }
@@ -902,38 +817,13 @@ final class AdaptiveCenterManager {
             && abs(frame.midY - center.y) <= v.height * ratio
     }
 
-    /// 窗口上 / 下端与可见区边缘的贴合情况（Cocoa 坐标，左下原点）。
-    /// `.top` = 顶边顶到菜单栏下沿，`.bottom` = 底边顶到 Dock 上沿，`.both` = 已垂直铺满。
-    private func verticalEdgeState(_ frame: CGRect, screen: NSScreen) -> VerticalEdge {
-        let v = screen.visibleFrame
-        let top = abs(frame.maxY - v.maxY) <= verticalEdgeTolerance
-        let bottom = abs(frame.minY - v.minY) <= verticalEdgeTolerance
-        switch (top, bottom) {
-        case (true, true): return .both
-        case (true, false): return .top
-        case (false, true): return .bottom
-        case (false, false): return .none
-        }
-    }
-
-    /// 窗口左 / 右端与可见区边缘的贴合情况（Cocoa 坐标）。与垂直对称。
-    /// `.left` = 左边贴到屏幕左缘，`.right` = 右边贴到屏幕右缘，`.both` = 已水平铺满。
-    private func horizontalEdgeState(_ frame: CGRect, screen: NSScreen) -> HorizontalEdge {
-        let v = screen.visibleFrame
-        let left = abs(frame.minX - v.minX) <= horizontalEdgeTolerance
-        let right = abs(frame.maxX - v.maxX) <= horizontalEdgeTolerance
-        switch (left, right) {
-        case (true, true): return .both
-        case (true, false): return .left
-        case (false, true): return .right
-        case (false, false): return .none
-        }
-    }
-
-    /// 是否已有一端贴到可见区边缘。命中说明系统正在执行「双击窗口边缘把那一端顶到边」，
-    /// 此时「锁定居中式拉伸」这一轮连 y 都不写，让系统动作完整保留。
+    /// 窗口上 / 下端是否已有其一贴到可见区边缘（Cocoa 坐标，左下原点）。
+    /// 命中说明系统正在执行「双击窗口边缘把那一端顶到边」，此时「锁定居中式拉伸」这一轮
+    /// 连 y 都不写，让系统动作完整保留。只写位置、不写尺寸。
     private func isVerticallyEdgeSnapped(_ frame: CGRect, screen: NSScreen) -> Bool {
-        verticalEdgeState(frame, screen: screen) != .none
+        let v = screen.visibleFrame
+        return abs(frame.maxY - v.maxY) <= verticalEdgeTolerance
+            || abs(frame.minY - v.minY) <= verticalEdgeTolerance
     }
 
     /// 保持窗口实际尺寸，把中心移到锚点；只在位置真的不同时写 AXPosition。
@@ -954,38 +844,40 @@ final class AdaptiveCenterManager {
         return moved
     }
 
-    /// 首次激活时按该 App 记忆的模式「摆正」窗口：写入记忆模式的目标帧（拉伸尺寸 +
-    /// 居中），返回摆正后系统实际呈现的帧；无需写尺寸时返回 nil，交回普通居中路径。
-    ///
-    /// 为什么不是只居中：重新打开的窗口被系统挤偏 / 缩进时（台前调度会向一侧缩进），
-    /// 只做平移居中会保留左右缝隙。目标布局由 `WindowManager.targetFrame(for:)` 计算，
-    /// 与手动复位共用同一份口径（含台前调度预留、最小宽度保底、竖屏自适应）。
-    ///
-    /// 「例外 App」中属于复位列表的条目不参与：复位功能对这些 App 完全不生效，
-    /// 居中服务也不能替它写尺寸。
-    private func straightenToRememberedMode(_ window: AXUIElement,
-                                            frame: CGRect,
-                                            screen: NSScreen) -> CGRect? {
-        var pid: pid_t = 0
-        guard AXUIElementGetPid(window, &pid) == .success else { return nil }
-        guard let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
-              !bundleID.isEmpty else { return nil }
-        if let rule = Preferences.ignoredApp(for: bundleID), rule.skipReset { return nil }
-
-        let mode = Preferences.windowMode(for: bundleID)
-        let target = WindowManager.targetFrame(for: mode,
-                                               frame: frame,
-                                               visible: screen.visibleFrame,
-                                               screen: screen,
-                                               margin: Preferences.effectiveMargin)
-        // 尺寸与垂直位置都已是目标布局：不需要写尺寸，水平位置交给调用方按需居中。
-        if abs(frame.width - target.width) <= 2
-            && abs(frame.height - target.height) <= 2
-            && abs(frame.origin.y - target.origin.y) <= 2 {
-            return nil
+    /// 离散居中的平滑版：**瞬间设定目标**（保持尺寸、中心对齐锚点），由 #01 专用的
+    /// PositionChaser 按「每帧步长」（`Preferences.adaptiveCenterStepPx`，默认 100px）把
+    /// 窗口对齐过去，追上即停、后台归零。只作用于松手后的一次性居中（首次激活/跨屏/磁吸）；
+    /// 拖动跟手补偿必须走瞬移版 `moveToCenter`（平滑会让窗口滞后鼠标）。
+    /// 「居中动画」开关关闭（或步长为 0）时直接瞬移到目标、立即返回目标帧，
+    /// 行为回到平滑化之前的原版居中。
+    /// - Returns: 平滑时返回触发时的原帧（chaser 完成回调里 commit 目标帧，期间 poll
+    ///   整轮让路，所以不把中间帧写进状态机）；瞬移时返回目标帧（调用点照常 commit）。
+    @discardableResult
+    private func smoothMoveToCenter(_ window: AXUIElement, frame: CGRect,
+                                    center: CGPoint, screenID: String) -> CGRect {
+        let target = CGRect(x: center.x - frame.width / 2,
+                            y: center.y - frame.height / 2,
+                            width: frame.width, height: frame.height)
+        // 已在目标容差内：不启 chaser，直接返回原帧（调用点照常 commit）。
+        guard abs(target.origin.x - frame.origin.x) > 1
+                || abs(target.origin.y - frame.origin.y) > 1 else { return frame }
+        lastAutoWrite = Date()
+        // 居中动画开关关闭：瞬移到目标并返回目标帧（调用点 commit 与 chaser 路径同构）。
+        guard Preferences.adaptiveCenterAnimation else {
+            WindowManager.setPosition(window, target)
+            return target
         }
-        return WindowManager.applyLayout(window, to: target,
-                                         mode: mode, bundleID: bundleID)
+        WindowManager.smoothCenter(window, frame: frame, to: center,
+                                   stepPx: CGFloat(Preferences.adaptiveCenterStepPx),
+                                   abortIf: { [weak self] in self?.isPointerHeld ?? false },
+                                   onFinish: { [weak self] finalFrame in
+                                       // 追上目标：把状态机同步到最终帧，poll 之后读到的帧一致。
+                                       guard let self else { return }
+                                       self.lastAutoWrite = Date()
+                                       self.commit(window: window, frame: finalFrame,
+                                                   screenID: screenID, center: center)
+                                   })
+        return frame
     }
 
     private func sameWindow(_ a: AXUIElement?, _ b: AXUIElement) -> Bool {

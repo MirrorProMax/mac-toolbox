@@ -46,7 +46,7 @@ BUILD_VERSION="1"
 MIN_OS="14.0"
 TARGET_ARCH="$(uname -m)"
 
-# Safari 扩展（#07）：作为内嵌 App Extension 编进工具箱，装一次 App 即可在 Safari 启用。
+# Safari 扩展（#08）：作为内嵌 App Extension 编进工具箱，装一次 App 即可在 Safari 启用。
 SAFARI_SRC="$MOD/SafariImageSaver/OptionClickSaver"
 SAFARI_APPEX="$CONTENTS/PlugIns/SafariExtension.appex"
 
@@ -54,12 +54,12 @@ echo "==> 解析模块清单（$MODULES_ARG）"
 python3 "$ROOT/scripts/gen_modules.py" \
   --modules "$MODULES_ARG" --out "$GEN" --root "$ROOT"
 
-# 本次是否包含 07（Safari 扩展）——决定要不要内嵌 appex。
+# 本次是否包含 08（Safari 扩展）——决定要不要内嵌 appex。
 INCLUDES_SAFARI=0
 if [ "$MODULES_ARG" = "all" ]; then
   INCLUDES_SAFARI=1
 else
-  case ",$MODULES_ARG," in *,07,*) INCLUDES_SAFARI=1 ;; esac
+  case ",$MODULES_ARG," in *,08,*) INCLUDES_SAFARI=1 ;; esac
 fi
 
 # App 宿主源码（固定）+ 生成注册表 + 各模块源码（来自清单）
@@ -85,7 +85,7 @@ FRAMEWORKS=(
   -framework ApplicationServices -framework ServiceManagement
   -framework Foundation -framework IOKit -framework CoreAudio
   -framework AVFoundation -framework UniformTypeIdentifiers
-  -framework PDFKit
+  -framework PDFKit -framework Network
 )
 
 mkdir -p "$BUILD"
@@ -125,7 +125,7 @@ while IFS=$'\t' read -r src name; do
   [ -n "$src" ] && cp "$src" "$RESOURCES/$name"
 done < "$GEN/resources.tsv"
 
-# 内嵌 Safari Web Extension（#07）：工具箱本身就是扩展容器，装一次 App 即可。
+# 内嵌 Safari Web Extension（#08）：工具箱本身就是扩展容器，装一次 App 即可。
 if [ "$INCLUDES_SAFARI" = "1" ]; then
   echo "==> 编译并内嵌 Safari 扩展（SafariExtension.appex）"
   APPEX="$SAFARI_APPEX"
@@ -188,7 +188,9 @@ codesign -d -r- "$APP_DIR" 2>&1 | grep designated
 
 # 安装到「应用程序」
 INSTALLED="/Applications/$APP_NAME.app"
+WAS_RUNNING=0
 if pgrep -f "$APP_NAME.app/Contents/MacOS/$EXEC" >/dev/null 2>&1; then
+  WAS_RUNNING=1
   echo "==> 退出正在运行的旧实例"
   pkill -f "$APP_NAME.app/Contents/MacOS/$EXEC" 2>/dev/null || true
   sleep 1
@@ -196,6 +198,13 @@ fi
 echo "==> 安装到 /Applications：$INSTALLED"
 rm -rf "$INSTALLED"
 cp -R "$APP_DIR" "$INSTALLED"
+
+# 构建前在跑 → 安装后自动拉起，避免菜单栏图标凭空消失、监听静默停摆。
+# 构建前没跑就不启动：尊重用户当前状态，不搞"后台自动运行"。
+if [ "$WAS_RUNNING" -eq 1 ]; then
+  echo "==> 重新启动工具箱（构建前正在运行）"
+  open -a "$INSTALLED"
+fi
 
 echo "==> 完成：$INSTALLED"
 echo "    本次模块：$MODULES_ARG"

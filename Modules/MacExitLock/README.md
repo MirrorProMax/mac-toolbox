@@ -74,7 +74,7 @@
 | `Sources/MacExitLock/DiagnosticLog.swift` | Swift 源 | 诊断日志:`~/Library/Logs/MacExitLock/diagnostic.log` 追加落盘 + `NSLog`,供非开发用户取回 |
 | `Sources/MacExitLock/BezelWindow.swift` | Swift 源 | 屏幕中央进度条窗口(`BezelWindowController`) |
 | `Sources/MacExitLock/Settings.swift` | Swift 源 | `UserDefaults` 偏好封装(总开关/时长/排除列表) |
-| `Sources/MacExitLock/ExitLockModule.swift` | Swift 源 | 工具箱模块入口 + 总设置窗口里的 #05 设置面板（开关/时长/排除列表） |
+| `Sources/MacExitLock/ExitLockModule.swift` | Swift 源 | 工具箱模块入口 + 总设置窗口里的 #06 设置面板（开关/时长/排除列表） |
 | `Sources/MacExitLock/Version.swift` | Swift 源 | 从 Info.plist 读取版本号 |
 
 ## 后续可扩展方向

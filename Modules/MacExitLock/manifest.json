@@ -1,8 +1,8 @@
 {
-  "code": "05",
+  "code": "06",
   "name": "退出锁",
   "symbol": "lock",
-  "summary": "拦截 Cmd+Q，需要确认后才退出。",
+  "summary": "拦截 ⌘+Q，需要确认后才退出。",
   "kind": "feature",
   "sources": [
     "Sources/MacExitLock/BezelWindow.swift",

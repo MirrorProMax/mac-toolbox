@@ -23,7 +23,9 @@
     "KeyMonitor.swift",
     "HIDKeyMonitor.swift",
     "AudioMonitor.swift",
-    "MediaLevelService.swift"
+    "MediaLevelService.swift",
+    "MQTTClient.swift",
+    "DisplayWake.swift"
   ],
   "resources": [],
   "moduleClass": null

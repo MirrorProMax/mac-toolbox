@@ -21,7 +21,8 @@ enum LevelChannel: String {
 /// - 显示器 DDC 值对齐到该档区间的中点，避免贴边跳变；
 /// - OSD 只在目标显示器上显示 16 格；
 /// - 档位按显示器 EDID 标识分别持久化，并启动时按实际 DDC 值校准；
-/// - 亮度档位之间走 DDC 值渐变（与 #02 窗口动画共用开关与时长），音量仍是瞬时写入。
+/// - 亮度档位之间走「目标值 + 实际值」匀速追赶（与 #02 窗口动画共用平滑开关，
+///   不再使用动画时长 —— 匀速即每 20ms 移动 1 个 DDC 单位），音量仍是瞬时写入。
 /// 仍走纯硬件 DDC/CI，不做软件调光/软件音量。
 final class NativeLevel {
     static let brightness = NativeLevel(channel: .brightness)
@@ -35,11 +36,19 @@ final class NativeLevel {
     private var levels: [String: Int] = [:]
     private var maxima: [String: Int] = [:]
     private var lastNonZero: [String: Int] = [:]
-    /// 亮度平滑动画当前实际写入的 DDC 值（按显示器），作为下一段动画的起点。
-    private var animatedValues: [String: Int] = [:]
-    private var animationTimer: DispatchSourceTimer?
-    /// 每次启动新动画递增；旧 timer 已入队的回调据此自行退出，不会覆盖新动画。
-    private var animationID = 0
+    /// 「目标值 / 实际值」模型：按键（或家庭灯跟随）只更新目标 DDC 值，
+    /// 实际值由常驻追赶循环以固定速度匀速逼近目标。
+    /// 按键连发只是把目标一路推远，不会重启任何动画 —— 实际值保持匀速，不再抖动。
+    private var targetValues: [String: Int] = [:]
+    private var actualValues: [String: Int] = [:]
+    /// key → 显示器 ID：追赶循环每 tick 需要知道往哪台显示器写。
+    private var displayIDs: [String: CGDirectDisplayID] = [:]
+    /// 匀速追赶循环。`nil` = 未在跑；全部显示器追上各自目标后置 nil 停止。
+    /// 全实例只有一个循环，每 tick 遍历所有「实际 ≠ 目标」的显示器并行推进。
+    private var chaserTimer: DispatchSourceTimer?
+    /// 匀速追赶的步进间隔。DDC/CI 写入过密会让部分显示器背光去抖失效、反而闪烁，
+    /// 20ms 是安全下限；匀速即每 20ms 移动 1 个 DDC 单位（50 单位/秒）。
+    private let chaseStepIntervalMs = 20
 
     private init(channel: LevelChannel) {
         self.channel = channel
@@ -72,7 +81,9 @@ final class NativeLevel {
             let key = defaultsKey(for: display)
             self.levels[key] = newLevel
             self.maxima[key] = v.max
-            self.animatedValues[key] = v.current
+            self.targetValues[key] = v.current
+            self.actualValues[key] = v.current
+            self.displayIDs[key] = display.id
             UserDefaults.standard.set(newLevel, forKey: key)
         }
     }
@@ -135,67 +146,63 @@ final class NativeLevel {
         writeValue(target, key: key, display: display)
     }
 
-    /// 把 DDC 值写到显示器；音量为瞬时写入，亮度在「平滑变化」开启时渐变。
-    /// setLevel（16 档）与 setPercent（连续百分比）共用此路径，避免两套动画互相覆盖。
+    /// 把 DDC 值写到显示器；音量为瞬时写入，亮度在「平滑变化」开启时匀速逼近。
+    /// setLevel（16 档）与 setPercent（连续百分比）共用此路径，避免两套逻辑互相覆盖。
     private func writeValue(_ value: Int, key: String, display: DisplayDevice) {
         queue.async {
+            // 瞬时路径（音量 / 平滑关闭）：直接写，目标与实际同步落定。
             guard self.channel == .brightness, Preferences.smoothAnimation else {
-                self.animationID += 1
-                self.animationTimer?.cancel()
-                self.animationTimer = nil
                 _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: value, on: display.id)
-                self.animatedValues[key] = value
+                self.targetValues[key] = value
+                self.actualValues[key] = value
                 return
             }
-            self.animateBrightness(to: value, key: key, display: display)
+            // 平滑路径：只推进目标值，实际值交给匀速追赶循环。连发只是目标继续前移，
+            // 追赶速度不变 —— 这正是「按键控制目标、实际匀速跟随」的设计。
+            self.targetValues[key] = value
+            self.displayIDs[key] = display.id
+            // 没有实际值缓存（启动后首次读取 DDC 失败）时以目标为起点，保证一定会收敛。
+            if self.actualValues[key] == nil { self.actualValues[key] = value }
+            self.startChaserIfNeeded()
         }
     }
 
-    /// 在设定时长内把 DDC 值从当前实际值缓动到目标值。按住键连发时，新目标
-    /// 接管正在进行的动画，从当前值继续过渡，不会跳回起点。
-    private func animateBrightness(to target: Int, key: String, display: DisplayDevice) {
-        animationTimer?.cancel()
-        animationID += 1
-        let id = animationID
-
-        // 没有起点缓存（首次读取 DDC 失败）时直接写目标值，不能因「起点=终点」漏掉这次写入。
-        let start = animatedValues[key] ?? target
-        guard start != target else {
-            animatedValues[key] = target
-            animationTimer = nil
-            _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: target, on: display.id)
-            return
-        }
-
-        let duration = max(0.016, Double(Preferences.animationDurationMs) / 1000)
-        let startedAt = Date()
+    /// 启动（或确认正在跑）匀速追赶循环。
+    ///
+    /// 循环每 20ms 把**所有**「实际 ≠ 目标」的显示器各向目标移动 1 个 DDC 单位，
+    /// 匀速、无死区、多显示器并行推进：
+    /// - 每次写入都真实改变亮度，不存在插值取整造成的「多帧不动 + 突然跳变」；
+    /// - 目标中途被推进（连发 / 家庭灯跟随）时循环不重启，速度保持恒定；
+    /// - 全部显示器追上各自目标后自动停止。
+    private func startChaserIfNeeded() {
+        guard chaserTimer == nil else { return }    // 已在追，目标值变化下一 tick 自然生效
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(20))
-        var lastWritten = start
+        timer.schedule(deadline: .now(), repeating: .milliseconds(chaseStepIntervalMs))
         timer.setEventHandler { [weak self] in
-            // 只认最新一段动画；已入队的旧回调直接退出，不覆盖新目标。
-            guard let self, self.animationID == id else { return }
-            let elapsed = Date().timeIntervalSince(startedAt)
-            let t = min(1.0, elapsed / duration)
-            let eased = Self.smootherstep(t)
-            let value = Int(round(Double(start) + Double(target - start) * eased))
-            if value != lastWritten {
-                _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: value, on: display.id)
-                lastWritten = value
-                self.animatedValues[key] = value
+            guard let self else { timer.cancel(); return }
+            var anyPending = false
+            // 遍历所有已知显示器：各自独立匀速逼近，互不阻塞（否则第二台的目标永远无人推进）。
+            for (key, target) in self.targetValues {
+                guard let actual = self.actualValues[key],
+                      let displayID = self.displayIDs[key] else { continue }
+                if actual == target { continue }
+                anyPending = true
+                let next = target > actual ? actual + 1 : actual - 1
+                switch DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: next, on: displayID) {
+                case .success:
+                    // 只把真正写成功的值记为实际值；偶发丢包则下一步继续按绝对方向逼近。
+                    self.actualValues[key] = next
+                case .failure:
+                    break
+                }
             }
-            if t >= 1 {
-                self.animationTimer?.cancel()
-                self.animationTimer = nil
+            if !anyPending {
+                timer.cancel()
+                self.chaserTimer = nil
             }
         }
-        animationTimer = timer
+        chaserTimer = timer
         timer.resume()
-    }
-
-    /// 与 #02 窗口动画相同的五次方缓动：首尾速度为零，中段平滑加速。
-    private static func smootherstep(_ t: Double) -> Double {
-        t * t * t * (t * (t * 6 - 15) + 10)
     }
 
     /// 0 档 = VCP 0；第 n 档（1...15）取区间中点；16 档对齐满值。

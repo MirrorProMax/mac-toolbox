@@ -34,11 +34,12 @@
 | 窗口布局 | 最小宽度 | `minimumWidthKey` / `1710` | 宽模式宽度下限，优先级高于左右预留 |
 | 台前调度 | 台前调度检测 | `stageManagerDetectKey` / `true` | 开：系统台前调度开启时左右预留 |
 | 台前调度 | 左右预留 | `marginKey` / `245` | 宽模式左右各预留该值 |
-| 窗口动画 | 平滑变化 | `smoothAnimationKey` / `true` | 与 #03 亮度渐变**共用开关**；窗口移动/拉伸在设定时长内平滑完成 |
-| 窗口动画 | 动画时长 | `animationDurationKey` / `200`ms | 范围 16~60000，仅平滑开启时显示 |
+| 窗口动画 | 平滑变化 | `smoothAnimationKey` / `true` | 与 #03 亮度渐变**共用开关**；窗口移动/拉伸逐帧平滑完成 |
+| 窗口动画 | 每帧步长 | `animationStepPxKey` / `100`px | 范围 0~100（**0 = 瞬移**）；size 每帧推进 N 像素（宽度总变化 = N），position 每帧至多 2×N（平移段提速，试验参数）——远端全速巡航，近端按剩余距离减速缓出着陆 |
 
 - 所有数值输入走 Core 的 `integerFormatter(min:max:)` + `NumberRow`；单位说明用 `settingsUnitNote`。
-- `smoothAnimation` / `animationDurationMs` 是与 #03 共享的偏好：**改键名或默认值会同时影响两处**。
+- `smoothAnimation` 是与 #03 共享的偏好（改键名/默认值会同时影响两处）；**`animationStepPx` 仅 #02 用**，#03 亮度按 DDC 单位追赶、无时长/步长设置。
+- 2026-12-02：删除了原「动画时长 `animationDurationKey`」（时间插值模型遗留，#03 面板该项也是无效控件、一并移除）。动画改为固定像素步长模型，见 Core/AGENT.md。
 
 ## 4. 核心逻辑（在 Core，不在本模块）
 
@@ -47,7 +48,7 @@
 - `adjustCurrentWindow()`：取焦点窗口 → 按 `Preferences.windowMode(for: bundleID)` 的记忆模式算 `targetFrame` → 应用布局（写 AX 位置/尺寸），含台前调度预留、最小宽度保底、竖屏自适应。
 - 记忆模式：`Preferences.windowMode` / `effectiveFrame`（键 `windowMode.<bundleID>` / `effectiveFrame.<mode>.<bundleID>`，rawValue 是持久化契约不可改）。
 - 例外判定：`WindowManager.isIgnoredByArea(frame, for: .reset)` 用**复位专用**阈值（与 #01 各自独立）；命中忽略列表的 App 直接跳过。
-- 平滑动画：`NSScreen.displayLink` + `CADisplayLink` + `smootherstep`，像素对齐去重；中途再次触发先跳终点。部署目标 macOS 14.0。
+- 平滑动画：`NSScreen.displayLink` + `CADisplayLink` + `FrameChaser`（目标/实际分离、像素步长缓出、写专用 AX 元素 20ms 超时、60Hz 写频上限、先 position 后 size）；细节见 `Modules/Core/AGENT.md`，**不要退回时间插值或 `smootherstep`**。收尾只 `getFrame` 读一帧，**不做 `Thread.sleep` 轮询**；中途再次触发先跳终点。部署目标 macOS 14.0。
 - 诊断：`Diag.log` / `Diag.windowPID` / `cgRenderedFrame`，只在显式动作路径记录，不进轮询。
 
 ## 5. 权限与依赖
@@ -61,5 +62,5 @@
 - 改菜单文案/勾选 → 只动 `WindowResetModule.menuSpec`；改图标显隐 → 只动 `StatusItemSpec`；两者职责不要混。
 - 改复位布局/动画 → 动 `Modules/Core/WindowManager.swift`，并回归 #01（共用 `targetFrame`/动画）。
 - 改偏好 → 同步 `Preferences` 的读取器、设置面板、以及 #01 是否该共用。
-- 验证：`./build.sh --modules 02`（单独打包）、`--modules 02,05`、`--modules all` 均 0 error/0 warning；运行后确认：菜单 #02 带勾选且点击只切换不复位、菜单栏 `macwindow` 图标随开关显隐、点击图标才复位、动画平滑不卡顿。
+- 验证：`./build.sh --modules 02`（单独打包）、`--modules 01,02`、`--modules all` 均 0 error/0 warning；运行后确认：菜单 #02 带勾选且点击只切换不复位、菜单栏 `macwindow` 图标随开关显隐、点击图标才复位、动画平滑不卡顿。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节。

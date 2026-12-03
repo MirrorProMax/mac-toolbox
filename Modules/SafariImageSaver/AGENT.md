@@ -1,10 +1,10 @@
-# AGENT.md — #07 Safari 图片保存模块
+# AGENT.md — #08 Safari 图片保存模块
 
 本文件是 `Modules/SafariImageSaver/` 的模块级协作约定。**本工程的 Safari 扩展随工具箱 App 一起构建并内嵌，不存在独立容器 App。** 改动前先读完第 1 节与第 5 节签名约定。
 
 ## 1. 身份与编译边界
 
-- `manifest.json`：`code = "07"`、`name = "Safari 图片保存"`、`symbol = "puzzlepiece.extension"`、`kind = "feature"`、`moduleClass = "SafariModule"`。
+- `manifest.json`：`code = "08"`、`name = "Safari 图片保存"`、`symbol = "puzzlepiece.extension"`、`kind = "feature"`、`moduleClass = "SafariModule"`。
   - 注意 manifest 的 `summary` 仍是历史文案「需单独构建启用」，**与实际不符**；以 `SafariModule.swift` 的 `summary`「已随工具箱内置，去 Safari 启用即可」为准。
 - `manifest.json` 的 `sources` 只有 `SafariModule.swift`（模块类 + 引导 spec）。**扩展的 Swift/JS 不进 manifest**，由根 `build.sh` 单独编译/拷贝（见第 4 节）。
 - 模块类 `SafariModule`：`capabilities = [.browserExtension]`，`browserExtensionSpec` 显式标注可选类型（`: BrowserExtensionSpec?`），否则静默落默认 `nil`、引导面板消失且无编译错误。
@@ -47,7 +47,7 @@
 
 ## 5. 构建与签名（改动前必读）
 
-- 触发条件：`build.sh` 在 `--modules all` 或参数含 `07` 时（`case ",$MODULES_ARG," in *,07,*)`）设 `INCLUDES_SAFARI=1`；不含 07 时完全不内嵌。
+- 触发条件：`build.sh` 在 `--modules all` 或参数含 `08` 时（`case ",$MODULES_ARG," in *,07,*)`）设 `INCLUDES_SAFARI=1`；不含 07 时完全不内嵌。
 - appex 编译：`swiftc -O -target <arch>-apple-macosx13.0`（容器是 14.0）-framework Foundation/AppKit/SafariServices/Photos `-Xlinker -e _NSExtensionMain`，只编 `AppSettings.swift` + `SafariWebExtensionHandler.swift`；产物放 `Contents/PlugIns/SafariExtension.appex/`，资源直接 cp `Resources/*`，Info.plist sed 替换 bundle id。
 - **签名分层**：扩展固定 ad-hoc（`codesign -s - --entitlements SafariExtension.entitlements`，Safari「允许未签名扩展」识别的就是 ad-hoc）；容器用固定自签名 `MacToolkit Local Signing`（或 `SIGN_IDENTITY`）+ `App/Toolkit.entitlements`。**禁止 `codesign --deep`**（会覆盖扩展的 sandbox/group 权限）。
 - **容器绝对不能带 `com.apple.developer.web-extension` entitlement**——受限 entitlement，自签名带上会被系统拒绝启动（Launch failed 163）。本地开发靠 Safari 开发者设置「允许未签名扩展」，无需 Apple 开发者账号。容器 entitlements 只有 application-groups。
@@ -56,6 +56,6 @@
 
 ## 6. 验证与排障
 
-- 验证：`./build.sh --modules 07`（纯容器 App）、`--modules all` 0 error/0 warning；运行后确认 `Contents/PlugIns/SafariExtension.appex` 存在、Safari 按第 2 节启用后 Option+点击图片保存到下载文件夹/照片、弹窗切换目标生效、同名不覆盖。
+- 验证：`./build.sh --modules 08`（纯容器 App）、`--modules all` 0 error/0 warning；运行后确认 `Contents/PlugIns/SafariExtension.appex` 存在、Safari 按第 2 节启用后 Option+点击图片保存到下载文件夹/照片、弹窗切换目标生效、同名不覆盖。
 - 排障：扩展列表看不到 → 没勾「允许未签名扩展」（退出 Safari 会重置）；「原生端没有响应/超时」→ 扩展未启用或未勾允许未签名（content 20s / background 25s / popup 15s 三处超时）；HTTP 403 → 站点防盗链，右键另存。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节。

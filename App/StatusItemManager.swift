@@ -95,7 +95,34 @@ final class StatusItemManager {
         item.button?.sendAction(on: [.leftMouseUp])
         item.button?.target = target
         item.button?.action = #selector(StatusItemTarget.performClick)
+
+        // 透明覆盖层区分左右键：左键仍执行图标功能，右键弹出该模块的设置浮窗。
+        // 不修改 StatusItemSpec 契约——宿主按「有 settings 能力」统一处理。
+        if let button = item.button, module.capabilities.contains(.settings) {
+            let view = StatusItemClickView(frame: button.bounds)
+            view.autoresizingMask = [.width, .height]
+            view.onLeftClick = { spec.onClick() }
+            view.onRightClick = {
+                NotificationCenter.default.post(name: .toolboxQuickSettingsRequest,
+                                                object: module.code)
+            }
+            button.addSubview(view)
+        }
     }
+}
+
+extension Notification.Name {
+    /// object = 模块 code；宿主收到后弹出该模块的独立设置浮窗。
+    static let toolboxQuickSettingsRequest = Notification.Name("toolboxQuickSettingsRequest")
+}
+
+/// 覆盖在状态图标按钮上的透明视图：左键转发功能，右键请求设置浮窗。
+private final class StatusItemClickView: NSView {
+    var onLeftClick: (() -> Void)?
+    var onRightClick: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) { onLeftClick?() }
+    override func rightMouseDown(with event: NSEvent) { onRightClick?() }
 }
 
 /// 独立图标的 action target。必须强引用，否则 NSMenuItem / NSStatusBarButton 只做弱引用。

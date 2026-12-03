@@ -181,10 +181,14 @@ final class AudioMonitor {
     private var debounceWork: DispatchWorkItem?
 
     func scheduleCheck(reason: String, delay: Double = 0.4) {
-        debounceWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.check(reason: reason) }
-        debounceWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        // 收敛到主线程串行执行：调用方有 CoreAudio 内部线程、通知（主线程）、
+        // 自身 dispatchAfter 三路并发，直接操作 debounceWork 会竞争导致防抖失效。
+        DispatchQueue.main.async { [weak self] in
+            self?.debounceWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.check(reason: reason) }
+            self?.debounceWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
     }
 
     private func saveState() {

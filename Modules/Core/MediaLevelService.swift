@@ -108,9 +108,14 @@ final class MediaLevelService {
     func targetDisplay() -> DisplayDevice? { DisplayResolver.target() }
 
     func noteStep(_ channel: LevelChannel) {
-        switch channel {
-        case .brightness: brightnessSteps += 1
-        case .volume: volumeSteps += 1
+        // LevelKeyEngine 在私有队列上回调，而步数计数由主线程的 statusTimer 读取，
+        // 切回主线程更新避免非原子读写竞争。
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            switch channel {
+            case .brightness: self.brightnessSteps += 1
+            case .volume: self.volumeSteps += 1
+            }
         }
     }
 

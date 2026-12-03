@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// 「例外 App」列表的共享 UI。01 复位与 02 自适应居中各传自己的 feature：
+/// 「例外 App」列表的共享 UI。02 复位与 01 自适应居中各传自己的 feature：
 /// 列表里出现的 App 就是该功能不生效的对象，加减即开关，不再需要复选框列。
 struct IgnoredAppsSection: View {
     let feature: IgnoreFeature

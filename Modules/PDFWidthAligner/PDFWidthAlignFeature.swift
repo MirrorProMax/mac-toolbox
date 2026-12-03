@@ -29,15 +29,14 @@ final class PDFWidthAlignFeature: FileFeature {
                     then(.error("PDF 宽度对齐未成功", outcome.displayText))
                 } else if outcome.failed > 0 && outcome.ok == 0 && outcome.skipped == 0 {
                     then(.error("PDF 宽度对齐失败", outcome.displayText))
+                } else if outcome.failed > 0 {
+                    // 部分成功：不能用「完成」掩盖失败的文件，标题直接点明数量。
+                    then(.error("PDF 宽度对齐部分失败（成功 \(outcome.ok) 个，失败 \(outcome.failed) 个）",
+                                outcome.displayText))
                 } else {
                     then(.ok("PDF 宽度对齐完成", outcome.displayText))
                 }
             }
         }
-    }
-
-    /// 供总设置窗口展示：原生实现，无外部依赖。
-    static var dependencySummary: String {
-        "已就绪，无需安装额外组件。"
     }
 }

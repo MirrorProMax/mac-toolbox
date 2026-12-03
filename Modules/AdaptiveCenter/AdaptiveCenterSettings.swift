@@ -1,15 +1,18 @@
 import SwiftUI
 import AppKit
 
-/// 02 自适应居中的设置面板。只保留与该功能相关的项。
+/// 01 自适应居中的设置面板。只保留与该功能相关的项。
 struct AdaptiveCenterSettings: View {
     private let areaFormatter = integerFormatter(min: 0, max: 100_000_000)
     private let ratioFormatter = integerFormatter(min: 1, max: 20)
+    private let stepFormatter = integerFormatter(min: 0, max: 1000)
 
     @AppStorage(Preferences.adaptiveCenterKey) private var adaptiveCenter = Preferences.adaptiveCenterDefault
     @AppStorage(Preferences.ignoreAdaptiveCenterAreaKey) private var ignoreArea = Preferences.windowAreaDefault
     @AppStorage(Preferences.snapRatioKey) private var snapRatioPercent = Preferences.snapRatioPercentDefault
     @AppStorage(Preferences.hapticStrengthKey) private var hapticStrengthRaw = Preferences.hapticStrengthDefault
+    @AppStorage(Preferences.adaptiveCenterStepPxKey) private var stepPx = Preferences.adaptiveCenterStepPxDefault
+    @AppStorage(Preferences.adaptiveCenterAnimationKey) private var centerAnimation = Preferences.adaptiveCenterAnimationDefault
 
     var body: some View {
         Form {
@@ -26,6 +29,15 @@ struct AdaptiveCenterSettings: View {
             }
 
             if adaptiveCenter {
+                Section("居中动画") {
+                    Toggle("启用居中动画", isOn: $centerAnimation)
+                        .help("切换窗口 / 跨屏 / 磁吸居中时平滑滑到中心。关闭后直接瞬移到位。")
+                    if centerAnimation {
+                        NumberRow("每帧步长", value: $stepPx, formatter: stepFormatter,
+                                  unit: "px",
+                                  help: "切换窗口 / 跨屏 / 磁吸居中时，每帧移动多少逻辑像素。默认 100，范围 0~1000；0 = 不做过渡（瞬移）。")
+                    }
+                }
                 Section("磁吸与反馈") {
                     NumberRow("磁吸范围", value: $snapRatioPercent, formatter: ratioFormatter,
                               unit: "%", help: "占屏幕宽或高的比例，1~20。", fieldWidth: 60)

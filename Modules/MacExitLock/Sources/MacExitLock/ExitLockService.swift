@@ -159,7 +159,10 @@ final class ExitLockService: NSObject, PreferencesCoordinator {
     @objc private func didWake() {
         guard sessionIsActive, eventMonitor != nil, settings != nil else { return }
         bezel?.rebuild()
-        eventMonitor.restart()
+        // 与 sessionBecome/screenChanged 一致走 syncTapState：直接 restart 会绕过
+        // 总开关与排除列表——关掉功能后唤醒 tap 会被重建（菜单误显「保护中」），
+        // 前台是排除 App（如虚拟机）时主动型 tap 也会被错误恢复。
+        syncTapState()
     }
 
     @objc private func screenChanged() {

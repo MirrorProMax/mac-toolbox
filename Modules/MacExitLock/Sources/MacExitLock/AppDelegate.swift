@@ -284,7 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = statusItem.button {
             // 优先 SF Symbol(锁图标,Dark/Light 自动适配);不可用时回退 emoji
             button.image = statusSymbolImage(symbolName: "lock.fill", emoji: "🔒")
-            button.toolTip = "Mac退出锁 — Cmd+Q 防误触"
+            button.toolTip = "Mac退出锁 — ⌘+Q 防误触"
         }
         statusItem.menu = buildMenu()
     }
@@ -299,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(versionItem)
         menu.addItem(.separator())
 
-        // 设置统一在工具箱总设置窗口的 #05 面板里,这里不再单独开入口。
+        // 设置统一在工具箱总设置窗口的 #06 面板里,这里不再单独开入口。
 
         // 诊断日志:非开发用户真机复现问题时,用 Finder 直接定位日志文件,便于发回。
         let openLog = NSMenuItem(
@@ -312,7 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        // 注意:不要给 quit 加 keyEquivalent = "q",否则菜单打开时按 Cmd+Q 会绕过防误触
+        // 注意:不要给 quit 加 keyEquivalent = "q",否则菜单打开时按 ⌘+Q 会绕过防误触
         let quit = NSMenuItem(
             title: "退出 Mac退出锁",
             action: #selector(quitApp),
@@ -349,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let tooltip: String
             if isRunning {
                 symbol = "lock.fill"; emoji = "🔒"
-                tooltip = "Mac退出锁 — Cmd+Q 防误触"
+                tooltip = "Mac退出锁 — ⌘+Q 防误触"
             } else if !sessionIsActive {
                 // 会话已切出:中性状态,不显示"未授权"误报。
                 symbol = "moon.zzz.fill"; emoji = "🌙"
@@ -359,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 tooltip = "Mac退出锁 — 已暂停:当前 App 在排除列表"
             } else if !settings.enabled {
                 symbol = "lock.slash.fill"; emoji = "⏸️"
-                tooltip = "Mac退出锁 — Cmd+Q 防误触已关闭"
+                tooltip = "Mac退出锁 — ⌘+Q 防误触已关闭"
             } else {
                 symbol = "exclamationmark.lock"; emoji = "⚠️"
                 tooltip = "Mac退出锁 — 未授权辅助功能,点菜单前往设置"

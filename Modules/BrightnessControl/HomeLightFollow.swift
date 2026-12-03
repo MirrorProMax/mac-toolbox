@@ -10,9 +10,12 @@ import AppKit
 /// 因此采用系统自带的「快捷指令」作为桥：
 /// 1. 用户在「快捷指令」里建一条指令，用内置动作「获取家庭状态 / Get the state of Home」
 ///    读取目标灯（或灯组中的一盏）的「亮度」，并把结果作为该指令的输出（0~100 的数字）；
-/// 2. 本服务按设定间隔用 `/usr/bin/shortcuts run <名称>` 读取该输出；
+/// 2. 本服务在「屏幕解锁 / 系统唤醒 / 开启跟随 / 手动点击」时用
+///    `/usr/bin/shortcuts run <名称>` 读一次 —— 事件驱动，不周期性运行快捷指令，
+///    避免菜单栏反复出现「正在运行快捷指令」提示；
 /// 3. 按用户配置的区间把灯亮度线性映射到显示器亮度百分比，走 Core 的平滑 DDC 写入。
 ///
+/// 可选的低频兜底轮询默认关闭，仅供确实需要准实时的场景；开启时菜单栏会有运行提示。
 /// 只从快捷指令「读」，不回写灯，因此不会产生灯 ↔ 显示器的反馈回路。
 final class HomeLightFollowService: ObservableObject {
     static let shared = HomeLightFollowService()
@@ -23,15 +26,19 @@ final class HomeLightFollowService: ObservableObject {
     /// 供设置面板下拉选择的快捷指令名称与外接显示器。
     @Published private(set) var shortcutNames: [String] = []
     @Published private(set) var displays: [DisplayDevice] = []
-    /// 快捷指令搜索弹层的状态。放在单例里，避免轮询状态刷新时弹层被重建关闭。
+    /// 快捷指令搜索弹层的状态。放在单例里，避免状态刷新时弹层被重建关闭。
     @Published var shortcutPickerQuery = ""
     @Published var shortcutPickerPresented = false
 
     private let queue = DispatchQueue(label: "com.example.mactoolkit.homelight", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var observing = false
+    private var observingSystemEvents = false
     private var busy = false
     private var lastAppliedPercent: Int?
+
+    /// 屏幕解锁：系统级分布式通知，无需辅助功能权限。
+    private static let screenUnlockNotification = Notification.Name("com.apple.screenIsUnlocked")
 
     private init() {}
 
@@ -47,6 +54,7 @@ final class HomeLightFollowService: ObservableObject {
                 self, selector: #selector(reconfigure), name: .toolboxBrightnessDidChange, object: nil)
             observing = true
         }
+        installSystemEventsIfNeeded()
         queue.async { [weak self] in self?.reconfigureLocked() }
     }
 
@@ -55,7 +63,59 @@ final class HomeLightFollowService: ObservableObject {
             NotificationCenter.default.removeObserver(self)
             observing = false
         }
+        removeSystemEvents()
         queue.async { [weak self] in self?.stopLocked() }
+    }
+
+    // MARK: - 系统事件（解锁 / 唤醒）
+
+    /// 解锁与唤醒监听常驻注册，是否响应由 `homeLightOnUnlock` 决定。
+    /// 常驻而非按需注册，避免开关切换时的注册时序竞争。
+    private func installSystemEventsIfNeeded() {
+        guard !observingSystemEvents else { return }
+        // 解锁通知来自 loginwindow 进程，必须走 DistributedNotificationCenter。
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(screenDidUnlock),
+            name: Self.screenUnlockNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(systemDidWake),
+            name: NSWorkspace.didWakeNotification, object: nil)
+        observingSystemEvents = true
+    }
+
+    private func removeSystemEvents() {
+        guard observingSystemEvents else { return }
+        DistributedNotificationCenter.default().removeObserver(self, name: Self.screenUnlockNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.removeObserver(self, name: NSWorkspace.didWakeNotification, object: nil)
+        observingSystemEvents = false
+    }
+
+    @objc private func screenDidUnlock() {
+        guard Preferences.homeLightOnUnlock else { return }
+        eventTriggered(reason: "解锁")
+    }
+
+    @objc private func systemDidWake() {
+        guard Preferences.homeLightOnUnlock else { return }
+        eventTriggered(reason: "唤醒")
+    }
+
+    /// 系统事件触发：仅在当前配置可用时读一次，不启动任何周期任务。
+    private func eventTriggered(reason: String) {
+        queue.async { [weak self] in
+            guard let self, self.followReady else { return }
+            self.publish("\(reason)触发 · 读取灯亮度…")
+            self.pollLocked()
+        }
+    }
+
+    /// 当前配置是否具备跟随条件（不检查兜底轮询开关）。
+    private var followReady: Bool {
+        guard Preferences.homeLightFollowEnabled,
+              Preferences.brightnessEnabled,
+              !Preferences.homeLightShortcutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              Preferences.homeLightMax > Preferences.homeLightMin else { return false }
+        return true
     }
 
     @objc private func reconfigure() {
@@ -83,14 +143,18 @@ final class HomeLightFollowService: ObservableObject {
             return
         }
 
-        let intervalMs = max(300, Preferences.homeLightPollMs)
+        // 默认只在此刻读一次：开关打开 / 配置变更时同步。事件由系统通知另行触发。
+        publish("配置已更新 · 读取灯亮度…")
+        pollLocked()
+
+        // 可选兜底：默认关闭，开启后才周期性运行快捷指令（菜单栏会有运行提示）。
+        guard Preferences.homeLightPollEnabled else { return }
+        let intervalMs = max(1000, Preferences.homeLightPollMs)
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now() + .milliseconds(200), repeating: .milliseconds(intervalMs))
+        t.schedule(deadline: .now() + .milliseconds(intervalMs), repeating: .milliseconds(intervalMs))
         t.setEventHandler { [weak self] in self?.pollLocked() }
         timer = t
         t.resume()
-        publish("等待首次读取…")
-        pollLocked()
     }
 
     // MARK: - 供设置面板调用
@@ -163,7 +227,10 @@ final class HomeLightFollowService: ObservableObject {
         let clampedLamp = min(lampMax, max(lampMin, lamp))
         let ratio = Double(clampedLamp - lampMin) / Double(lampMax - lampMin)
         let percent = Int(round(Double(displayMin) + ratio * Double(displayMax - displayMin)))
-        let target = min(100, max(0, percent))
+        // 关灯即白天：灯亮度为 0 时反转语义，显示器直接给到最大亮度（100%），
+        // 不走区间映射。只认灯恰好为 0，不低于下限的其它值仍按正常映射走。
+        let zeroToMax = lamp == 0 && Preferences.homeLightZeroToMax
+        let target = zeroToMax ? 100 : min(100, max(0, percent))
 
         // 灯亮度没变时不重复写 DDC，避免 HomeKit 上报抖动造成无意义的写入。
         if lastAppliedPercent != target {
@@ -177,7 +244,8 @@ final class HomeLightFollowService: ObservableObject {
 
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
-        publish("灯 \(lamp)% → 显示器 \(target)% · \(formatter.string(from: Date()))")
+        let note = zeroToMax ? "（关灯→最亮）" : ""
+        publish("灯 \(lamp)% → 显示器 \(target)%\(note) · \(formatter.string(from: Date()))")
         DispatchQueue.main.async { self.lastLampBrightness = lamp }
     }
 
@@ -210,8 +278,9 @@ final class HomeLightFollowService: ObservableObject {
         let stderr: String
     }
 
-    /// 同步执行系统命令。先读到 EOF 再 waitUntilExit，避免管道写满导致死锁。
-    private static func runProcess(executable: String, arguments: [String]) -> ProcessResult {
+    /// 同步执行系统命令，带超时保护：锁屏时快捷指令可能挂起等待解锁，
+    /// 不能让工作队列被永久占住（否则后续解锁事件会被 busy 挡掉）。
+    private static func runProcess(executable: String, arguments: [String], timeoutSeconds: Double = 15) -> ProcessResult {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: executable)
         task.arguments = arguments
@@ -224,9 +293,24 @@ final class HomeLightFollowService: ObservableObject {
         } catch {
             return ProcessResult(status: -1, stdout: "", stderr: error.localizedDescription)
         }
+
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            task.waitUntilExit()
+            done.signal()
+        }
+        let finished = done.wait(timeout: .now() + timeoutSeconds) == .success
+        if !finished {
+            task.terminate()
+            // 给 1 秒宽限等它退出；仍不退出就**不再读管道**——readDataToEndOfFile
+            // 是同步阻塞的，进程忽略 SIGTERM 时会把串行工作队列永久占死，
+            // 之后所有解锁/唤醒事件都被 busy 挡掉，家庭灯跟随彻底失效。
+            _ = done.wait(timeout: .now() + 1)
+            return ProcessResult(status: -2, stdout: "", stderr: "读取超时（\(Int(timeoutSeconds)) 秒）")
+        }
+
         let outData = out.fileHandleForReading.readDataToEndOfFile()
         let errData = err.fileHandleForReading.readDataToEndOfFile()
-        task.waitUntilExit()
         return ProcessResult(
             status: task.terminationStatus,
             stdout: String(decoding: outData, as: UTF8.self),

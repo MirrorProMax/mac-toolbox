@@ -12,21 +12,23 @@ final class BrightnessModule: ToolkitModule {
 
     let menuSpec: MenuSpec? = MenuSpec {
         let svc = MediaLevelService.shared
-        var items: [NSMenuItem] = [.info("亮度控制")]
+        // 两个子功能各自成段，编号固定写在标题里：
+        // #03-1 亮度控制、#03-2 家庭灯亮度跟随。
+        var items: [NSMenuItem] = [.info("#03-1  亮度控制")]
         if let target = svc.targetDisplay() {
             items.append(.info("目标显示器：\(DisplayResolver.name(for: target.id))（光标）"))
         }
         items.append(.info(svc.brightnessSummary()))
-        if Preferences.homeLightFollowEnabled {
-            items.append(.info("家庭灯跟随：" + HomeLightFollowService.shared.statusText))
-        }
-        if !svc.brightnessOn {
+        if svc.brightnessOn {
+            items.append(.action("调亮一档", target: svc, action: #selector(MediaLevelService.brightnessUp)))
+            items.append(.action("调暗一档", target: svc, action: #selector(MediaLevelService.brightnessDown)))
+        } else {
             items.append(.info("已关闭"))
-            return items
         }
         items.append(.separator())
-        items.append(.action("调亮一档", target: svc, action: #selector(MediaLevelService.brightnessUp)))
-        items.append(.action("调暗一档", target: svc, action: #selector(MediaLevelService.brightnessDown)))
+        items.append(.info("#03-2  家庭灯亮度跟随"))
+        items.append(.info(Preferences.homeLightFollowEnabled
+                           ? HomeLightFollowService.shared.statusText : "已关闭"))
         return items
     }
 
@@ -48,7 +50,6 @@ private struct BrightnessSettings: View {
     @ObservedObject private var follow = HomeLightFollowService.shared
     @AppStorage(Preferences.brightnessEnabledKey) private var enabled = Preferences.brightnessEnabledDefault
     @AppStorage(Preferences.smoothAnimationKey) private var smoothAnimation = Preferences.smoothAnimationDefault
-    @AppStorage(Preferences.animationDurationKey) private var animationDurationMs = Preferences.animationDurationMsDefault
     @AppStorage(Preferences.homeLightFollowEnabledKey) private var followEnabled = Preferences.homeLightFollowEnabledDefault
     @AppStorage(Preferences.homeLightShortcutNameKey) private var shortcutName = ""
     @AppStorage(Preferences.homeLightDisplayKey) private var displayKey = ""
@@ -56,36 +57,32 @@ private struct BrightnessSettings: View {
     @AppStorage(Preferences.homeLightMaxKey) private var lampMax = Preferences.homeLightMaxDefault
     @AppStorage(Preferences.homeDisplayMinKey) private var displayMin = Preferences.homeDisplayMinDefault
     @AppStorage(Preferences.homeDisplayMaxKey) private var displayMax = Preferences.homeDisplayMaxDefault
+    @AppStorage(Preferences.homeLightOnUnlockKey) private var onUnlock = Preferences.homeLightOnUnlockDefault
+    @AppStorage(Preferences.homeLightZeroToMaxKey) private var zeroToMax = Preferences.homeLightZeroToMaxDefault
+    @AppStorage(Preferences.homeLightPollEnabledKey) private var pollEnabled = Preferences.homeLightPollEnabledDefault
     @AppStorage(Preferences.homeLightPollKey) private var pollMs = Preferences.homeLightPollDefault
-    private let msFormatter = integerFormatter(min: 16, max: 60000)
     private let percentFormatter = integerFormatter(min: 0, max: 100)
     private let pollFormatter = integerFormatter(min: Preferences.homeLightPollMin, max: Preferences.homeLightPollMax)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Toggle("启用亮度控制", isOn: $enabled)
-                .onChange(of: enabled) { _, value in Preferences.setBrightnessEnabled(value) }
-                .help("开启后用亮度键调节外接显示器。")
-
-            GroupBox("快捷操作") {
-                HStack(spacing: 10) {
-                    Button("调亮一档") { MediaLevelService.shared.brightnessUp() }
-                    Button("调暗一档") { MediaLevelService.shared.brightnessDown() }
-                }.padding(8)
-            }
-
-            GroupBox("亮度变化") {
+            GroupBox("#03-1  亮度控制") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle("平滑变化", isOn: $smoothAnimation)
-                        .help("亮度在设定时长内渐变。")
-                    if smoothAnimation {
-                        NumberRow("动画时长", value: $animationDurationMs, formatter: msFormatter,
-                                  unit: "毫秒", help: "16~60000 毫秒。",
-                                  fieldWidth: 70)
+                    Toggle("启用亮度控制", isOn: $enabled)
+                        .onChange(of: enabled) { _, value in Preferences.setBrightnessEnabled(value) }
+                        .help("开启后用亮度键调节外接显示器。")
+
+                    HStack(spacing: 10) {
+                        Button("调亮一档") { MediaLevelService.shared.brightnessUp() }
+                        Button("调暗一档") { MediaLevelService.shared.brightnessDown() }
                     }
+
+                    Toggle("平滑变化", isOn: $smoothAnimation)
+                        .help("亮度逐档平滑逼近目标档位。")
                 }.padding(8)
             }
-            GroupBox("家庭灯亮度跟随") {
+
+            GroupBox("#03-2  家庭灯亮度跟随") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("启用灯亮度跟随", isOn: Binding(
                         get: { followEnabled },
@@ -120,6 +117,10 @@ private struct BrightnessSettings: View {
                             Text(DisplayResolver.name(for: display.id)).tag(display.stableKey)
                         }
                     }
+                    .onChange(of: displayKey) { _, value in
+                        // 必须发通知：换屏后要清除上次的百分比缓存，否则相同亮度不会写入新显示器。
+                        Preferences.setHomeLightDisplayStableKey(value)
+                    }
 
                     NumberRow("灯最暗", value: $lampMin, formatter: percentFormatter, unit: "%",
                               help: "低于此值按显示器最暗处理。", fieldWidth: 55)
@@ -129,8 +130,33 @@ private struct BrightnessSettings: View {
                               help: "「灯最暗」对应的显示器亮度。", fieldWidth: 55)
                     NumberRow("显示器最亮", value: $displayMax, formatter: percentFormatter, unit: "%",
                               help: "「灯最亮」对应的显示器亮度。", fieldWidth: 55)
-                    NumberRow("读取间隔", value: $pollMs, formatter: pollFormatter, unit: "毫秒",
-                              help: "300~10000 毫秒，越短越跟手。", fieldWidth: 70)
+
+                    Toggle("关灯时显示器开最亮", isOn: Binding(
+                        get: { zeroToMax },
+                        set: { value in
+                            zeroToMax = value
+                            Preferences.setHomeLightZeroToMax(value)
+                        }
+                    ))
+                    .help("灯亮度为 0 时不用最暗，而是恢复最大亮度（100%）。关灯通常是白天，直接开最亮。")
+
+                    Toggle("解锁 / 唤醒时同步", isOn: $onUnlock)
+                        .help("屏幕解锁或系统唤醒后读一次灯亮度，不周期性运行快捷指令。")
+                    Toggle("低频兜底轮询", isOn: Binding(
+                        get: { pollEnabled },
+                        set: { value in
+                            pollEnabled = value
+                            Preferences.setHomeLightPollEnabled(value)
+                        }
+                    ))
+                    .help("默认关闭。开启后会定时运行快捷指令，菜单栏可能出现运行提示。")
+                    if pollEnabled {
+                        NumberRow("轮询间隔", value: $pollMs, formatter: pollFormatter, unit: "毫秒",
+                                  help: "默认 10000 毫秒，范围 1000~60000。", fieldWidth: 70)
+                            .onChange(of: pollMs) { _, value in
+                                Preferences.setHomeLightPollMs(value)
+                            }
+                    }
 
                     HStack(spacing: 8) {
                         Text(follow.statusText).font(.caption).foregroundStyle(.secondary)

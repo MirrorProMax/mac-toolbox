@@ -1,5 +1,5 @@
 {
-  "code": "06",
+  "code": "07",
   "name": "PDF 宽度对齐",
   "symbol": "rectangle.on.rectangle.angled",
   "summary": "把 PDF 每页按最宽页等比对齐，拖入文件即可使用。原生实现，无外部依赖。",

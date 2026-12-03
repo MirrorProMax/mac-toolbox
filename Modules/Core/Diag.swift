@@ -14,8 +14,23 @@ import os
 enum Diag {
     private static let logger = Logger(subsystem: "com.example.mactoolkit.windowresetter", category: "diag")
 
+    /// 诊断日志镜像文件（排查吸附动画问题时临时启用）：与 os_log 同步追加一行，
+    /// 便于用 `cat` 直接读取而不依赖 `log stream`（后者在沙盒终端里跑不了）。
+    private static let mirrorURL = URL(fileURLWithPath: "/tmp/mactoolkit_diag.log")
+
     static func log(_ message: String) {
         logger.notice("\(message, privacy: .public)")
+        let line = "\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(message)\n"
+        if let data = line.data(using: .utf8) {
+            if FileManager.default.fileExists(atPath: mirrorURL.path),
+               let fh = try? FileHandle(forWritingTo: mirrorURL) {
+                defer { try? fh.close() }
+                _ = try? fh.seekToEnd()
+                fh.write(data)
+            } else {
+                try? data.write(to: mirrorURL)
+            }
+        }
     }
 
     /// 读取窗口所属进程 pid。

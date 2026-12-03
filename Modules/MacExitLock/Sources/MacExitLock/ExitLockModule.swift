@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// 04 退出锁模块。能力：菜单 + 设置 + 生命周期。
+/// 05 退出锁模块。能力：菜单 + 设置 + 生命周期。
 final class ExitLockModule: ToolkitModule {
-    let code = "05"
+    let code = "06"
     let name = "退出锁"
     let symbolName = "lock"
     let summary = "长按 ⌘Q 才退出，防止误操作。"
@@ -76,7 +76,7 @@ private final class ExitLockSettingsState: ObservableObject {
     }
 }
 
-/// 04 的设置面板：直接渲染在总设置窗口里，不再另开独立窗口。
+/// 05 的设置面板：直接渲染在总设置窗口里，不再另开独立窗口。
 /// 登录自启属于 App 层，这里只放模块自己的开关、时长与排除列表。
 private struct ExitLockSettings: View {
     @ObservedObject private var state = ExitLockSettingsState()

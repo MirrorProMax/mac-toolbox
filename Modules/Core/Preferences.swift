@@ -34,20 +34,47 @@ enum Preferences {
     /// 显示器亮度映射下限 / 上限（百分比，默认 0 / 100）。
     static let homeDisplayMinKey = "homeDisplayMin"
     static let homeDisplayMaxKey = "homeDisplayMax"
-    /// 快捷指令轮询间隔（毫秒，默认 1500，范围 300~10000）。
+    /// 低频兜底轮询间隔（毫秒，默认 10000，范围 1000~60000）。仅在兜底轮询开启时生效。
     static let homeLightPollKey = "homeLightPollMs"
+    /// 是否在屏幕解锁 / 系统唤醒时读取一次灯亮度（默认开启）。事件驱动，不周期性运行快捷指令。
+    static let homeLightOnUnlockKey = "homeLightOnUnlock"
+    /// 是否启用低频兜底轮询（默认关闭）。开启后周期性运行快捷指令，菜单栏会出现运行提示。
+    static let homeLightPollEnabledKey = "homeLightPollEnabled"
+    /// 灯亮度为 0 时显示器反而恢复最大亮度（默认关闭）。关灯通常是白天，此时直接开最亮。
+    static let homeLightZeroToMaxKey = "homeLightZeroToMax"
     /// 跟随的目标显示器稳定键（EDID vendor-serial）；空 = 光标所在显示器。
     static let homeLightDisplayKey = "homeLightDisplayKey"
     /// 音量控制（#04）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
     static let volumeEnabledKey = "volumeEnabled"
-    /// 推出键锁屏（#08）开关：决定是否监听 K380 等外接键盘的推出键长按。
+    /// 推出键锁屏（#09）开关：决定是否监听 K380 等外接键盘的推出键长按。
     static let ejectLockEnabledKey = "ejectLockEnabled"
     /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
     static let ejectLockHoldKey = "ejectLockHoldMs"
-    /// 平滑变化开关。
+    // MARK: 显示器接入 HA（#05）
+    /// #05 显示器接入总开关：决定 MQTT 桥、Discovery 注册与命令监听是否运行。
+    static let haEnabledKey = "haDisplayEnabled"
+    /// MQTT broker 地址 / 端口（默认 1883，范围 1~65535）。
+    static let haHostKey = "haBrokerHost"
+    static let haPortKey = "haBrokerPort"
+    /// broker 账号（可为空 = 匿名连接）。
+    static let haUsernameKey = "haBrokerUsername"
+    static let haPasswordKey = "haBrokerPassword"
+    /// 目标显示器稳定键（EDID vendor-serial）；空 = 第一台外接显示器。
+    static let haTargetDisplayKey = "haTargetDisplayKey"
+    /// 桥运行时阻止 Mac 空闲睡眠（默认开）：息屏后 HA 命令仍能送达。
+    static let haKeepAwakeKey = "haKeepMacAwake"
+    /// 平滑变化开关（#02 窗口动画 / #03 亮度渐变共用）。
     static let smoothAnimationKey = "smoothAnimation"
-    /// 平滑变化时长（毫秒，默认 200）。
-    static let animationDurationKey = "animationDurationMs"
+    /// #02 平滑变换的每帧步长（逻辑像素）：语义 = **每条边缘**每帧移动的像素（用户约定），
+    /// 宽度变化平摊到两条边，宽度总变化为 2×步长/帧（chase 内部 ×2）。
+    /// 追上即停。默认 100，范围 1~100（越界回落 100）。与 #03 亮度无关（亮度按 DDC 单位追赶）。
+    static let animationStepPxKey = "animationStepPx"
+    /// #01 离散居中（首次激活/跨屏/磁吸）的每帧步长（逻辑像素）。与 #02 的步长完全独立，
+    /// 默认 100（居中要快，1px 会拖半天）。范围 0~1000（0 = 瞬移），越界回落 100。不作用于拖动跟手补偿。
+    static let adaptiveCenterStepPxKey = "adaptiveCenterStepPx"
+    /// #01 离散居中的「居中动画」开关（默认开）：关闭后离散居中直接瞬移到目标，
+    /// 不启动 PositionChaser（#01 其余功能不受影响）。
+    static let adaptiveCenterAnimationKey = "adaptiveCenterAnimation"
     /// 触控板反馈强度档位（见 `HapticStrength`）。
     static let hapticStrengthKey = "hapticStrength"
     /// 「忽略自适应居中的窗口面积」阈值（宽×高，逻辑分辨率² / 点²；0 = 不启用该规则）。
@@ -193,6 +220,19 @@ enum Preferences {
         NotificationCenter.default.post(name: .toolboxBrightnessDidChange, object: nil)
     }
 
+    // MARK: - 拖放接收区域（#07）
+
+    /// 拖动文件时是否自动展开「拖入文件区域」（默认开启）。
+    /// 关闭后仍可点菜单「#07 · 拖入文件…」或拖到工具箱图标上手动展开。
+    static let dropZoneAutoShowKey = "dropZoneAutoShow"
+    static let dropZoneAutoShowDefault = true
+    static var dropZoneAutoShow: Bool {
+        guard UserDefaults.standard.object(forKey: dropZoneAutoShowKey) != nil else {
+            return dropZoneAutoShowDefault
+        }
+        return UserDefaults.standard.bool(forKey: dropZoneAutoShowKey)
+    }
+
     // MARK: - 家庭灯亮度跟随（#03 内）
 
     static let homeLightFollowEnabledDefault = false
@@ -200,9 +240,40 @@ enum Preferences {
     static let homeLightMaxDefault = 100
     static let homeDisplayMinDefault = 0
     static let homeDisplayMaxDefault = 100
-    static let homeLightPollDefault = 1500
-    static let homeLightPollMin = 300
-    static let homeLightPollMax = 10000
+    static let homeLightOnUnlockDefault = true
+    static let homeLightPollEnabledDefault = false
+    /// 默认开启：用户开启跟随即希望「关灯＝白天＝最亮」这套联动生效。
+    static let homeLightZeroToMaxDefault = true
+    static let homeLightPollDefault = 10000
+    static let homeLightPollMin = 1000
+    static let homeLightPollMax = 60000
+
+    static var homeLightOnUnlock: Bool {
+        guard UserDefaults.standard.object(forKey: homeLightOnUnlockKey) != nil else {
+            return homeLightOnUnlockDefault
+        }
+        return UserDefaults.standard.bool(forKey: homeLightOnUnlockKey)
+    }
+
+    static var homeLightPollEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: homeLightPollEnabledKey) != nil else {
+            return homeLightPollEnabledDefault
+        }
+        return UserDefaults.standard.bool(forKey: homeLightPollEnabledKey)
+    }
+
+    static var homeLightZeroToMax: Bool {
+        guard UserDefaults.standard.object(forKey: homeLightZeroToMaxKey) != nil else {
+            return homeLightZeroToMaxDefault
+        }
+        return UserDefaults.standard.bool(forKey: homeLightZeroToMaxKey)
+    }
+
+    /// 开关切换后立即重读灯亮度；`reconfigureLocked` 每次都重新读 Preferences，无需额外参数。
+    static func setHomeLightZeroToMax(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: homeLightZeroToMaxKey)
+        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
+    }
 
     static var homeLightFollowEnabled: Bool {
         guard UserDefaults.standard.object(forKey: homeLightFollowEnabledKey) != nil else {
@@ -223,6 +294,25 @@ enum Preferences {
     /// 切换跟随的快捷指令后立即重载，不必等下一次轮询。
     static func setHomeLightShortcutName(_ name: String) {
         UserDefaults.standard.set(name, forKey: homeLightShortcutNameKey)
+        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
+    }
+
+    /// 兜底轮询开关切换后立即重建/撤销定时器。
+    static func setHomeLightPollEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: homeLightPollEnabledKey)
+        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
+    }
+
+    /// 目标显示器切换后立即生效：发通知让 service reconfigure（同时清除上次的
+    /// 应用缓存 `lastAppliedPercent`，否则换屏后相同百分比不会写入新显示器）。
+    static func setHomeLightDisplayStableKey(_ key: String) {
+        UserDefaults.standard.set(key, forKey: homeLightDisplayKey)
+        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
+    }
+
+    /// 兜底轮询间隔改动后立即重建定时器（否则仍按旧间隔运行）。
+    static func setHomeLightPollMs(_ ms: Int) {
+        UserDefaults.standard.set(ms, forKey: homeLightPollKey)
         NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
     }
 
@@ -274,6 +364,46 @@ enum Preferences {
         NotificationCenter.default.post(name: .toolboxEjectLockDidChange, object: nil)
     }
 
+    // MARK: 显示器接入 HA（#05）
+
+    /// #05 总开关（默认关闭）。
+    static var haEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: haEnabledKey) != nil else { return false }
+        return UserDefaults.standard.bool(forKey: haEnabledKey)
+    }
+
+    /// broker 地址（默认空 = 未配置，桥不启动）。
+    static var haHost: String {
+        UserDefaults.standard.string(forKey: haHostKey) ?? ""
+    }
+
+    /// broker 端口（默认 1883，非法值收敛 1~65535）。
+    static var haPort: Int {
+        let v = UserDefaults.standard.integer(forKey: haPortKey)
+        guard v != 0 else { return 1883 }
+        return min(65535, max(1, v))
+    }
+
+    /// broker 用户名 / 密码（均可为空 = 匿名）。
+    static var haUsername: String { UserDefaults.standard.string(forKey: haUsernameKey) ?? "" }
+    static var haPassword: String { UserDefaults.standard.string(forKey: haPasswordKey) ?? "" }
+
+    /// 目标显示器稳定键；空 = 第一台外接显示器。
+    static var haTargetDisplay: String {
+        UserDefaults.standard.string(forKey: haTargetDisplayKey) ?? ""
+    }
+
+    /// 桥运行时是否阻止 Mac 空闲睡眠（默认开启）。
+    static var haKeepAwake: Bool {
+        guard UserDefaults.standard.object(forKey: haKeepAwakeKey) != nil else { return true }
+        return UserDefaults.standard.bool(forKey: haKeepAwakeKey)
+    }
+
+    /// #05 任一配置变化统一走这里：写 UserDefaults + 发通知，桥据此重连 / 停止。
+    static func notifyHAConfigChanged() {
+        NotificationCenter.default.post(name: .toolboxHADisplayDidChange, object: nil)
+    }
+
     /// 平滑变化开关的默认值（默认开启）。
     static let smoothAnimationDefault = true
 
@@ -286,13 +416,36 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: smoothAnimationKey)
     }
 
-    /// 平滑变化时长的默认值（毫秒）。
-    static let animationDurationMsDefault = 200
+    /// #02 平滑变换每帧步长的默认值（逻辑像素）。
+    static let animationStepPxDefault = 100
 
-    /// 平滑变化时长（毫秒）。未设置、或超出 16~60000 时回落到默认 200。
-    static var animationDurationMs: Int {
-        let v = UserDefaults.standard.integer(forKey: animationDurationKey)
-        return (16...60000).contains(v) ? v : animationDurationMsDefault
+    /// #02 平滑变换每帧步长（逻辑像素）。**0 = 不做过渡（瞬移）**（用户约定）；
+    /// 未设置、或超出 0~100 时回落到默认 100。
+    static var animationStepPx: Int {
+        let v = UserDefaults.standard.integer(forKey: animationStepPxKey)
+        return (0...100).contains(v) ? v : animationStepPxDefault
+    }
+
+    /// #01 离散居中每帧步长的默认值（逻辑像素）。
+    static let adaptiveCenterStepPxDefault = 100
+
+    /// #01「居中动画」开关的默认值（默认开启）。
+    static let adaptiveCenterAnimationDefault = true
+
+    /// #01「居中动画」开关（默认开启；键未写入过时按默认值处理；用户显式关闭过则保持关闭）。
+    /// 关闭时离散居中直接瞬移到目标，不启动 PositionChaser。
+    static var adaptiveCenterAnimation: Bool {
+        guard UserDefaults.standard.object(forKey: adaptiveCenterAnimationKey) != nil else {
+            return adaptiveCenterAnimationDefault
+        }
+        return UserDefaults.standard.bool(forKey: adaptiveCenterAnimationKey)
+    }
+
+    /// #01 离散居中每帧步长（逻辑像素）。**0 = 不做过渡（瞬移）**（用户约定）；
+    /// 未设置、或超出 0~1000 时回落到默认 100。
+    static var adaptiveCenterStepPx: Int {
+        let v = UserDefaults.standard.integer(forKey: adaptiveCenterStepPxKey)
+        return (0...1000).contains(v) ? v : adaptiveCenterStepPxDefault
     }
 
     /// 触控板反馈强度的默认档位（「轻」= `.alignment` 单脉冲，最不打扰的一档）。

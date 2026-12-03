@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 01 复位窗口模块。能力：菜单开关 + 设置 + 独立复位按钮。
+/// 02 复位窗口模块。能力：菜单开关 + 设置 + 独立复位按钮。
 final class WindowResetModule: ToolkitModule {
     let code = "02"
     let name = "复位窗口"

@@ -17,17 +17,41 @@ final class MenuBarController: NSObject {
         }
     )
     private var dropView: MenuBarDropTargetView?
+    /// 全局拖拽会话监视：文件拖拽在任何地方开始时展开接收区域。
+    private lazy var dragWatcher = DragSessionWatcher()
     private weak var appDelegate: ToolkitAppDelegate?
 
     init(appDelegate: ToolkitAppDelegate) {
         self.appDelegate = appDelegate
         super.init()
         configureButton()
+        configureDragWatcher()
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
+    /// 拖拽会话开始 → 在图标下方展开接收面板；会话结束 → 没收到文件就收起。
+    private func configureDragWatcher() {
+        dragWatcher.onSessionStart = { [weak self] in
+            guard let self, Preferences.dropZoneAutoShow else { return }
+            self.collector.show(anchor: self.statusItem.button)
+        }
+        dragWatcher.onSessionEnd = { [weak self] in
+            guard let self else { return }
+            // 文件已落入面板（正在选功能）则保持展开；否则视为拖到了别处 / 取消，收起。
+            if self.dropState.files.isEmpty && !self.dropState.isTargeted {
+                self.collector.hide()
+            }
+        }
+        dragWatcher.start()
+    }
+
     private func configureButton() {
+        // 注册菜单 / 模块触发展开接收区域的入口（如点 #07）。
+        DropZoneOpener.shared.show = { [weak self] in
+            guard let self else { return }
+            self.collector.show(anchor: self.statusItem.button)
+        }
         guard let button = statusItem.button else { return }
         let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
         let candidates = ["wrench.and.screwdriver", "square.stack.3d.up", "square.grid.2x2"]
@@ -45,7 +69,7 @@ final class MenuBarController: NSObject {
         } else {
             button.title = "工具箱"
         }
-        button.toolTip = "点击打开功能菜单，拖入文件选择功能"
+        button.toolTip = "点击打开功能菜单；拖动文件时图标下方会展开接收区域"
 
         let view = MenuBarDropTargetView(frame: button.bounds)
         view.autoresizingMask = [.width, .height]
@@ -91,6 +115,12 @@ final class MenuBarController: NSObject {
                     parent.submenu = sub
                     menu.addItem(parent)
                 }
+            } else if module.capabilities.contains(.fileHandling) {
+                // 文件处理类模块（如 #07）：点它直接展开图标下方的文件接收区域。
+                let item = NSMenuItem(title: "\(module.displayCode)  \(module.name) · 拖入文件…",
+                                      action: #selector(showDropZone), keyEquivalent: "")
+                item.target = self
+                menu.addItem(item)
             } else {
                 let item = NSMenuItem(title: "\(module.displayCode)  \(module.name) · 设置…",
                                       action: #selector(showSettings), keyEquivalent: "")
@@ -119,6 +149,7 @@ final class MenuBarController: NSObject {
     }
 
     @objc private func showSettings() { appDelegate?.showSettings() }
+    @objc private func showDropZone() { DropZoneOpener.shared.show?() }
     @objc private func showAbout() { appDelegate?.showAbout() }
     @objc private func quit() { NSApp.terminate(nil) }
 
@@ -173,5 +204,50 @@ private final class MenuBarDropTargetView: NSView {
         }
         if !urls.isEmpty { onDrop?(urls) }
         return true
+    }
+}
+
+/// 全局拖拽会话监视：让「接收区域」在拖动文件的那一刻就出现在图标下方，
+/// 而不是要求用户把文件精确命中菜单栏小图标。
+///
+/// 原理：macOS 拖拽会话使用独立的 drag pasteboard——会话开始时 `changeCount`
+/// 变为非 0 且类型含 fileURL，会话结束（文件落到任意位置 / 按 Esc 取消）后归 0。
+/// 低频轮询 `changeCount` 即可无侵入感知，无需私有 API，也不拦截任何事件。
+private final class DragSessionWatcher {
+    private var timer: Timer?
+    private var lastChangeCount = 0
+    var onSessionStart: (() -> Void)?
+    var onSessionEnd: (() -> Void)?
+
+    func start() {
+        guard timer == nil else { return }
+        // 必须加进 .common mode：文件拖拽期间主 RunLoop 处于 eventTracking mode，
+        // 默认 mode 下的 timer 会停摆，恰好错过整个拖拽会话（本类的全部意义所在）。
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func tick() {
+        let pasteboard = NSPasteboard(name: .drag)
+        let count = pasteboard.changeCount
+        if count != 0, count != lastChangeCount {
+            // 只对文件拖拽展开；拖文本 / 图片等不干扰。
+            let hasFile = pasteboard.types?.contains {
+                $0 == .fileURL || $0.rawValue == "NSFilenamesPboardType"
+            } ?? false
+            if hasFile { onSessionStart?() }
+        }
+        if count == 0, lastChangeCount != 0 {
+            onSessionEnd?()
+        }
+        lastChangeCount = count
     }
 }

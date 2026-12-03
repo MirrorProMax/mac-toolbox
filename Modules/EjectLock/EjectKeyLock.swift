@@ -3,7 +3,7 @@ import IOKit
 import IOKit.hid
 import AppKit
 
-/// #08 推出键锁屏：长按外接键盘（罗技 K380 等）的「推出 / Eject」键触发锁屏。
+/// #09 推出键锁屏：长按外接键盘（罗技 K380 等）的「推出 / Eject」键触发锁屏。
 ///
 /// 推出键在 HID Consumer Control 页（0x0C）的 usage 是 0xB8。它与亮度/音量媒体键
 /// 一样不产生 CGEvent，CGEventTap 收不到，必须直接读 IOHID（见 Core/HIDKeyMonitor 注释）。
@@ -25,26 +25,22 @@ final class EjectKeyLock {
     /// 长按计时器（主线程）。
     private var timer: DispatchSourceTimer?
 
-    /// 锁屏执行方式（供菜单/诊断展示）。
-    private(set) var lockMethod = "未初始化"
-
     private init() {}
 
     deinit { stop() }
 
     // MARK: - 生命周期
 
-    /// 由 #08 的 lifecycleSpec.start 调用：注册开关通知并按当前偏好决定是否启动监听。
+    /// 由 #09 的 lifecycleSpec.start 调用：注册开关通知并按当前偏好决定是否启动监听。
     func start() {
         NotificationCenter.default.addObserver(
             self, selector: #selector(onEnabledChanged),
             name: .toolboxEjectLockDidChange, object: nil
         )
         applyState()
-        resolveLockMethod()
     }
 
-    /// 由 #08 的 lifecycleSpec.stop 调用：停止监听并移除观察者。
+    /// 由 #09 的 lifecycleSpec.stop 调用：停止监听并移除观察者。
     func stop() {
         NotificationCenter.default.removeObserver(self)
         stopMonitor()
@@ -87,13 +83,13 @@ final class EjectKeyLock {
         IOHIDManagerScheduleWithRunLoop(mgr, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         let opened = IOHIDManagerOpen(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
         guard opened == kIOReturnSuccess else {
-            NSLog("工具箱 #08: IOHIDManagerOpen 失败 (\(opened))")
+            NSLog("工具箱 #09: IOHIDManagerOpen 失败 (\(opened))")
             IOHIDManagerUnscheduleFromRunLoop(mgr, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
             return
         }
         manager = mgr
         isRunning = true
-        NSLog("工具箱 #08: 推出键监听已启动")
+        NSLog("工具箱 #09: 推出键监听已启动")
     }
 
     private func stopMonitor() {
@@ -131,7 +127,16 @@ final class EjectKeyLock {
             guard let self, self.armed, !self.fired else { return }
             self.fired = true
             let ok = EjectKeyLock.lockScreen()
-            NSLog("工具箱 #08: 推出键长按达 \(ms)ms，锁屏调用结果=\(ok)")
+            NSLog("工具箱 #09: 推出键长按达 \(ms)ms，锁屏调用结果=\(ok)")
+            // 锁屏会话切换可能导致松手事件（value==0）丢失，armed 卡在 true 会让
+            // 之后所有按下被 `guard !armed` 吞掉、功能永久失效。延迟复位兜底：
+            // 正常路径松手早已复位，此处只处理事件丢失的残局。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, self.fired else { return }
+                self.fired = false
+                self.armed = false
+                self.cancelTimer()
+            }
         }
         t.resume()
         timer = t
@@ -143,19 +148,6 @@ final class EjectKeyLock {
     }
 
     // MARK: - 锁屏执行
-
-    /// 探测锁屏方式，供设置面板显示。
-    private func resolveLockMethod() {
-        if let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login",
-                               RTLD_LAZY) {
-            defer { dlclose(handle) }
-            if dlsym(handle, "SACLockScreenImmediate") != nil {
-                lockMethod = "系统锁屏 API（login.framework）"
-                return
-            }
-        }
-        lockMethod = "⌘⌃Q 快捷键回退（需辅助功能 + 系统开启该快捷键）"
-    }
 
     /// 调用系统锁屏。
     /// - 首选：login.framework 的 `SACLockScreenImmediate`（私有 API，动态查找，符号缺失则回退）。
