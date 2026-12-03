@@ -13,6 +13,8 @@ struct AdaptiveCenterSettings: View {
     @AppStorage(Preferences.hapticStrengthKey) private var hapticStrengthRaw = Preferences.hapticStrengthDefault
     @AppStorage(Preferences.adaptiveCenterStepPxKey) private var stepPx = Preferences.adaptiveCenterStepPxDefault
     @AppStorage(Preferences.adaptiveCenterAnimationKey) private var centerAnimation = Preferences.adaptiveCenterAnimationDefault
+    /// 辅助功能授权状态：只用于界面提示，不参与轮询。
+    @ObservedObject private var permission = PermissionMonitor.shared
 
     var body: some View {
         Form {
@@ -22,10 +24,21 @@ struct AdaptiveCenterSettings: View {
                     set: { v in
                         adaptiveCenter = v
                         AdaptiveCenterManager.shared.setEnabled(v)
+                        if v { AdaptiveCenterManager.shared.requestPermission() }
                         NotificationCenter.default.post(name: .toolboxAdaptiveCenterDidChange, object: nil)
                     }
                 ))
                 .help("切换窗口或跨屏时自动居中。")
+            }
+
+            if !permission.trusted {
+                Section("权限") {
+                    HStack {
+                        Text("需要「辅助功能」授权").foregroundStyle(.orange)
+                        Spacer()
+                        Button("去授权") { AdaptiveCenterManager.shared.requestPermission() }
+                    }
+                }
             }
 
             if adaptiveCenter {
@@ -62,5 +75,6 @@ struct AdaptiveCenterSettings: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { permission.start() }
     }
 }

@@ -48,6 +48,8 @@ final class WindowManagementModule: ToolboxModule {
         let next = !Preferences.adaptiveCenter
         Preferences.setAdaptiveCenter(next)
         AdaptiveCenterManager.shared.setEnabled(next)
+        // 用户主动开启时才请求授权（启动时静默等待，避免反复弹「设备控制和数据访问」）。
+        if next { AdaptiveCenterManager.shared.requestPermission() }
         NotificationCenter.default.post(name: .toolboxAdaptiveCenterDidChange, object: nil)
     }
 

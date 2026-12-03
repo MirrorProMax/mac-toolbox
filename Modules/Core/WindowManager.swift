@@ -18,13 +18,20 @@ struct WindowManager {
     ///   说明用户意图是切换比例，则翻转并记忆该 App 的模式，再应用新布局。
     /// - 否则直接按当前模式复位：把窗口归位居中（窄模式还会把被拉伸的高度补齐到上下贴边），
     ///   不翻转模式。窗口被拖到屏幕一侧时属于这种情况。
+    /// 上次弹「辅助功能」授权框的时间：用户连点复位按钮时只弹一次，不再刷屏。
+    private static var lastPermissionPromptAt = Date.distantPast
+
     static func adjustCurrentWindow() {
         // 需要辅助功能权限；未授权则弹出系统授权提示后返回。
         if !AXIsProcessTrusted() {
-            let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as CFString
-            let dict: [AnyHashable: Any] = [promptKey: kCFBooleanTrue!]
-            let options = NSDictionary(dictionary: dict) as CFDictionary
-            AXIsProcessTrustedWithOptions(options)
+            let now = Date()
+            if now.timeIntervalSince(lastPermissionPromptAt) > 5 {
+                lastPermissionPromptAt = now
+                let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as CFString
+                let dict: [AnyHashable: Any] = [promptKey: kCFBooleanTrue!]
+                let options = NSDictionary(dictionary: dict) as CFDictionary
+                _ = AXIsProcessTrustedWithOptions(options)
+            }
             return
         }
 

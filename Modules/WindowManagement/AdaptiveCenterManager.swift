@@ -147,6 +147,13 @@ final class AdaptiveCenterManager {
     private var mouseMonitor: Any?
     private var activationObserver: NSObjectProtocol?
 
+    /// 未授权时的低频探测定时器。只调 `AXIsProcessTrusted()`，**绝不碰任何 AX API**：
+    /// macOS 15 对「未授权却访问其他 App 窗口」的反应是弹「设备控制和数据访问」对话框，
+    /// 若仍按 60ms 轮询，就会变成点完「拒绝」60ms 后又弹，无限循环。
+    private var permissionTimer: Timer?
+    /// 上次主动弹系统授权框的时间，用于防连点重复弹。
+    private var lastPermissionPromptAt = Date.distantPast
+
     /// 上一轮轮询的状态。
     private var lastWindow: AXUIElement?
     private var lastFrame: CGRect?
@@ -195,14 +202,47 @@ final class AdaptiveCenterManager {
         if on { start() } else { stop() }
     }
 
-    private func start() {
-        if !AXIsProcessTrusted() {
-            let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as CFString
-            let dict: [AnyHashable: Any] = [promptKey: kCFBooleanTrue!]
-            AXIsProcessTrustedWithOptions(NSDictionary(dictionary: dict) as CFDictionary)
-        }
-        clearState()
+    /// 用户显式请求授权时调用（点开关 / 点设置里的「去授权」）。
+    /// 启动与轮询一律不主动弹框：未授权时静默等待，用户勾选后自动接管。
+    func requestPermission() {
+        guard !AXIsProcessTrusted() else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastPermissionPromptAt) > 5 else { return }
+        lastPermissionPromptAt = now
+        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as CFString
+        let dict: [AnyHashable: Any] = [promptKey: kCFBooleanTrue!]
+        _ = AXIsProcessTrustedWithOptions(NSDictionary(dictionary: dict) as CFDictionary)
+    }
 
+    private func start() {
+        clearState()
+        guard AXIsProcessTrusted() else {
+            // 未授权：只做低频探测。此时任何 AX 读写都会触发系统授权弹窗，必须完全不碰。
+            beginAwaitingPermission()
+            return
+        }
+        beginPolling()
+    }
+
+    /// 等用户去系统设置勾选「辅助功能」。期间每秒只问一次 `AXIsProcessTrusted()`（不弹框），
+    /// 授权到位后自动升级为正常轮询，无需重启 App。
+    private func beginAwaitingPermission() {
+        timer?.invalidate()
+        timer = nil
+        permissionTimer?.invalidate()
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self, self.enabled, AXIsProcessTrusted() else { return }
+            self.permissionTimer?.invalidate()
+            self.permissionTimer = nil
+            self.clearState()
+            self.beginPolling()
+            NotificationCenter.default.post(name: .toolboxAccessibilityDidChange, object: nil)
+        }
+        RunLoop.main.add(t, forMode: .common)
+        permissionTimer = t
+    }
+
+    private func beginPolling() {
         let t = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
             self?.poll()
         }
@@ -228,6 +268,8 @@ final class AdaptiveCenterManager {
     private func stop() {
         timer?.invalidate()
         timer = nil
+        permissionTimer?.invalidate()
+        permissionTimer = nil
         if let monitor = mouseMonitor {
             NSEvent.removeMonitor(monitor)
             mouseMonitor = nil
@@ -388,6 +430,14 @@ final class AdaptiveCenterManager {
 
     private func poll() {
         guard enabled else { return }
+        // 授权被撤销（或系统重置了 TCC）：立刻停掉 60ms 轮询，转回低频探测。
+        // 否则每一轮未授权的 AX 访问都会让系统再弹一次「设备控制和数据访问」。
+        guard AXIsProcessTrusted() else {
+            stop()
+            guard enabled else { return }
+            beginAwaitingPermission()
+            return
+        }
         // 万一 leftMouseUp 丢失（系统级拖移 / 拖动锁定），结束拖拽会话；
         // 是否真的松手仍由 isPointerHeld 的硬件按键状态判定，按住不动不会被误判。
         if isDragging && Date().timeIntervalSince(lastDragEventAt) > dragSessionTimeout {

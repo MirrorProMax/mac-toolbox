@@ -46,16 +46,59 @@ struct NumberRow: View {
     }
 }
 
+/// 辅助功能授权状态的轻量观察者。
+/// 命令行 `swiftc` 没有 SwiftUI 宏插件，不能用 `@State`，所以用 `ObservableObject` + 定时比对。
+/// 只在状态真的变化时才发通知，避免每秒重绘设置面板。
+final class PermissionMonitor: ObservableObject {
+    static let shared = PermissionMonitor()
+
+    @Published private(set) var trusted = AXIsProcessTrusted()
+
+    private var timer: Timer?
+
+    private init() {}
+
+    /// 幂等：设置面板出现时调用，重复调用不会叠加定时器。
+    func start() {
+        trusted = AXIsProcessTrusted()
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let now = AXIsProcessTrusted()
+            if now != self.trusted { self.trusted = now }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    /// 设置面板关闭时调用：没有订阅者就不再每秒查询授权状态。
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+}
+
 /// macOS 辅助功能权限状态展示（03 / 04 设置面板相同）。
+/// 未授权时提供「去授权」按钮：只有用户点它才弹系统授权框，
+/// 模块启动与运行时轮询一律不主动弹（否则 macOS 会反复弹「设备控制和数据访问」）。
 struct PermissionStatusView: View {
+    @ObservedObject private var permission = PermissionMonitor.shared
+
     var body: some View {
         GroupBox("权限") {
             HStack {
                 Text("辅助功能")
                 Spacer()
-                Text(AXIsProcessTrusted() ? "已授权" : "未授权")
-                    .foregroundStyle(AXIsProcessTrusted() ? .green : .orange)
+                Text(permission.trusted ? "已授权" : "未授权")
+                    .foregroundStyle(permission.trusted ? .green : .orange)
+                if !permission.trusted {
+                    Button("去授权") {
+                        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as CFString
+                        _ = AXIsProcessTrustedWithOptions([key: kCFBooleanTrue!] as CFDictionary)
+                    }
+                }
             }.padding(8)
         }
+        .onAppear { permission.start() }
     }
 }

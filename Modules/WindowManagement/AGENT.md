@@ -82,6 +82,12 @@
 ## 6. 权限、依赖与验证
 
 - 需要辅助功能；签名与路径约定同根 `AGENT.md`。
+- **未授权时绝对不能轮询（踩坑固化）**：本模块 60ms 一轮、每轮都读系统级 AX 焦点应用，macOS 15 对「未授权却访问其他 App 窗口」的反应是弹「设备控制和数据访问」对话框。若未授权仍照常起 timer，就会出现「点拒绝 → 60ms 后又弹」的无限刷屏。现在的约定：
+  - `start()` 先查 `AXIsProcessTrusted()`，未授权只起 1s 的 `permissionTimer`，**只调 `AXIsProcessTrusted()`，不碰任何 AX API**；授权到位后自动升级为正常轮询，无需重启 App。
+  - `poll()` 开头二次校验授权，运行中被撤销（TCC 重置 / 系统升级）立刻退回等待态。
+  - 系统授权框只在用户显式操作时弹（点开关、点设置里的「去授权」），启动与轮询一律不弹。`requestPermission()` 有 5s 节流。
+  - `WindowManager.adjustCurrentWindow()` 同样带 5s 节流，避免连点复位按钮刷屏。
+- **TCC 授权跟着 Bundle ID + 签名证书走**：改 `com.example.mactoolbox.*` 这类 Bundle ID 会让旧授权全部失效，用户必须重新勾选一次；`designated requirement` 必须保持 `identifier + certificate leaf` 形式（固定自签名证书），不能退化成 cdhash，否则每次重新构建都要重授权。
 - 依赖 Core：`Preferences`、`Notifications`、`WindowManager`（`focusedWindow/getFrame/setPosition/isIgnoredByArea/smoothCenter/isCentering/stopCentering`）、`IgnoredAppsStore/Section`、`SettingsUI`、`Diag`、`StageManagerDetector`。**不调用任何写尺寸 API**。
 - 验证：`./build.sh --modules 02`、`--modules all` 0 error/0 warning；运行后确认：菜单开关即时生效、首次激活居中、用户挪到一侧后激活不再居中、跨屏松手后居中、拉伸不卡顿（尤其双击边缘）、进/出磁吸边界各震一次（需在 Force Touch 触控板上）、浮层（控制中心/Spotlight）不被居中、小窗口透明跳过。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节。

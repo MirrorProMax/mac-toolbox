@@ -36,7 +36,8 @@ final class ExitLockService: NSObject, PreferencesCoordinator {
         healthMonitor?.isSessionActive = { [weak self] in self?.sessionIsActive ?? false }
         healthMonitor?.start()
         eventMonitor.onRunningStateChanged = { _ in }
-        requestPermissionsIfNeeded()
+        // 启动不主动弹授权框：macOS 15 对未授权的辅助功能访问会反复弹
+        // 「设备控制和数据访问」，用户点「拒绝」也拦不住。授权入口统一放在设置面板。
         syncTapState()
     }
 
@@ -117,10 +118,11 @@ final class ExitLockService: NSObject, PreferencesCoordinator {
         permissionRetryTimer = timer
     }
 
-    private func requestPermissionsIfNeeded() {
+    /// 用户显式请求授权（设置面板点「去授权」时调用）。未授权期间不自动调用。
+    func requestPermission() {
         guard !AXIsProcessTrusted() else { return }
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        AXIsProcessTrustedWithOptions(opts)
+        _ = AXIsProcessTrustedWithOptions(opts)
     }
 
     // MARK: - 通知

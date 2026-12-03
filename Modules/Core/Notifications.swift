@@ -3,6 +3,8 @@ import Foundation
 extension Notification.Name {
     /// 自适应居中开关变化：模块内部刷新监听状态时发出。
     static let toolboxAdaptiveCenterDidChange = Notification.Name("ToolboxAdaptiveCenterDidChange")
+    /// 辅助功能授权状态变化（用户去系统设置勾选 / 撤销后）：设置面板据此刷新权限行。
+    static let toolboxAccessibilityDidChange = Notification.Name("ToolboxAccessibilityDidChange")
     /// 复位窗口开关变化：宿据此即时增删菜单栏独立复位按钮。
     static let toolboxWindowResetDidChange = Notification.Name("ToolboxWindowResetDidChange")
     /// 亮度控制（#02-1）开关变化：媒体运行时据此即时启停亮度键接管。
