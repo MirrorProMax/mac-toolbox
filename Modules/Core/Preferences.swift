@@ -28,6 +28,7 @@ enum Preferences {
     static let volumeEnabledKey = "volumeEnabled"
     /// 推出键锁屏（#06）开关：决定是否监听 K380 等外接键盘的推出键长按。
     static let ejectLockEnabledKey = "ejectLockEnabled"
+    static let homepodConnectOnUnlockKey = "homepodConnectOnUnlock"
     /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
     static let ejectLockHoldKey = "ejectLockHoldMs"
     // MARK: 接入 Home Assistant（#02-5）
@@ -175,6 +176,7 @@ enum Preferences {
     static let volumeEnabledDefault = true
     /// 推出键锁屏默认开启，长按时长默认 1000 毫秒（1 秒）。
     static let ejectLockEnabledDefault = true
+    static let homepodConnectOnUnlockDefault = true
     static let ejectLockHoldDefault = 1000
     static let ejectLockHoldMin = 200
     static let ejectLockHoldMax = 10000
@@ -238,6 +240,21 @@ enum Preferences {
     static func setEjectLockEnabled(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: ejectLockEnabledKey)
         NotificationCenter.default.post(name: .toolboxEjectLockDidChange, object: nil)
+    }
+
+    // MARK: 解锁连 HomePod（#07）
+
+    /// #07 开关（默认开）。解锁 / 唤醒后把默认输出切到 HomePod。
+    static var homepodConnectOnUnlock: Bool {
+        guard UserDefaults.standard.object(forKey: homepodConnectOnUnlockKey) != nil else {
+            return homepodConnectOnUnlockDefault
+        }
+        return UserDefaults.standard.bool(forKey: homepodConnectOnUnlockKey)
+    }
+
+    static func setHomepodConnectOnUnlock(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: homepodConnectOnUnlockKey)
+        NotificationCenter.default.post(name: .toolboxHomePodConnectDidChange, object: nil)
     }
 
     // MARK: 接入 Home Assistant（#02-5）
