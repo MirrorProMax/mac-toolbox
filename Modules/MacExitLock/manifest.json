@@ -1,5 +1,5 @@
 {
-  "code": "06",
+  "code": "03",
   "name": "退出锁",
   "symbol": "lock",
   "summary": "拦截 ⌘+Q，需要确认后才退出。",

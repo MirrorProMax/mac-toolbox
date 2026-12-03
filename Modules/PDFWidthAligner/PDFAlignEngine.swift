@@ -3,7 +3,7 @@ import AppKit
 import CoreGraphics
 import PDFKit
 
-/// #07 PDF 宽度对齐引擎（原生实现，零外部依赖）。
+/// #04 PDF 宽度对齐引擎（原生实现，零外部依赖）。
 ///
 /// 把 PDF 内所有页面按宽度等比放大/缩小到「该 PDF 中最宽页面」的宽度。
 /// 全部逻辑编译进 App，不再依赖系统 Python 或 PyMuPDF。

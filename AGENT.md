@@ -7,28 +7,25 @@
 - 本仓库是一个**面向开源**的 macOS 菜单栏 App，采用**宿主 + 可插拔模块**架构。
 - `App/` 是宿主层，**稳定不变**：只依赖 `ToolkitModule` 能力与 `ModuleCapabilities` 契约，不 import 任何具体模块。菜单、设置、独立图标、文件处理、扩展引导、生命周期各通道按能力过滤消费，全部遍历 `ModuleRegistry` 生成。
 - 每个功能是一个独立目录 `Modules/<模块名>/`，自带 `manifest.json`（编号、名称、符号、源文件列表、资源、模块类名）。核心公共代码在 `Modules/Core/`，始终参与编译。
-- `build.sh` 扫描 manifest，`scripts/gen_modules.py` 收集选中模块源码并生成 `build/.generated/GeneratedModules.swift` 注册表（构建产物，不入库）。打包时用 `--modules 02,06` 指定要包含的模块；`Core` 自动包含。
+- `build.sh` 扫描 manifest，`scripts/gen_modules.py` 收集选中模块源码并生成 `build/.generated/GeneratedModules.swift` 注册表（构建产物，不入库）。打包时用 `--modules 01,03` 指定要包含的模块；`Core` 自动包含。
 - **能力契约**：`App/ToolkitModule.swift` 的 `ModuleCapabilities` 定义六项能力：`.menu`（`MenuSpec`）、`.settings`（`SettingsSpec`）、`.fileHandling`（`FileHandlingSpec`）、`.statusItem`（`StatusItemSpec`）、`.browserExtension`（`BrowserExtensionSpec`）、`.lifecycle`（`LifecycleSpec`）。模块声明哪些能力就提供哪些 spec；复合模块声明多项即可。
 - **⚠️ Spec 属性必须显式标注可选类型**：协议里所有 spec 都是 `XxxSpec?`，协议扩展给了默认 `nil` 实现。模块类里若写 `let settingsSpec = SettingsSpec {...}`（Swift 推断为非可选 `SettingsSpec`），**不会覆盖协议要求**，而是静默落到协议扩展的默认 `nil`，导致菜单/设置/图标/文件全部消失且无编译错误。必须写成 `let settingsSpec: SettingsSpec? = ...`。同理 `menuSpec`、`statusItemSpec`、`lifecycleSpec`、`fileHandlingSpec`、`browserExtensionSpec`。
 - **⚠️ 多能力查询**：`OptionSet.contains([.a, .b])` 要求「同时具备 a 和 b」，不是「任一」。`ModuleRegistry.modules(with:)` 内部统一用交集非空判断，单值和多值传入都正确；不要在别处直接用 `contains` 传多值。
 - **新增功能 = 加模块**：建目录 + `manifest.json` + 实现 `ToolkitModule` 的类（声明 `capabilities` 并提供对应 spec）。禁止为新增功能修改 `App/` 宿主代码；禁止在宿主里硬编码功能编号或类名。新增能力时先在 `ModuleCapabilities` 加一项，再在宿主侧补 consumer。
-- **功能编号**写在模块的 `manifest.json` 和模块类的 `code` 属性里（纯数字，如 `01`）；菜单与设置统一显示协议给出的 `displayCode`（带 # 前缀，如 `#01`）。#01–#09 已分配，新增顺延。
+- **功能编号**写在模块的 `manifest.json` 和模块类的 `code` 属性里（纯数字，如 `01`）；菜单与设置统一显示协议给出的 `displayCode`（带 # 前缀，如 `#01`）。#01–#06 已分配，新增顺延。模块内并列的独立功能用**子功能编号**（`#01-1`、`#02-3` 等），只在源码与文档里区分，UI 不显示子编号（菜单 / 设置只显示主编号 `#01` / `#02`），不影响 `code` / 排序 / 偏好键。
 - 文件类功能实现 `App/FileFeature.swift` 的 `FileFeature` 协议，在所属模块的 `FileHandlingSpec` 中提供，拖放容器自动列出。
-- **Safari 扩展内嵌**：`#08` 的 `.appex` 由 `build.sh` 编译后塞进 `Contents/PlugIns/`，工具箱自身即容器 App。签名分层：扩展 ad-hoc（Safari「允许未签名扩展」识别），容器用固定自签名证书。**容器绝对不能带 `com.apple.developer.web-extension` entitlement**——那是受限 entitlement，自签名带上会被系统拒绝启动（Launch failed 163）；本地开发靠 Safari 开发者设置里的「允许未签名扩展」开关，无需 Apple 开发者账号。选择性打包不含 `08` 时不内嵌。
+- **Safari 扩展内嵌**：`#05` 的 `.appex` 由 `build.sh` 编译后塞进 `Contents/PlugIns/`，工具箱自身即容器 App。签名分层：扩展 ad-hoc（Safari「允许未签名扩展」识别），容器用固定自签名证书。**容器绝对不能带 `com.apple.developer.web-extension` entitlement**——那是受限 entitlement，自签名带上会被系统拒绝启动（Launch failed 163）；本地开发靠 Safari 开发者设置里的「允许未签名扩展」开关，无需 Apple 开发者账号。选择性打包不含 `05` 时不内嵌。
 - **跨模块共用代码必须放 `Modules/Core/`**（如窗口操作 `WindowManager`、配置 `Preferences`、设置面板公共 UI `SettingsUI.swift`、菜单项工厂 `MenuItemFactory.swift`、DDC/按键/音频引擎 `DDCController` / `KeyMonitor` / `NativeLevel` / `AudioMonitor` / `MediaLevelService`）。禁止在 feature 模块间直接互相引用，否则选择性打包会编译失败。新增设置面板前先看 `SettingsUI.swift` 是否已有可复用组件（`NumberRow` / `PermissionStatusView` / `integerFormatter` / `settingsUnitNote`）。
-- **多路功能共用一套引擎时，用 Core 的运行时服务按能力开关隔离**：`MediaLevelService` 让 #03 亮度与 #04 音量共用 DDC/按键引擎，但通过 `start(brightnessAvailable:volumeAvailable:)` 登记本次构建包含哪些模块，再结合各自的 Preferences 开关决定接管哪些键。单独打包其中一路时，另一路的键放行给系统。新增同类拆分功能照此模式。
+- **多路功能共用一套引擎时，用 Core 的运行时服务按偏好开关隔离**：`MediaLevelService` 让 #02-1 亮度与 #02-3 音量共用 DDC/按键引擎；#02 模块一次 `start(brightnessAvailable: true, volumeAvailable: true)` 登记两条通道，再由各自 Preferences 开关决定是否接管对应键。未启用的通道放行给系统。新增同类拆分功能照此模式。
 - **每个模块目录都有自己的 `AGENT.md`**：进入某个模块前必须先读它，里面写清了该模块的编号、能力/spec、源文件职责、偏好键、核心算法、踩坑与验证方式。本文件只讲跨模块通用约定，模块细节以各自的 `AGENT.md` 为准。
 - 当前模块：
   - `Modules/Core/` — 公共基础（配置、窗口操作、忽略列表、通知、设置 UI、菜单工厂、DDC/按键/音频共享引擎），始终编译
-  - `Modules/AdaptiveCenter/`（#01）— 自适应居中
-  - `Modules/WindowReset/`（#02）— 复位窗口，复合模块：独立图标由宿主按 `.statusItem` 能力统一管理
-  - `Modules/BrightnessControl/`（#03）— 亮度控制（DDC 亮度 + 平滑渐变 + 家庭灯亮度跟随）
-  - `Modules/VolumeControl/`（#04）— 音量控制（DDC 音量 + 静音 + HomePod 恢复）
-  - `Modules/HAIntegration/`（#05）— 显示器接入 Home Assistant（MQTT，亮度含睡眠/唤醒 + 音量）
-  - `Modules/MacExitLock/`（#06）— 退出锁（拦截 ⌘Q）
-  - `Modules/PDFWidthAligner/`（#07）— PDF 宽度对齐（原生 PDFKit，零外部依赖）
-  - `Modules/SafariImageSaver/`（#08）— Safari Option+点击保存图片扩展
-  - `Modules/EjectLock/`（#09）— 推出键锁屏（长按 K380 等外接键盘推出键锁屏，自带独立 HID 监听）
+  - `Modules/WindowManagement/`（#01）— 窗口管理：#01-1 自适应居中 + #01-2 复位窗口，复合模块（独立图标由宿主按 `.statusItem` 能力统一管理）
+  - `Modules/DisplayManagement/`（#02）— 显示器管理：#02-1 亮度、#02-2 家庭灯跟随、#02-3 音量、#02-4 HomePod 恢复、#02-5 显示器接入 Home Assistant（MQTT，含睡眠/唤醒）
+  - `Modules/MacExitLock/`（#03）— 退出锁（拦截 ⌘Q）
+  - `Modules/PDFWidthAligner/`（#04）— PDF 宽度对齐（原生 PDFKit，零外部依赖）
+  - `Modules/SafariImageSaver/`（#05）— Safari Option+点击保存图片扩展
+  - `Modules/EjectLock/`（#06）— 推出键锁屏（长按 K380 等外接键盘推出键锁屏，自带独立 HID 监听）
 
 ## 2. 脱敏红线（必须遵守）
 

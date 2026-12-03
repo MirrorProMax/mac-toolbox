@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// #09 推出键锁屏。能力：菜单 + 设置 + 生命周期。
+/// #06 推出键锁屏。能力：菜单 + 设置 + 生命周期。
 /// 后台 HID 监听由 `EjectKeyLock` 实现，本模块负责开关、菜单与设置入口。
 final class EjectLockModule: ToolkitModule {
-    let code = "09"
+    let code = "06"
     let name = "推出键锁屏"
     let symbolName = "lock.circle"
     let summary = "长按外接键盘的推出键锁屏，时长默认 1 秒。"

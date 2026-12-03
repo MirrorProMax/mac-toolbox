@@ -22,9 +22,9 @@ enum Preferences {
     static let minimumWidthKey = "minimumWidth"
     /// 竖屏自适应开关。
     static let portraitAdaptiveKey = "portraitAdaptive"
-    /// 亮度控制（#03）开关：决定亮度键接管与亮度菜单项是否生效。
+    /// 亮度控制（#02-1）开关：决定亮度键接管与亮度菜单项是否生效。
     static let brightnessEnabledKey = "brightnessEnabled"
-    /// 家庭灯亮度跟随（#03 内）开关。需先配置快捷指令，默认关闭。
+    /// 家庭灯亮度跟随（#02-2）开关。需先配置快捷指令，默认关闭。
     static let homeLightFollowEnabledKey = "homeLightFollowEnabled"
     /// 读取目标灯亮度的快捷指令名称，该指令需输出一个 0~100 的数字。
     static let homeLightShortcutNameKey = "homeLightShortcutName"
@@ -44,14 +44,14 @@ enum Preferences {
     static let homeLightZeroToMaxKey = "homeLightZeroToMax"
     /// 跟随的目标显示器稳定键（EDID vendor-serial）；空 = 光标所在显示器。
     static let homeLightDisplayKey = "homeLightDisplayKey"
-    /// 音量控制（#04）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
+    /// 音量控制（#02-3）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
     static let volumeEnabledKey = "volumeEnabled"
-    /// 推出键锁屏（#09）开关：决定是否监听 K380 等外接键盘的推出键长按。
+    /// 推出键锁屏（#06）开关：决定是否监听 K380 等外接键盘的推出键长按。
     static let ejectLockEnabledKey = "ejectLockEnabled"
     /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
     static let ejectLockHoldKey = "ejectLockHoldMs"
-    // MARK: 显示器接入 HA（#05）
-    /// #05 显示器接入总开关：决定 MQTT 桥、Discovery 注册与命令监听是否运行。
+    // MARK: 显示器接入 HA（#02-5）
+    /// #02-5 显示器接入总开关：决定 MQTT 桥、Discovery 注册与命令监听是否运行。
     static let haEnabledKey = "haDisplayEnabled"
     /// MQTT broker 地址 / 端口（默认 1883，范围 1~65535）。
     static let haHostKey = "haBrokerHost"
@@ -63,17 +63,17 @@ enum Preferences {
     static let haTargetDisplayKey = "haTargetDisplayKey"
     /// 桥运行时阻止 Mac 空闲睡眠（默认开）：息屏后 HA 命令仍能送达。
     static let haKeepAwakeKey = "haKeepMacAwake"
-    /// 平滑变化开关（#02 窗口动画 / #03 亮度渐变共用）。
+    /// 平滑变化开关（#01-2 窗口动画 / #02-1 亮度渐变共用）。
     static let smoothAnimationKey = "smoothAnimation"
-    /// #02 平滑变换的每帧步长（逻辑像素）：语义 = **每条边缘**每帧移动的像素（用户约定），
+    /// #01-2 平滑变换的每帧步长（逻辑像素）：语义 = **每条边缘**每帧移动的像素（用户约定），
     /// 宽度变化平摊到两条边，宽度总变化为 2×步长/帧（chase 内部 ×2）。
-    /// 追上即停。默认 100，范围 1~100（越界回落 100）。与 #03 亮度无关（亮度按 DDC 单位追赶）。
+    /// 追上即停。默认 100，范围 1~100（越界回落 100）。与 #02-1 亮度无关（亮度按 DDC 单位追赶）。
     static let animationStepPxKey = "animationStepPx"
-    /// #01 离散居中（首次激活/跨屏/磁吸）的每帧步长（逻辑像素）。与 #02 的步长完全独立，
+    /// #01-1 离散居中（首次激活/跨屏/磁吸）的每帧步长（逻辑像素）。与 #01-2 的步长完全独立，
     /// 默认 100（居中要快，1px 会拖半天）。范围 0~1000（0 = 瞬移），越界回落 100。不作用于拖动跟手补偿。
     static let adaptiveCenterStepPxKey = "adaptiveCenterStepPx"
-    /// #01 离散居中的「居中动画」开关（默认开）：关闭后离散居中直接瞬移到目标，
-    /// 不启动 PositionChaser（#01 其余功能不受影响）。
+    /// #01-1 离散居中的「居中动画」开关（默认开）：关闭后离散居中直接瞬移到目标，
+    /// 不启动 PositionChaser（#01-1 其余功能不受影响）。
     static let adaptiveCenterAnimationKey = "adaptiveCenterAnimation"
     /// 触控板反馈强度档位（见 `HapticStrength`）。
     static let hapticStrengthKey = "hapticStrength"
@@ -220,10 +220,10 @@ enum Preferences {
         NotificationCenter.default.post(name: .toolboxBrightnessDidChange, object: nil)
     }
 
-    // MARK: - 拖放接收区域（#07）
+    // MARK: - 拖放接收区域（#04）
 
     /// 拖动文件时是否自动展开「拖入文件区域」（默认开启）。
-    /// 关闭后仍可点菜单「#07 · 拖入文件…」或拖到工具箱图标上手动展开。
+    /// 关闭后仍可点菜单「#04 · 拖入文件…」或拖到工具箱图标上手动展开。
     static let dropZoneAutoShowKey = "dropZoneAutoShow"
     static let dropZoneAutoShowDefault = true
     static var dropZoneAutoShow: Bool {
@@ -233,7 +233,7 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: dropZoneAutoShowKey)
     }
 
-    // MARK: - 家庭灯亮度跟随（#03 内）
+    // MARK: - 家庭灯亮度跟随（#02-2）
 
     static let homeLightFollowEnabledDefault = false
     static let homeLightMinDefault = 30
@@ -364,9 +364,9 @@ enum Preferences {
         NotificationCenter.default.post(name: .toolboxEjectLockDidChange, object: nil)
     }
 
-    // MARK: 显示器接入 HA（#05）
+    // MARK: 显示器接入 HA（#02-5）
 
-    /// #05 总开关（默认关闭）。
+    /// #02-5 总开关（默认关闭）。
     static var haEnabled: Bool {
         guard UserDefaults.standard.object(forKey: haEnabledKey) != nil else { return false }
         return UserDefaults.standard.bool(forKey: haEnabledKey)
@@ -399,7 +399,7 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: haKeepAwakeKey)
     }
 
-    /// #05 任一配置变化统一走这里：写 UserDefaults + 发通知，桥据此重连 / 停止。
+    /// #02-5 任一配置变化统一走这里：写 UserDefaults + 发通知，桥据此重连 / 停止。
     static func notifyHAConfigChanged() {
         NotificationCenter.default.post(name: .toolboxHADisplayDidChange, object: nil)
     }
@@ -416,23 +416,23 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: smoothAnimationKey)
     }
 
-    /// #02 平滑变换每帧步长的默认值（逻辑像素）。
+    /// #01-2 平滑变换每帧步长的默认值（逻辑像素）。
     static let animationStepPxDefault = 100
 
-    /// #02 平滑变换每帧步长（逻辑像素）。**0 = 不做过渡（瞬移）**（用户约定）；
+    /// #01-2 平滑变换每帧步长（逻辑像素）。**0 = 不做过渡（瞬移）**（用户约定）；
     /// 未设置、或超出 0~100 时回落到默认 100。
     static var animationStepPx: Int {
         let v = UserDefaults.standard.integer(forKey: animationStepPxKey)
         return (0...100).contains(v) ? v : animationStepPxDefault
     }
 
-    /// #01 离散居中每帧步长的默认值（逻辑像素）。
+    /// #01-1 离散居中每帧步长的默认值（逻辑像素）。
     static let adaptiveCenterStepPxDefault = 100
 
-    /// #01「居中动画」开关的默认值（默认开启）。
+    /// #01-1「居中动画」开关的默认值（默认开启）。
     static let adaptiveCenterAnimationDefault = true
 
-    /// #01「居中动画」开关（默认开启；键未写入过时按默认值处理；用户显式关闭过则保持关闭）。
+    /// #01-1「居中动画」开关（默认开启；键未写入过时按默认值处理；用户显式关闭过则保持关闭）。
     /// 关闭时离散居中直接瞬移到目标，不启动 PositionChaser。
     static var adaptiveCenterAnimation: Bool {
         guard UserDefaults.standard.object(forKey: adaptiveCenterAnimationKey) != nil else {
@@ -441,7 +441,7 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: adaptiveCenterAnimationKey)
     }
 
-    /// #01 离散居中每帧步长（逻辑像素）。**0 = 不做过渡（瞬移）**（用户约定）；
+    /// #01-1 离散居中每帧步长（逻辑像素）。**0 = 不做过渡（瞬移）**（用户约定）；
     /// 未设置、或超出 0~1000 时回落到默认 100。
     static var adaptiveCenterStepPx: Int {
         let v = UserDefaults.standard.integer(forKey: adaptiveCenterStepPxKey)

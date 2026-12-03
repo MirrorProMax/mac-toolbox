@@ -47,7 +47,7 @@ final class MenuBarController: NSObject {
     }
 
     private func configureButton() {
-        // 注册菜单 / 模块触发展开接收区域的入口（如点 #07）。
+        // 注册菜单 / 模块触发展开接收区域的入口（如点 #04）。
         DropZoneOpener.shared.show = { [weak self] in
             guard let self else { return }
             self.collector.show(anchor: self.statusItem.button)
@@ -116,7 +116,7 @@ final class MenuBarController: NSObject {
                     menu.addItem(parent)
                 }
             } else if module.capabilities.contains(.fileHandling) {
-                // 文件处理类模块（如 #07）：点它直接展开图标下方的文件接收区域。
+                // 文件处理类模块（如 #04）：点它直接展开图标下方的文件接收区域。
                 let item = NSMenuItem(title: "\(module.displayCode)  \(module.name) · 拖入文件…",
                                       action: #selector(showDropZone), keyEquivalent: "")
                 item.target = self

@@ -1,5 +1,5 @@
 {
-  "code": "09",
+  "code": "06",
   "name": "推出键锁屏",
   "symbol": "lock.circle",
   "summary": "长按外接键盘（如 K380）的推出键锁屏，时长默认 1 秒。",

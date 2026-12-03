@@ -411,9 +411,9 @@ struct WindowManager {
         @objc func tick(_ link: CADisplayLink) { onTick?(link) }
     }
 
-    /// #02 窗口几何的「目标 / 实际」状态机 + 独立推进器（chaser）。
+    /// #01-2 窗口几何的「目标 / 实际」状态机 + 独立推进器（chaser）。
     ///
-    /// 模型（与 #03 亮度控制同构）：
+    /// 模型（与 #02-1 亮度控制同构）：
     /// - `targetAX`（目标）：菜单栏触发时一次性定义，chaser 运行期间**只读不变**。
     /// - `actualAX`（实际）：chaser 独占推进的当前帧，每个 tick 向目标逼近，写入 AX。
     /// - chaser **只在变换期间存在**：displayLink 每帧推进一次实际帧；实际帧追上目标后
@@ -524,7 +524,7 @@ struct WindowManager {
         chaser.onFinish?(settled)
     }
 
-    /// 为逐帧写入创建一个低超时（20ms）的「写专用元素」，#02 FrameChaser 与 #01 PositionChaser 共用。
+    /// 为逐帧写入创建一个低超时（20ms）的「写专用元素」，#01-2 FrameChaser 与 #01-1 PositionChaser 共用。
     ///
     /// 根治卡顿的核心：AX 写入是同步跨进程 IPC，元素默认继承全局消息超时（可达数秒）；目标 App
     /// 主线程一忙，逐帧写入就会拖住 displayLink 的 tick，帧间隔忽长忽短。按 SDK 头文件语义，
@@ -594,7 +594,7 @@ struct WindowManager {
     /// 距离收窄自然衰减（每帧走剩余的 25%，指数收敛），结束前有一段肉眼可见的减速。
     /// 仍不依赖时间：同一帧距下的轨迹只由剩余距离决定，跳帧不损失轨迹精度。
     /// 最小步长固定 1px（用户约定）：减速段的下限，防止极近距离时一帧走不到、
-    /// 又够不着吸附线的停滞。#02（FrameChaser）与 #01（PositionChaser）共用本函数。
+    /// 又够不着吸附线的停滞。#01-2（FrameChaser）与 #01-1（PositionChaser）共用本函数。
     private static func advance(_ current: CGFloat, toward target: CGFloat,
                                 step: CGFloat) -> (value: CGFloat, reached: Bool) {
         let diff = target - current
@@ -682,11 +682,11 @@ struct WindowManager {
         chaser.onFinish?(settled)
     }
 
-    // MARK: - #01 离散居中的平滑推进（独立 chaser，与 #02 完全隔离）
+    // MARK: - #01-1 离散居中的平滑推进（独立 chaser，与 #01-2 完全隔离）
 
-    /// #01 离散居中（首次激活/跨屏/磁吸）专用的推进器：**只写位置、绝不写尺寸**。
-    /// 与 #02 的 `FrameChaser` 是两套独立实例、独立生命周期——#02 的 finish 不会碰它，
-    /// 反之亦然（用户反复强调 #01/#02 逻辑要拆干净）。模型与 #02 相同：触发时瞬间设定
+    /// #01-1 离散居中（首次激活/跨屏/磁吸）专用的推进器：**只写位置、绝不写尺寸**。
+    /// 与 #01-2 的 `FrameChaser` 是两套独立实例、独立生命周期——#01-2 的 finish 不会碰它，
+    /// 反之亦然（用户反复强调 #01-1/#01-2 逻辑要拆干净）。模型与 #01-2 相同：触发时瞬间设定
     /// 目标位置，本 chaser 每帧把「实际位置」朝目标推进 stepPx 像素，追上即停、后台归零。
     private final class PositionChaser {
         let window: AXUIElement
@@ -711,7 +711,7 @@ struct WindowManager {
             self.window = window
             self.writer = writer
             self.currentAX = flipY(frame).origin
-            // 目标帧保持原尺寸，仅把中心移到锚点（与 #01 瞬移版 moveToCenter 同一算法）。
+            // 目标帧保持原尺寸，仅把中心移到锚点（与 #01-1 瞬移版 moveToCenter 同一算法）。
             let target = CGRect(x: center.x - frame.width / 2,
                                 y: center.y - frame.height / 2,
                                 width: frame.width, height: frame.height)
@@ -729,13 +729,13 @@ struct WindowManager {
         }
     }
 
-    /// 当前 #01 离散居中 chaser。与 `activeChaser`（#02）互不干扰。
+    /// 当前 #01-1 离散居中 chaser。与 `activeChaser`（#01-2）互不干扰。
     private static var activePositionChaser: PositionChaser?
 
-    /// #01 专用：触发一次离散居中——瞬间设定目标位置，chaser 按 stepPx/帧把窗口对齐过去。
+    /// #01-1 专用：触发一次离散居中——瞬间设定目标位置，chaser 按 stepPx/帧把窗口对齐过去。
     /// - 只写位置、保持尺寸；不在本函数阻塞、不读屏幕（chaser 内渐进推进）。
     /// - `abortIf` 返回 true（用户按下鼠标）时立即让位，不写终帧、不回调。
-    /// - 完成回调 `onFinish` 给目标帧，供 #01 同步轮询状态（避免中间帧污染判定）。
+    /// - 完成回调 `onFinish` 给目标帧，供 #01-1 同步轮询状态（避免中间帧污染判定）。
     static func smoothCenter(_ window: AXUIElement, frame: CGRect, to center: CGPoint,
                              stepPx: CGFloat, abortIf: @escaping () -> Bool,
                              onFinish: @escaping (CGRect) -> Void) {
@@ -763,20 +763,20 @@ struct WindowManager {
         link.add(to: .main, forMode: .common)
     }
 
-    /// #01 的 chaser 是否正在移动这扇窗口（poll 据此整轮让路，避免中间帧污染布局判定）。
+    /// #01-1 的 chaser 是否正在移动这扇窗口（poll 据此整轮让路，避免中间帧污染布局判定）。
     static func isCentering(_ window: AXUIElement) -> Bool {
         guard let chaser = activePositionChaser else { return false }
         return CFEqual(chaser.window, window)
     }
 
-    /// 立即停止 #01 的 chaser（关闭 #01 / 用户重新拖动 / 中途 re-trigger 时调用）。
+    /// 立即停止 #01-1 的 chaser（关闭 #01-1 / 用户重新拖动 / 中途 re-trigger 时调用）。
     static func stopCentering() {
         activePositionChaser?.stop()
         activePositionChaser = nil
     }
 
-    /// #01 chaser 的单帧：先判 abort（用户接管则让位）→ 按 stepPx 推进位置 → 去重写 →
-    /// 追上则终帧同步写并回调。写频上限 60Hz、20ms 低超时写元素，机制同 #02。
+    /// #01-1 chaser 的单帧：先判 abort（用户接管则让位）→ 按 stepPx 推进位置 → 去重写 →
+    /// 追上则终帧同步写并回调。写频上限 60Hz、20ms 低超时写元素，机制同 #01-2。
     private static func stepCentering(_ chaser: PositionChaser, _ link: CADisplayLink) {
         if chaser.abortIf() {
             Diag.log("adaptiveCenter chaser ABORT (pointer held)")

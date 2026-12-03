@@ -7,33 +7,33 @@
 - `manifest.json`：`code = "00"`、`kind = "core"`、`moduleClass = null`、`resources = []`。
 - `kind = "core"` 的模块由 `scripts/gen_modules.py` **无条件加入编译**，`--modules` 参数无法关闭它；不要在这里放只给某个功能用的东西。
 - `sources` 是编译白名单（19 个文件）：**新增本目录的 Swift 文件必须同时登记到 `manifest.json` 的 `sources`**，否则不会参与编译。
-- 硬约束：**feature 模块之间禁止互相 import**。任何两个以上功能共用的代码必须下沉到这里（例如 #03 亮度与 #04 音量共用的 DDC/按键/音频引擎）。
+- 硬约束：**feature 模块之间禁止互相 import**。任何两个以上功能共用的代码必须下沉到这里（例如 #02-1 亮度与 #02-3 音量共用的 DDC/按键/音频引擎）。
 - 宿主不 import 本目录的类，但会调用本目录的 `Preferences`、`IgnoredAppsStore`、`MenuItemFactory`、`WindowManager` 等；改这些公开 API 要同步检查 `App/`。
-- 菜单里的「开关项」统一用 `NSMenuItem.toggle`：勾选靠 `state` 显示在菜单最左侧，标题只写「已开启 / 已关闭」。**任何模块都不要在标题里手打 `✓`**，否则勾选位置与 #01/#02 不一致。
+- 菜单里的「开关项」统一用 `NSMenuItem.toggle`：勾选靠 `state` 显示在菜单最左侧，标题只写「已开启 / 已关闭」。**任何模块都不要在标题里手打 `✓`**，否则勾选位置与 #01-1/#01-2 不一致。
 
 ## 2. 文件职责表
 
 | 文件 | 职责 | 谁在用 |
 | --- | --- | --- |
 | `Preferences.swift` | 所有 UserDefaults 键、默认值、读取器与写入器；忽略列表/窗口模式等类型定义 | 全部模块 + 宿主 |
-| `Notifications.swift` | 4 个 `Notification.Name` 常量 | #01/#02/#03/#04 + 宿主 |
-| `WindowManager.swift` | AX 窗口中心化布局核心：取焦点窗口、目标帧计算、写位置/尺寸、平滑动画 | #01 #02 及宿主 |
+| `Notifications.swift` | 4 个 `Notification.Name` 常量 | #01-1/#01-2/#02-1/#02-3 + 宿主 |
+| `WindowManager.swift` | AX 窗口中心化布局核心：取焦点窗口、目标帧计算、写位置/尺寸、平滑动画 | #01-1 #01-2 及宿主 |
 | `StageManagerDetector.swift` | 判断 macOS 台前调度是否开启 | `Preferences.effectiveMargin` |
-| `IgnoredAppsStore.swift` | 忽略 App 列表的单例模型（`ObservableObject`），增删改查与持久化 | 设置 UI、#01、#02 |
-| `IgnoredAppsSection.swift` | 忽略列表的共享 SwiftUI 组件（按功能取 `IgnoreFeature`） | #01 #02 #06 的设置面板 |
+| `IgnoredAppsStore.swift` | 忽略 App 列表的单例模型（`ObservableObject`），增删改查与持久化 | 设置 UI、#01-1、#01-2 |
+| `IgnoredAppsSection.swift` | 忽略列表的共享 SwiftUI 组件（按功能取 `IgnoreFeature`） | #01-1 #01-2 #03 的设置面板 |
 | `SettingsUI.swift` | `NumberRow` / `integerFormatter` / `settingsUnitNote` / `PermissionStatusView` | 所有设置面板 |
-| `MenuItemFactory.swift` | `NSMenuItem.info(_:)` / `.action(_:target:action:)` / `.toggle(_:isOn:target:action:toolTip:)` 工厂 | #01 #02 #03 #06 #04 #05 菜单 |
-| `DebugLog.swift` | HID 原始上报与跳档日志（`/tmp/media_assistant_hid_events.log`，上限 256KB 自动清） | #03 #04 按键引擎 |
-| `Diag.swift` | `os_log` 诊断（subsystem `com.example.mactoolkit.windowresetter`）+ 窗口 PID/CG 帧匹配 | #01 #02 |
-| `DDCController.swift` | 纯 IOKit DDC/CI：IOAVService I2C 读写、EDID 配对、VCP 读写 | #03 #04 |
-| `DisplayResolver.swift` | 光标所在显示器 → `CGDirectDisplayID` / 名称 | #03 #04 菜单与监听 |
-| `DisplayAudioGate.swift` | 判断默认音频输出是否为当前显示器（HDMI/DP 回传），纯函数 `matches` 可自测 | #04 |
-| `NativeLevel.swift` | 16 档逻辑模型、档位持久化、亮度逐整数步进渐变、静音恢复、按百分比直写 | #03 #04 |
-| `LevelKeyEngine.swift` | 按键手感：单击 ±1、连发节奏、按下瞬间锁定目标显示器、到顶停写 | #03 #04 |
-| `KeyMonitor.swift` | CGEventTap 捕获 Apple 键盘亮度/音量/静音键（keycode 144/145/160/161/158） | #03 #04 |
-| `HIDKeyMonitor.swift` | IOHIDManager 捕获 K380 等 Consumer Control 键（usage 0x6F/0x70/0xE9/0xEA/0xE2） | #03 #04 |
-| `AudioMonitor.swift` | HomePod「仅恢复型」状态机 + 唤醒/解锁延迟检查 | #04 |
-| `MediaLevelService.swift` | #03/#04 双通道统一运行时：`start(brightnessAvailable:volumeAvailable:)` / `reconfigure()` / 菜单动作 | #03 #04 + 宿主 |
+| `MenuItemFactory.swift` | `NSMenuItem.info(_:)` / `.action(_:target:action:)` / `.toggle(_:isOn:target:action:toolTip:)` 工厂 | #01-1 #01-2 #02-1 #03 #02-3 #02-5 菜单 |
+| `DebugLog.swift` | HID 原始上报与跳档日志（`/tmp/media_assistant_hid_events.log`，上限 256KB 自动清） | #02-1 #02-3 按键引擎 |
+| `Diag.swift` | `os_log` 诊断（subsystem `com.example.mactoolkit.windowresetter`）+ 窗口 PID/CG 帧匹配 | #01-1 #01-2 |
+| `DDCController.swift` | 纯 IOKit DDC/CI：IOAVService I2C 读写、EDID 配对、VCP 读写 | #02-1 #02-3 |
+| `DisplayResolver.swift` | 光标所在显示器 → `CGDirectDisplayID` / 名称 | #02-1 #02-3 菜单与监听 |
+| `DisplayAudioGate.swift` | 判断默认音频输出是否为当前显示器（HDMI/DP 回传），纯函数 `matches` 可自测 | #02-3 |
+| `NativeLevel.swift` | 16 档逻辑模型、档位持久化、亮度逐整数步进渐变、静音恢复、按百分比直写 | #02-1 #02-3 |
+| `LevelKeyEngine.swift` | 按键手感：单击 ±1、连发节奏、按下瞬间锁定目标显示器、到顶停写 | #02-1 #02-3 |
+| `KeyMonitor.swift` | CGEventTap 捕获 Apple 键盘亮度/音量/静音键（keycode 144/145/160/161/158） | #02-1 #02-3 |
+| `HIDKeyMonitor.swift` | IOHIDManager 捕获 K380 等 Consumer Control 键（usage 0x6F/0x70/0xE9/0xEA/0xE2） | #02-1 #02-3 |
+| `AudioMonitor.swift` | HomePod「仅恢复型」状态机 + 唤醒/解锁延迟检查 | #02-3 |
+| `MediaLevelService.swift` | #02-1/#02-3 双通道统一运行时：`start(brightnessAvailable:volumeAvailable:)` / `reconfigure()` / 菜单动作 | #02-1 #02-3 + 宿主 |
 
 ## 3. Preferences：关键键与默认值（改前必读）
 
@@ -42,11 +42,11 @@
 | 键常量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `stageManagerDetectKey` / `marginKey` | `true` / `245` | 台前调度预留；`effectiveMargin` 由开关 + 系统状态共同决定，允许显式 0 |
-| `windowResetKey` / `adaptiveCenterKey` | `true` / `true` | #02 独立按钮显示、#01 后台监听 |
+| `windowResetKey` / `adaptiveCenterKey` | `true` / `true` | #01-2 独立按钮显示、#01-1 后台监听 |
 | `narrowWidthSourceKey` / `minimumWidthKey` | `.halfScreenWidth`(0) / `1710` | 窄窗口模式与最小宽度保底 |
 | `portraitAdaptiveKey` | `false` | 高>宽时优先竖屏布局 |
-| `brightnessEnabledKey` / `volumeEnabledKey` | `true` / `true` | #03/#04 通道开关 |
-| `homeLightFollowEnabledKey` | `false` | #03 内家庭灯跟随，需先配置快捷指令才打开 |
+| `brightnessEnabledKey` / `volumeEnabledKey` | `true` / `true` | #02-1/#02-3 通道开关 |
+| `homeLightFollowEnabledKey` | `false` | #02-2 家庭灯跟随，需先配置快捷指令才打开 |
 | `homeLightShortcutNameKey` / `homeLightDisplayKey` | `""` / `""` | 读取灯亮度的快捷指令名；目标显示器 stableKey，空 = 光标所在 |
 | `homeLightMinKey` / `homeLightMaxKey` | `30` / `100` | 灯亮度映射区间（百分比） |
 | `homeDisplayMinKey` / `homeDisplayMaxKey` | `0` / `100` | 显示器亮度映射区间（百分比） |
@@ -54,18 +54,18 @@
 | `homeLightZeroToMaxKey` | `true` | 灯亮度为 0 时显示器反而恢复最大亮度（关灯＝白天＝最亮） |
 | `homeLightPollEnabledKey` | `false` | 低频兜底轮询开关，默认关（避免菜单栏快捷指令提示） |
 | `homeLightPollKey` | `10000`ms | 兜底轮询间隔，clamp 1000~60000 |
-| `dropZoneAutoShowKey` | `true` | #07 拖动文件时自动展开接收区域；关后仍可菜单 #07 / 拖到图标展开 |
-| `smoothAnimationKey` | `true` | **#02 窗口动画与 #03 亮度渐变共用**的平滑开关 |
-| `animationStepPxKey` | `100`px | **仅 #02**：每帧步长（每条边缘每帧移动的像素，chase 内部 ×2），范围 0~100，**0 = 瞬移**，越界回落 100。无时长键（`animationDurationKey` 2026-12-02 删除） |
-| `adaptiveCenterStepPxKey` | `100`px | **仅 #01 离散居中**（首次激活/跨屏/磁吸）：PositionChaser 每帧推进的逻辑像素（纯位置 1:1，不 ×2），范围 0~1000，**0 = 瞬移**。与 #02 步长完全独立（见 Core/WindowManager 两套 chaser） |
-| `adaptiveCenterAnimationKey` | `true` | **仅 #01 离散居中的「居中动画」开关**：关闭后离散居中直接瞬移到目标（不启动 PositionChaser），#01 其余功能不受影响 |
-| `hapticStrengthKey` | `.light`(0) | #01 磁吸震动，默认轻；`HapticStrength` rawValue 是持久化契约不可改 |
+| `dropZoneAutoShowKey` | `true` | #04 拖动文件时自动展开接收区域；关后仍可菜单 #04 / 拖到图标展开 |
+| `smoothAnimationKey` | `true` | **#01-2 窗口动画与 #02-1 亮度渐变共用**的平滑开关 |
+| `animationStepPxKey` | `100`px | **仅 #01-2**：每帧步长（每条边缘每帧移动的像素，chase 内部 ×2），范围 0~100，**0 = 瞬移**，越界回落 100。无时长键（`animationDurationKey` 2026-12-02 删除） |
+| `adaptiveCenterStepPxKey` | `100`px | **仅 #01-1 离散居中**（首次激活/跨屏/磁吸）：PositionChaser 每帧推进的逻辑像素（纯位置 1:1，不 ×2），范围 0~1000，**0 = 瞬移**。与 #01-2 步长完全独立（见 Core/WindowManager 两套 chaser） |
+| `adaptiveCenterAnimationKey` | `true` | **仅 #01-1 离散居中的「居中动画」开关**：关闭后离散居中直接瞬移到目标（不启动 PositionChaser），#01-1 其余功能不受影响 |
+| `hapticStrengthKey` | `.light`(0) | #01-1 磁吸震动，默认轻；`HapticStrength` rawValue 是持久化契约不可改 |
 | `ignoreResetAreaKey` / `ignoreAdaptiveCenterAreaKey` | `240000` | 两功能各自独立的面积阈值（≤ 阈值跳过，0 = 不启用） |
-| `snapRatioPercentKey` | `8` | #01 中心磁吸范围占可见区宽/高的百分比，clamp 1~20 |
+| `snapRatioPercentKey` | `8` | #01-1 中心磁吸范围占可见区宽/高的百分比，clamp 1~20 |
 | `ignoredAppsKey` | 见下 | `[IgnoredApp]` JSON；默认含 iPhone 镜像 `com.apple.ScreenContinuity`，仅勾 `skipReset` |
 
 - 派生读取：`effectiveMargin`、`narrowWidth(for:)`、`windowAreaThreshold(for:)`、`snapRatio`、`ignoredApp(for:)`。
-- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`、`setHomeLightFollowEnabled`/`setHomeLightShortcutName`/`setHomeLightPollEnabled`→`.toolboxHomeLightFollowDidChange`（配置/兜底轮询开关变化后立刻重载）；**`setAdaptiveCenter` 不发通知**，由 #01 模块自己发 `.toolboxAdaptiveCenterDidChange`。
+- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`、`setHomeLightFollowEnabled`/`setHomeLightShortcutName`/`setHomeLightPollEnabled`→`.toolboxHomeLightFollowDidChange`（配置/兜底轮询开关变化后立刻重载）；**`setAdaptiveCenter` 不发通知**，由 #01-1 模块自己发 `.toolboxAdaptiveCenterDidChange`。
 - 持久化键格式是兼容契约，不可改：`windowMode.<bundleID>`、`effectiveFrame.<mode>.<bundleID>`（值 `"x,y,w,h"`）、`NativeLevel.<channel>.<stableKey>`（stableKey = `"%04X-%08X"` vendor+serial）。
 - 迁移：旧键 `minimumWindowArea` 保留不删（便于回滚）；两新键各自判断「已存在（含显式 0）不动」；`ignoredApps` 显式空数组必须保持为空；读取按 Bundle ID 去重。
 - 类型：`NarrowWidthSource`(0/1)、`WindowMode`(0/1，rawValue 不可改)、`HapticStrength`(0/1/2 → pattern `.alignment/.generic/.levelChange`，脉冲 1/2/2)、`IgnoredApp: Codable`（两个 bool 为 true = 对应功能不生效）、`IgnoreFeature`(.reset/.adaptiveCenter/...)。
@@ -73,11 +73,11 @@
 
 ## 4. 关键机制
 
-### WindowManager（#01/#02 共用）
-- 主入口 `adjustCurrentWindow()`（#02 点图标）、`targetFrame(for:frame:visible:screen:margin:)`（记忆模式目标布局）、`applyLayout(_:to:mode:bundleID:)`。
+### WindowManager（#01-1/#01-2 共用）
+- 主入口 `adjustCurrentWindow()`（#01-2 点图标）、`targetFrame(for:frame:visible:screen:margin:)`（记忆模式目标布局）、`applyLayout(_:to:mode:bundleID:)`。
 - 读：`focusedWindow()`、`getFrame()`、`readStableFrame`（同步阻塞、0.8s/25ms，**只用于显式动作**，禁止进 60ms 轮询）。
-- 写：`setPosition`（#01 自适应居中只用它，永不写尺寸）；`setFrame` / 动画里的 `writeAXSize` 只由 #02 复位使用。**没有 `setVerticalFill` / `setHorizontalFill`**（贴边补齐已移除，它曾把窗口拉到上下/左右铺满）。
-- **平滑动画 = 目标 / 实际分离 + 独立 chaser + 像素步长缓出曲线（2026-12-02 定稿，2026-12-03 步长拆分试验中）**：触发时 `setTarget()` 只定义几何目标（`FrameChaser.targetAX`，只读）和用户步长（`stepPx`，`Preferences.animationStepPx` 默认 100px，范围 0~100，0 = 瞬移），`FrameChaser.actualAX` 由 chaser 独占推进（初值=起点）。**步长拆分（用户试验参数）：size 每帧推进 stepPx（宽度总变化 = stepPx），position 每帧至多 2×stepPx**——平移段两缘同步快速对齐、尺寸展开放慢，缩小左上/右下两缘观感速度差；稳态下位置每帧只需 stepPx/2 跟随尺寸收敛，2× 上限让位置始终先到位。**每个有效帧用 `advance()` 推进——不按时间。`advance()` 是缓出（ease-out）曲线：远端全速巡航，剩余距离进入收尾区（< step）后步长按剩余距离的 1/4 指数衰减，最小步长固定 1px、剩余 ≤1px 吸附到目标**（线性模型终点「最后一帧突然停住」；缓出让结束前有一段肉眼可见的减速）。#02 与 #01 共用此 `advance()`（#01 是纯位置移动、步长 1:1，不 ×2）。`chase()` 单帧推进 + 去重写 AX，`finishChasing()` 四边追上后 `stop()`（displayLink invalidate + 引用清空，`activeChaser=nil`）→ **后台归零，直到下一次触发新建 chaser**。`chaserState()` 供诊断读当前目标/实际。中途再次触发先 `finishActiveChaser()` 把实际跳到目标，避免中间帧污染布局判定。**不要再退回「按时间插值」或「触发者每帧自己算插值」的写法。**
+- 写：`setPosition`（#01-1 自适应居中只用它，永不写尺寸）；`setFrame` / 动画里的 `writeAXSize` 只由 #01-2 复位使用。**没有 `setVerticalFill` / `setHorizontalFill`**（贴边补齐已移除，它曾把窗口拉到上下/左右铺满）。
+- **平滑动画 = 目标 / 实际分离 + 独立 chaser + 像素步长缓出曲线（2026-12-02 定稿，2026-12-03 步长拆分试验中）**：触发时 `setTarget()` 只定义几何目标（`FrameChaser.targetAX`，只读）和用户步长（`stepPx`，`Preferences.animationStepPx` 默认 100px，范围 0~100，0 = 瞬移），`FrameChaser.actualAX` 由 chaser 独占推进（初值=起点）。**步长拆分（用户试验参数）：size 每帧推进 stepPx（宽度总变化 = stepPx），position 每帧至多 2×stepPx**——平移段两缘同步快速对齐、尺寸展开放慢，缩小左上/右下两缘观感速度差；稳态下位置每帧只需 stepPx/2 跟随尺寸收敛，2× 上限让位置始终先到位。**每个有效帧用 `advance()` 推进——不按时间。`advance()` 是缓出（ease-out）曲线：远端全速巡航，剩余距离进入收尾区（< step）后步长按剩余距离的 1/4 指数衰减，最小步长固定 1px、剩余 ≤1px 吸附到目标**（线性模型终点「最后一帧突然停住」；缓出让结束前有一段肉眼可见的减速）。#01-2 与 #01-1 共用此 `advance()`（#01-1 是纯位置移动、步长 1:1，不 ×2）。`chase()` 单帧推进 + 去重写 AX，`finishChasing()` 四边追上后 `stop()`（displayLink invalidate + 引用清空，`activeChaser=nil`）→ **后台归零，直到下一次触发新建 chaser**。`chaserState()` 供诊断读当前目标/实际。中途再次触发先 `finishActiveChaser()` 把实际跳到目标，避免中间帧污染布局判定。**不要再退回「按时间插值」或「触发者每帧自己算插值」的写法。**
   - `NSScreen.displayLink` + `CADisplayLink`；部署目标 macOS 14.0 下限即为此。`smootherstep` 已删除（步长模型不用）。
   - **写专用元素 + 20ms 消息超时（根治卡顿）**：AX 写入是同步跨进程 IPC，元素默认继承全局消息超时（可达数秒）；目标 App 主线程一忙，displayLink 的 tick 被单次写入拖住几十~几百 ms → 帧间隔忽长忽短。`setTarget()` 里按 pid 新建独立元素（`AXUIElementCreateApplication` + `kAXFocusedWindowAttribute`，先与原窗口帧比对容差 1pt 防焦点切换写错窗口），`AXUIElementSetMessagingTimeout(candidate, 0.02)` 压到 20ms（头文件：超时只作用于该元素实例、必须为正数，0=回退全局），写入发完即走、错误码忽略，消息仍会送达执行。逐帧写只走 `writer`；读与终帧 `setFrame` 仍走 `window`（默认超时，可靠）。
   - **写频上限 60 次/秒**：ProMotion 120Hz 下 displayLink 每 tick 都写会超出目标 App 的 AX 处理能力而积压。距上次写入 <1/61s 的 tick 直接跳过（不推进、不写）；步长按「有效帧」计，跳帧只是少走一步。所以**总时长 = 需要移动的距离 ÷ 步长 ÷ 60Hz**，与刷新率无关。
@@ -88,9 +88,9 @@
   - `onFinish` 闭包签名是 `((CGRect) -> Void)?`，参数是落定帧，供 `applyFrame` 记忆有效布局；`setTarget` 的步长非法/无屏兜底分支也要把该帧传回。
 - Cocoa↔AX 的 y 翻转用 `NSScreen.screens[0]` 高度；`isCenterAligned` 门禁必须放最外层（窄模式 `byAspect` 是 `||` 兜底）。
 
-### DDC / 按键 / 音频（#03/#04 共用）
+### DDC / 按键 / 音频（#02-1/#02-3 共用）
 - `DDCController`：私有 `@_silgen_name` 调 IOAVService；排除内建屏；chip 地址 0x37，MCDP29XX 用 0xB7；VCP `0x10` 亮度、`0x62` 音量；`setVCP` 读→clamp→写→回读，`writeVCPOnly` 单次写供高频动画/连发；串行 queue；回复校验失败重试一次。
-- `NativeLevel`：16 档（0=全灭/静音，默认 8）；`ddcValue` 1~15 取区间中点、16 对齐满值；亮度走「目标值 + 实际值」匀速追赶模型（见下）；音量永远瞬时写。`setLevel`（档位）与 `setPercent`（0~100 连续百分比，#03 家庭灯跟随用）都汇入 `writeValue`，**不要再抄一份动画逻辑**；`setPercent` 同步档位缓存但写入不量化到 16 档。
+- `NativeLevel`：16 档（0=全灭/静音，默认 8）；`ddcValue` 1~15 取区间中点、16 对齐满值；亮度走「目标值 + 实际值」匀速追赶模型（见下）；音量永远瞬时写。`setLevel`（档位）与 `setPercent`（0~100 连续百分比，#02-2 家庭灯跟随用）都汇入 `writeValue`，**不要再抄一份动画逻辑**；`setPercent` 同步档位缓存但写入不量化到 16 档。
   - **「目标值 + 实际值」匀速追赶，不要改回时间插值动画**：`targetValues` 只被 `writeValue` 推进（按键连发 / 灯跟随都只是把目标推远，不重启任何动画），`actualValues` 由常驻 `chaserTimer`（全实例唯一，每 20ms 一 tick）匀速向目标移动 1 个 DDC 单位，追上即停。匀速 = 每步真实改变亮度，没有死区；连发不重启循环，节奏恒定不抖。20ms 是 DDC 安全写入下限（过密会让背光去抖失效反而闪烁）。历史上踩过的坑：`smootherstep` 插值 + `round()` 首尾增量不足 1 被抹成重复写入 → 「按了没反应突然跳变」；改成逐整数步进后仍因连发反复重启动画而抖 → 最终定型为本模型。写失败保留旧实际值，下一步按绝对方向逼近不受影响。
 - `LevelKeyEngine`：单击立即 ±1，连发间隔 140ms→50ms 递减，`newPressGap=0.45s`、`releaseTimeout=1.5s`（K380 长按只发按下/抬起各一次），按下瞬间锁定目标显示器，到顶/到底停写。
 - `KeyMonitor` / `HIDKeyMonitor`：`enabledChannels` 是放行开关，未启用通道事件放行给系统（CGEvent 路径返回原 event，HID 路径直接 return）；音量键还需过 `DisplayAudioGate.isDisplayOutput` 双重门槛。
@@ -98,7 +98,7 @@
 
 ### MediaLevelService（多路隔离的唯一收口）
 - `start(brightnessAvailable:, volumeAvailable:)` 两个标志用 `||` 取并集；`reconfigure()` 算 `available && Preferences.xxxEnabled` → `enabledChannels` 同时赋给两个 monitor；`AudioMonitor` 只在音量通道启用时启动。
-- 单独打包 #03 或 #04 时，另一路的键必须放行给系统。**不要**简化成单个「媒体总开关」或无条件 start。
+- 合并后由 #02 模块一次登记两条通道，未启用的那一路键必须放行给系统。**不要**简化成忽略偏好开关的「媒体总开关」或无条件接管。
 
 ## 5. 不可随意改动 / 踩坑清单
 
@@ -113,6 +113,6 @@
 ## 6. 修改指引与验证
 
 - 改公共偏好/类型 → 全局搜索该键的所有读写点，确认默认值、clamp、通知、持久化格式一致。
-- 改窗口/DDC/按键引擎 → 在真实硬件上验证：#02 平滑复位、#01 居中与震动、#03 亮度渐变、#04 HomePod 切回；看菜单信息行与 `/tmp/mactoolkit_media_status.txt`（每 2s 刷新）。
-- 编译验证：`./build.sh --modules all`，以及 `--modules 01,06`、`03`、`04`、`03,04` 等组合必须 0 error/0 warning（验证 Core 无 feature 交叉引用）。
+- 改窗口/DDC/按键引擎 → 在真实硬件上验证：#01-2 平滑复位、#01-1 居中与震动、#02-1 亮度渐变、#02-3 HomePod 切回；看菜单信息行与 `/tmp/mactoolkit_media_status.txt`（每 2s 刷新）。
+- 编译验证：`./build.sh --modules all`，以及 `--modules 01`、`02`、`01,03`、`02,05` 等组合必须 0 error/0 warning（验证 Core 无 feature 交叉引用）。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节：禁止真实姓名、个人路径（`/Users/<用户名>/...`）、设备 UID、凭据入库。

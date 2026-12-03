@@ -3,11 +3,11 @@ import IOKit
 import IOKit.hid
 import AppKit
 
-/// #09 推出键锁屏：长按外接键盘（罗技 K380 等）的「推出 / Eject」键触发锁屏。
+/// #06 推出键锁屏：长按外接键盘（罗技 K380 等）的「推出 / Eject」键触发锁屏。
 ///
 /// 推出键在 HID Consumer Control 页（0x0C）的 usage 是 0xB8。它与亮度/音量媒体键
 /// 一样不产生 CGEvent，CGEventTap 收不到，必须直接读 IOHID（见 Core/HIDKeyMonitor 注释）。
-/// 本模块自带独立 IOHIDManager，不依赖 MediaLevelService，单独打包 `--modules 08` 也能用。
+/// 本模块自带独立 IOHIDManager，不依赖 MediaLevelService，单独打包 `--modules 06` 也能用。
 ///
 /// 时序：按下（value==1）记录按下时刻并启动一次性定时器；松开（value==0）取消。
 /// 到达设定时长（默认 1000ms）触发一次锁屏，按住不放不会重复触发；松手后重置。
@@ -31,7 +31,7 @@ final class EjectKeyLock {
 
     // MARK: - 生命周期
 
-    /// 由 #09 的 lifecycleSpec.start 调用：注册开关通知并按当前偏好决定是否启动监听。
+    /// 由 #06 的 lifecycleSpec.start 调用：注册开关通知并按当前偏好决定是否启动监听。
     func start() {
         NotificationCenter.default.addObserver(
             self, selector: #selector(onEnabledChanged),
@@ -40,7 +40,7 @@ final class EjectKeyLock {
         applyState()
     }
 
-    /// 由 #09 的 lifecycleSpec.stop 调用：停止监听并移除观察者。
+    /// 由 #06 的 lifecycleSpec.stop 调用：停止监听并移除观察者。
     func stop() {
         NotificationCenter.default.removeObserver(self)
         stopMonitor()
@@ -83,13 +83,13 @@ final class EjectKeyLock {
         IOHIDManagerScheduleWithRunLoop(mgr, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         let opened = IOHIDManagerOpen(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
         guard opened == kIOReturnSuccess else {
-            NSLog("工具箱 #09: IOHIDManagerOpen 失败 (\(opened))")
+            NSLog("工具箱 #06: IOHIDManagerOpen 失败 (\(opened))")
             IOHIDManagerUnscheduleFromRunLoop(mgr, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
             return
         }
         manager = mgr
         isRunning = true
-        NSLog("工具箱 #09: 推出键监听已启动")
+        NSLog("工具箱 #06: 推出键监听已启动")
     }
 
     private func stopMonitor() {
@@ -127,7 +127,7 @@ final class EjectKeyLock {
             guard let self, self.armed, !self.fired else { return }
             self.fired = true
             let ok = EjectKeyLock.lockScreen()
-            NSLog("工具箱 #09: 推出键长按达 \(ms)ms，锁屏调用结果=\(ok)")
+            NSLog("工具箱 #06: 推出键长按达 \(ms)ms，锁屏调用结果=\(ok)")
             // 锁屏会话切换可能导致松手事件（value==0）丢失，armed 卡在 true 会让
             // 之后所有按下被 `guard !armed` 吞掉、功能永久失效。延迟复位兜底：
             // 正常路径松手早已复位，此处只处理事件丢失的残局。

@@ -299,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(versionItem)
         menu.addItem(.separator())
 
-        // 设置统一在工具箱总设置窗口的 #06 面板里,这里不再单独开入口。
+        // 设置统一在工具箱总设置窗口的 #03 面板里,这里不再单独开入口。
 
         // 诊断日志:非开发用户真机复现问题时,用 Finder 直接定位日志文件,便于发回。
         let openLog = NSMenuItem(

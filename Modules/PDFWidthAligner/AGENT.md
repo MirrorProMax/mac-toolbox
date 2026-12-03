@@ -1,4 +1,4 @@
-# AGENT.md — #07 PDF 宽度对齐模块
+# AGENT.md — #04 PDF 宽度对齐模块
 
 本文件是 `Modules/PDFWidthAligner/` 的模块级协作约定。修改本模块前先读完。**本模块是原生实现，严禁把 Python / PyMuPDF / 外部脚本依赖加回来。**
 
@@ -9,7 +9,7 @@
 - 模块类 `PDFModule`：
   - `capabilities = [.fileHandling, .settings]`（**无 `.menu`/`.lifecycle`**；菜单里由宿主的兜底项打开设置）。
   - `fileHandlingSpec: FileHandlingSpec?` 是 `let` 无初值，在 `init()` 里赋 `FileHandlingSpec(features: [PDFWidthAlignFeature()])`；`settingsSpec: SettingsSpec?` 给 `AnyView(PDFSettings())`。**两者都显式标注可选类型**，否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
-- 宿主链路（三个入口都能展开接收区域）：①**开始拖动文件时**全局 `DragSessionWatcher`（轮询 drag pasteboard 的 changeCount）自动展开——**受设置面板「拖动文件时自动显示」开关控制**（`Preferences.dropZoneAutoShowKey`，默认开）；②**菜单里点 `#07  PDF 宽度对齐 · 拖入文件…`**（宿主对 `.fileHandling` 模块的菜单兜底项，经 `DropZoneOpener.shared.show`）展开，不受开关影响；③直接拖到工具箱图标上。接收区域本身**可拖动**（`isMovableByWindowBackground`，已可见时 `show` 不重新定位）。松手落入 → `FileFeatureRegistry.available(for:)`（对 `allFileFeatures()` 逐个调 `accepts`）→ 功能选择弹窗 → `MenuBarController.run(feature:urls:)` → `feature.run(urls, then:)`，结果用 `NSAlert` 呈现。
+- 宿主链路（三个入口都能展开接收区域）：①**开始拖动文件时**全局 `DragSessionWatcher`（轮询 drag pasteboard 的 changeCount）自动展开——**受设置面板「拖动文件时自动显示」开关控制**（`Preferences.dropZoneAutoShowKey`，默认开）；②**菜单里点 `#04  PDF 宽度对齐 · 拖入文件…`**（宿主对 `.fileHandling` 模块的菜单兜底项，经 `DropZoneOpener.shared.show`）展开，不受开关影响；③直接拖到工具箱图标上。接收区域本身**可拖动**（`isMovableByWindowBackground`，已可见时 `show` 不重新定位）。松手落入 → `FileFeatureRegistry.available(for:)`（对 `allFileFeatures()` 逐个调 `accepts`）→ 功能选择弹窗 → `MenuBarController.run(feature:urls:)` → `feature.run(urls, then:)`，结果用 `NSAlert` 呈现。
 - 构建：`build.sh` 必须链接 `-framework PDFKit`（当前链接列表已含）；引擎只用 `Foundation / AppKit / CoreGraphics / PDFKit`。
 
 ## 2. 设置面板与功能入口（`PDFModule.swift` / `PDFWidthAlignFeature.swift`）

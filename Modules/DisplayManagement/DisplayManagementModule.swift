@@ -1,0 +1,98 @@
+import AppKit
+import SwiftUI
+
+/// #02 显示器管理：合并原「亮度控制」(#03)、「音量控制」(#04)、「显示器接入」(#05)。
+/// 能力：菜单 + 设置 + 生命周期。
+/// 子功能编号只在源码 / 文档里区分：#02-1 亮度控制、#02-2 家庭灯亮度跟随、
+/// #02-3 音量控制、#02-4 HomePod 自动切回、#02-5 显示器接入；UI 不显示子编号。
+final class DisplayManagementModule: ToolkitModule {
+    let code = "02"
+    let name = "显示器管理"
+    let symbolName = "display"
+    let summary = "外接显示器亮度、家庭灯跟随、音量与静音、HomePod 恢复、Home Assistant 接入。"
+    let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
+
+    lazy var menuSpec: MenuSpec? = MenuSpec { [weak self] in
+        guard let self else { return [] }
+        let svc = MediaLevelService.shared
+        var items: [NSMenuItem] = [.info("亮度控制")]
+        if let target = svc.targetDisplay() {
+            items.append(.info("目标显示器：\(DisplayResolver.name(for: target.id))（光标）"))
+        }
+        items.append(.info(svc.brightnessSummary()))
+        if svc.brightnessOn {
+            items.append(.action("调亮一档", target: svc, action: #selector(MediaLevelService.brightnessUp)))
+            items.append(.action("调暗一档", target: svc, action: #selector(MediaLevelService.brightnessDown)))
+        } else {
+            items.append(.info("已关闭"))
+        }
+
+        items.append(.separator())
+        items.append(.info("家庭灯亮度跟随"))
+        items.append(.info(Preferences.homeLightFollowEnabled
+                           ? HomeLightFollowService.shared.statusText : "已关闭"))
+
+        items.append(.separator())
+        items.append(.info("音量控制"))
+        items.append(.info("当前输出：\(svc.currentOutputName)"))
+        items.append(.info(svc.volumeSummary()))
+        if svc.volumeOn {
+            items.append(.action("调高一档", target: svc, action: #selector(MediaLevelService.volumeUp)))
+            items.append(.action("调低一档", target: svc, action: #selector(MediaLevelService.volumeDown)))
+            items.append(.action("静音 / 恢复", target: svc, action: #selector(MediaLevelService.toggleMute)))
+        } else {
+            items.append(.info("已关闭"))
+        }
+
+        items.append(.separator())
+        items.append(.info("HomePod 自动切回"))
+        items.append(.info(svc.audioStatusText))
+        items.append(.action("检查音频输出", target: svc, action: #selector(MediaLevelService.checkNow)))
+        items.append(.action("切回 HomePod", target: svc, action: #selector(MediaLevelService.switchBackFromMenu)))
+
+        items.append(.separator())
+        items.append(.info("显示器接入"))
+        items.append(.info(HADisplayBridge.shared.stateText))
+        if Preferences.haEnabled {
+            items.append(.action("立即唤醒显示器", target: self, action: #selector(wake)))
+            items.append(.action("让显示器息屏", target: self, action: #selector(sleep)))
+        } else {
+            items.append(.info("已关闭"))
+        }
+        return items
+    }
+
+    let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(DisplayManagementSettings()) }
+
+    /// 两条媒体通道一次登记即可（服务内部按开关取交集）；桥与家庭灯各自独立。
+    let lifecycleSpec: LifecycleSpec? = LifecycleSpec(
+        start: {
+            MediaLevelService.shared.start(brightnessAvailable: true, volumeAvailable: true)
+            HomeLightFollowService.shared.start()
+            HADisplayBridge.shared.start()
+        },
+        stop: {
+            HADisplayBridge.shared.stop()
+            HomeLightFollowService.shared.stop()
+            MediaLevelService.shared.stop()
+        }
+    )
+
+    @objc private func wake() { HADisplayBridge.shared.wakeNow() }
+    @objc private func sleep() { HADisplayBridge.shared.sleepNow() }
+}
+
+/// 三套原设置面板保留为标签页，标签只写功能名；子编号仅在源码/文档里区分。
+private struct DisplayManagementSettings: View {
+    var body: some View {
+        TabView {
+            BrightnessSettings()
+                .tabItem { Label("亮度", systemImage: "sun.max") }
+            VolumeSettings()
+                .tabItem { Label("音量", systemImage: "speaker.wave.2") }
+            HADisplaySettings()
+                .tabItem { Label("显示器接入", systemImage: "display") }
+        }
+        .frame(minHeight: 560)
+    }
+}

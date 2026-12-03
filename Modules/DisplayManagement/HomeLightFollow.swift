@@ -1,7 +1,7 @@
 import Foundation
 import AppKit
 
-/// #03 内的「家庭灯亮度跟随」。
+/// #02-2的「家庭灯亮度跟随」。
 ///
 /// 背景：macOS 普通 AppKit App 无法直接访问 HomeKit —— HomeKit 只在 Mac Catalyst 上
 /// 提供，且 `com.apple.developer.homekit` 是受限 entitlement，需要 Apple 开发者
@@ -44,7 +44,7 @@ final class HomeLightFollowService: ObservableObject {
 
     // MARK: - 生命周期
 
-    /// 由 #03 的 LifecycleSpec 调用。与亮度键接管相互独立：即使按键未接管，
+    /// 由 #02-1 的 LifecycleSpec 调用。与亮度键接管相互独立：即使按键未接管，
     /// 只要亮度模块启用，跟随仍可工作。
     func start() {
         if !observing {
@@ -321,7 +321,7 @@ final class HomeLightFollowService: ObservableObject {
     private func publish(_ text: String) {
         DispatchQueue.main.async {
             self.statusText = text
-            // 与 #03/#04 的媒体状态文件一致，便于命令行排查运行时状态。
+            // 与 #02-1/#02-3 的媒体状态文件一致，便于命令行排查运行时状态。
             try? text.write(toFile: "/tmp/mactoolkit_homelight_status.txt",
                             atomically: true, encoding: .utf8)
         }

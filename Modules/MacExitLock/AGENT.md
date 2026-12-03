@@ -1,4 +1,4 @@
-# AGENT.md — #06 退出锁模块
+# AGENT.md — #03 退出锁模块
 
 本文件是 `Modules/MacExitLock/` 的模块级协作约定。**本目录混有独立 App 时代的历史残留，改动前必须先读完第 1 节。**
 
@@ -10,17 +10,17 @@
   新增文件必须登记到 `sources`，否则不会被编译。
 - **历史残留，不参与工具箱编译，不要当成现状**（保留仅为考古）：
   - `Package.swift`：整个 `Package` 定义被注释；实际编译走仓库根 `build.sh`。
-  - `build.sh`：独立 App 的旧脚本，已失效——它引用的 `Sources/MacExitLock/PreferencesWindow.swift` **已不存在**（#06 设置已并入总设置窗口）。产物名/bundle id 也与工具箱不同。
+  - `build.sh`：独立 App 的旧脚本，已失效——它引用的 `Sources/MacExitLock/PreferencesWindow.swift` **已不存在**（#03 设置已并入总设置窗口）。产物名/bundle id 也与工具箱不同。
   - `Sources/MacExitLock/main.swift`、`AppDelegate.swift`：旧独立 App 入口与菜单栏逻辑。AppDelegate 里 `updateRunningUI`（图标随状态变化）、权限重试、诊断鼠标监听等**在工具箱版都不生效**：`ExitLockService.start()` 把 `eventMonitor.onRunningStateChanged` 设为空闭包，不刷新任何 UI。
   - `README.md`：描述独立 App 时代（`./build.sh` 部署 `/Applications/Mac退出锁.app`、登录自启等）。其中仍有效的只有会话感知/长按语义、诊断日志说明。登录自启现在归 App 层（`App/LoginItemManager.swift`），**本模块不管**。
   - `.gitignore`：残留 SPM/Xcode 忽略项。
-- 结论：**#06 的菜单/设置/生命周期只有 `ExitLockModule` + `ExitLockService` 这一条链路**；不要去改 `AppDelegate`/`main.swift` 期待生效。
+- 结论：**#03 的菜单/设置/生命周期只有 `ExitLockModule` + `ExitLockService` 这一条链路**；不要去改 `AppDelegate`/`main.swift` 期待生效。
 
 ## 2. 模块接入（`ExitLockModule.swift`）
 
 - `capabilities = [.menu, .settings, .lifecycle]`（**无 `.statusItem`**，工具箱不为其生成独立图标）。
 - `menuSpec`：`ExitLockService.shared.menuItems()` → 信息行 `退出锁 · 保护中/已关闭` + 「打开诊断日志」动作。
-- `settingsSpec`：`AnyView(ExitLockSettings())`，通过 `GeneratedModules` → `ModuleRegistry` → `ToolkitSettingsView`（按 `.settings` 过滤）并入总设置窗口左侧的 `#06` 项；宿主在 `capabilityPane` 调 `settings.view()`。**本模块没有自己的 PreferencesWindow**。
+- `settingsSpec`：`AnyView(ExitLockSettings())`，通过 `GeneratedModules` → `ModuleRegistry` → `ToolkitSettingsView`（按 `.settings` 过滤）并入总设置窗口左侧的 `#03` 项；宿主在 `capabilityPane` 调 `settings.view()`。**本模块没有自己的 PreferencesWindow**。
 - `lifecycleSpec`：`start: ExitLockService.shared.start()`、`stop: .stop()`。
 - 三个 spec 均显式标注可选类型（`: MenuSpec?` 等），否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
 

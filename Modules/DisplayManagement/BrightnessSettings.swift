@@ -1,52 +1,8 @@
-import AppKit
 import SwiftUI
+import AppKit
 
-/// #03 亮度控制。能力：菜单 + 设置 + 生命周期。
-/// 底层 DDC / 按键引擎在 Core，本模块只负责亮度这一条通道的启用、菜单与设置。
-final class BrightnessModule: ToolkitModule {
-    let code = "03"
-    let name = "亮度控制"
-    let symbolName = "sun.max"
-    let summary = "用显示器 OSD 控制外接显示器亮度，按键接管与平滑渐变。"
-    let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
-
-    let menuSpec: MenuSpec? = MenuSpec {
-        let svc = MediaLevelService.shared
-        // 两个子功能各自成段，编号固定写在标题里：
-        // #03-1 亮度控制、#03-2 家庭灯亮度跟随。
-        var items: [NSMenuItem] = [.info("#03-1  亮度控制")]
-        if let target = svc.targetDisplay() {
-            items.append(.info("目标显示器：\(DisplayResolver.name(for: target.id))（光标）"))
-        }
-        items.append(.info(svc.brightnessSummary()))
-        if svc.brightnessOn {
-            items.append(.action("调亮一档", target: svc, action: #selector(MediaLevelService.brightnessUp)))
-            items.append(.action("调暗一档", target: svc, action: #selector(MediaLevelService.brightnessDown)))
-        } else {
-            items.append(.info("已关闭"))
-        }
-        items.append(.separator())
-        items.append(.info("#03-2  家庭灯亮度跟随"))
-        items.append(.info(Preferences.homeLightFollowEnabled
-                           ? HomeLightFollowService.shared.statusText : "已关闭"))
-        return items
-    }
-
-    let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(BrightnessSettings()) }
-
-    let lifecycleSpec: LifecycleSpec? = LifecycleSpec(
-        start: {
-            MediaLevelService.shared.start(brightnessAvailable: true, volumeAvailable: false)
-            HomeLightFollowService.shared.start()
-        },
-        stop: {
-            HomeLightFollowService.shared.stop()
-            MediaLevelService.shared.stop()
-        }
-    )
-}
-
-private struct BrightnessSettings: View {
+/// #02-1 / #02-2 的设置面板。底层 DDC / 按键 / 快捷指令逻辑在 Core 与 HomeLightFollow。
+struct BrightnessSettings: View {
     @ObservedObject private var follow = HomeLightFollowService.shared
     @AppStorage(Preferences.brightnessEnabledKey) private var enabled = Preferences.brightnessEnabledDefault
     @AppStorage(Preferences.smoothAnimationKey) private var smoothAnimation = Preferences.smoothAnimationDefault
@@ -66,7 +22,7 @@ private struct BrightnessSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            GroupBox("#03-1  亮度控制") {
+            GroupBox("亮度控制") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("启用亮度控制", isOn: $enabled)
                         .onChange(of: enabled) { _, value in Preferences.setBrightnessEnabled(value) }
@@ -82,7 +38,7 @@ private struct BrightnessSettings: View {
                 }.padding(8)
             }
 
-            GroupBox("#03-2  家庭灯亮度跟随") {
+            GroupBox("家庭灯亮度跟随") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("启用灯亮度跟随", isOn: Binding(
                         get: { followEnabled },

@@ -1,4 +1,4 @@
-# AGENT.md — #08 Safari 图片保存模块
+# AGENT.md — #05 Safari 图片保存模块
 
 本文件是 `Modules/SafariImageSaver/` 的模块级协作约定。**本工程的 Safari 扩展随工具箱 App 一起构建并内嵌，不存在独立容器 App。** 改动前先读完第 1 节与第 5 节签名约定。
 

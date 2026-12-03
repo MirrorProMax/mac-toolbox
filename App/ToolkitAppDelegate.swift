@@ -28,7 +28,7 @@ final class ToolkitAppDelegate: NSObject, NSApplicationDelegate {
         statusItemManager = StatusItemManager()
         statusItemManager?.start()
 
-        // 独立图标右键 → 该模块的设置浮窗（如右键 #02 复位按钮直接看 #02 设置）。
+        // 独立图标右键 → 该模块的设置浮窗（如右键 #01-2 复位按钮直接看 #01-2 设置）。
         NotificationCenter.default.addObserver(
             self, selector: #selector(showQuickSettings(_:)),
             name: .toolboxQuickSettingsRequest, object: nil)

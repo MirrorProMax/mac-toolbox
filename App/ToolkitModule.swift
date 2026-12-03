@@ -100,7 +100,7 @@ protocol ToolkitModule: AnyObject {
 }
 
 extension ToolkitModule {
-    /// 对外展示的编号，统一带 # 前缀（如 #01）。内部 code 仍是纯数字，用于排序与存储。
+    /// 对外展示的编号，统一带 # 前缀（如 #01-1）。内部 code 仍是纯数字，用于排序与存储。
     var displayCode: String { "#\(code)" }
 
     var menuSpec: MenuSpec? { nil }

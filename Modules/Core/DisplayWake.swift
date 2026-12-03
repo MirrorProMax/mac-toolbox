@@ -2,7 +2,7 @@ import AppKit
 import IOKit
 import IOKit.pwr_mgt
 
-/// #05 显示器接入：显示器唤醒/息屏 + 阻止 Mac 睡眠。
+/// #02-5 显示器接入：显示器唤醒/息屏 + 阻止 Mac 睡眠。
 ///
 /// 「电源开关」语义（用户定义）：开关本质上控制的是 Mac——
 /// - ON：向 Mac 注入用户活动 → 显示器跟着点亮；
@@ -65,7 +65,7 @@ enum DisplayWake {
             let result = IOPMAssertionCreateWithName(
                 kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                "Mac 工具箱 #05 显示器接入" as CFString,
+                "Mac 工具箱 #02-5 显示器接入" as CFString,
                 &id)
             if result == kIOReturnSuccess { assertionID = id }
         } else {

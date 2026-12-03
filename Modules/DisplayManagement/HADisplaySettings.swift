@@ -1,49 +1,8 @@
-import AppKit
 import SwiftUI
+import AppKit
 
-/// #05 显示器接入。能力：菜单 + 设置 + 生命周期。
-/// MQTT 桥、Discovery 注册、命令执行由 `HADisplayBridge` 实现。
-final class HAIntegrationModule: ToolkitModule {
-    let code = "05"
-    let name = "显示器接入"
-    let symbolName = "display"
-    let summary = "接入 Home Assistant（MQTT），经家庭桥进 Apple 家庭 App：亮度（含睡眠/唤醒）/ 音量。"
-
-    let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
-
-    lazy var menuSpec: MenuSpec? = MenuSpec { [weak self] in
-        guard let self else { return [] }
-        var items: [NSMenuItem] = [
-            .info("显示器接入"),
-            .info(HADisplayBridge.shared.stateText),
-        ]
-        guard Preferences.haEnabled else {
-            items.append(.info("已关闭"))
-            return items
-        }
-        items.append(.separator())
-        items.append(.action("立即唤醒显示器", target: self, action: #selector(wake)))
-        items.append(.action("让显示器息屏", target: self, action: #selector(sleep)))
-        return items
-    }
-
-    let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(HADisplaySettings()) }
-
-    let lifecycleSpec: LifecycleSpec? = LifecycleSpec(
-        start: { HADisplayBridge.shared.start() },
-        stop: { HADisplayBridge.shared.stop() }
-    )
-
-    @objc private func wake() {
-        HADisplayBridge.shared.wakeNow()
-    }
-
-    @objc private func sleep() {
-        HADisplayBridge.shared.sleepNow()
-    }
-}
-
-/// 设置面板状态。命令行 swiftc 下 `@State` 宏插件不可用，统一用 ObservableObject。
+/// #02-5 显示器接入（Home Assistant）设置面板。MQTT 桥在 HADisplayBridge。
+/// 命令行 swiftc 下 `@State` 宏插件不可用，统一用 ObservableObject。
 private final class HADisplaySettingsState: ObservableObject {
     @Published var displays: [DisplayDevice]
     @Published var bridgeState: String
@@ -60,7 +19,7 @@ private final class HADisplaySettingsState: ObservableObject {
     }
 }
 
-private struct HADisplaySettings: View {
+struct HADisplaySettings: View {
     @AppStorage(Preferences.haEnabledKey) private var enabled = false
     @AppStorage(Preferences.haHostKey) private var host = ""
     @AppStorage(Preferences.haPortKey) private var port = 1883
