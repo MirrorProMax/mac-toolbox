@@ -32,6 +32,12 @@ while [ $# -gt 0 ]; do
 done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# 启用仓库自带的 git 钩子：提交前拒绝「改了源码却没构建」的提交。
+# 每次构建顺带幂等设置一次，clone 下来直接可用，不依赖人的记忆。
+if [ -d "$ROOT/.githooks" ]; then
+  git -C "$ROOT" config core.hooksPath .githooks 2>/dev/null || true
+fi
 APP_SRC="$ROOT/App"
 MOD="$ROOT/Modules"
 BUILD="$ROOT/build"

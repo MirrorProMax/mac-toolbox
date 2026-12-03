@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# pre-commit：改了源码却没重新构建 → 拒绝提交。
+#
+# 为什么放在 git 层：这条规则不能依赖任何人的记忆，也不能依赖某个 AI 助手
+# 「记得跑 build.sh」。提交是必经动作，卡在这里才真正闭环。
+#
+# 只做「陈旧检查」，不在这里跑构建（提交要快）：
+#   安装的二进制必须不早于任何源码 / 清单 / 资源。
+# 不满足时提示先执行 ./build.sh。
+set -uo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+APP_NAME="Mac 工具箱"
+EXEC="MacToolbox"
+INSTALLED="/Applications/$APP_NAME.app"
+BIN="$INSTALLED/Contents/MacOS/$EXEC"
+
+# 本次提交是否触及会被编进 App 的文件。纯文档 / 脚本改动不拦截。
+STAGED=$(git diff --cached --name-only --diff-filter=ACMR)
+TOUCHES_APP=0
+echo "$STAGED" | grep -Eq '^(App/|Resources/|Modules/).*\.(swift|json|png|icns|plist|entitlements)$' && TOUCHES_APP=1
+echo "$STAGED" | grep -Eq '^build\.sh$' && TOUCHES_APP=1
+
+if [ "$TOUCHES_APP" -eq 0 ]; then
+  exit 0
+fi
+
+if [ ! -x "$BIN" ]; then
+  echo ""
+  echo "✗ 提交被拒：改动涉及 App 源码，但 /Applications 里没有已安装的 App。"
+  echo "  先执行 ./build.sh（会编译、安装、启动并自检）。"
+  echo ""
+  exit 1
+fi
+
+NEWER=$(find "$ROOT/App" "$ROOT/Resources" $(ls -d "$ROOT"/Modules/*/ 2>/dev/null) \
+          -type d -name '.*' -prune -o \
+          -type f \( -name '*.swift' -o -name '*.json' -o -name '*.png' -o -name '*.icns' \) \
+          -newer "$BIN" -print 2>/dev/null || true)
+
+if [ -n "$NEWER" ]; then
+  echo ""
+  echo "✗ 提交被拒：以下文件比已安装的二进制新，说明改动还没构建进去。"
+  echo "$NEWER" | sed 's/^/    /'
+  echo ""
+  echo "  先执行 ./build.sh（编译 → 安装 → 启动 → 自检），再提交。"
+  echo "  仅跳过本次检查可用 git commit --no-verify（不建议）。"
+  echo ""
+  exit 1
+fi
+
+exit 0
