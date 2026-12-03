@@ -102,7 +102,13 @@ final class HADisplayBridge {
             // MQTT 回调在后台队列；统一切主线程，保证 isAsleep 等状态的串行访问。
             DispatchQueue.main.async { self?.handle(topic: topic, payload: payload) }
         }
-        client.setSubscriptions([t.brightSet, t.brightCmd, t.volSet, t.volCmd])
+        // Discovery 的 brightness_command_topic 是独立主题，必须订阅——
+        // 家庭 App 拖滑条发的是这个主题；只订阅 command_topic 会收不到具体亮度，
+        // 只剩 turn_on(ON) 被当成「恢复上次亮度」，表现就是任意亮度都落到同一个值。
+        client.setSubscriptions([
+            t.brightSet, t.brightCmd, t.brightBrightCmd,
+            t.volSet, t.volCmd, t.volBrightCmd,
+        ])
         client.connect()
 
         if Preferences.haKeepAwake {
@@ -299,14 +305,15 @@ final class HADisplayBridge {
 
     private func handle(topic: String, payload: Data) {
         let s = String(data: payload, encoding: .utf8) ?? ""
+        Diag.log("MQTT 收到 [\(topic)] = \(s)")
         switch topic {
-        case t.brightSet, t.brightCmd:
+        case t.brightSet, t.brightCmd, t.brightBrightCmd:
             let percent: Int
             if s == "ON" { percent = lastBrightness }
             else if s == "OFF" { percent = 0 }
             else { percent = Int(s) ?? -1 }
             if percent >= 0 { setChannel(.brightness, percent: percent) }
-        case t.volSet, t.volCmd:
+        case t.volSet, t.volCmd, t.volBrightCmd:
             let percent: Int
             if s == "ON" { percent = lastVolume }
             else if s == "OFF" { percent = 0 }
@@ -361,7 +368,8 @@ final class HADisplayBridge {
             if channel == .brightness { brightnessMax = maxVal } else { volumeMax = maxVal }
         }
         let value = Int(round(Double(p) * Double(maxVal) / 100.0))
-        _ = DDCController.shared.writeVCPOnly(code, value: value, on: display.id)
+        let result = DDCController.shared.writeVCPOnly(code, value: value, on: display.id)
+        Diag.log("MQTT \(channel.rawValue) 写 DDC：p=\(p) max=\(maxVal) value=\(value) 结果=\(result)")
         if p > 0 {
             if channel == .brightness { lastBrightness = p } else { lastVolume = p }
         }
