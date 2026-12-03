@@ -18,6 +18,9 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 首次使用默认开启开机启动（只执行一次，之后以系统状态为准）。
+        LoginItemManager.applyFirstLaunchDefaultIfNeeded()
+
         // 由构建脚本生成的注册表装入本次编译包含的模块。
         GeneratedModules.install(into: ModuleRegistry.shared)
 
