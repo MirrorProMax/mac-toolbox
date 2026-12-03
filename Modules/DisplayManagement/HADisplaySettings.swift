@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// #02-5 显示器接入（Home Assistant）设置面板。MQTT 桥在 HADisplayBridge。
+/// #02-5 接入 Home Assistant 的设置面板。MQTT 桥在 HADisplayBridge。
 /// 命令行 swiftc 下 `@State` 宏插件不可用，统一用 ObservableObject。
 private final class HADisplaySettingsState: ObservableObject {
     @Published var displays: [DisplayDevice]
@@ -34,7 +34,7 @@ struct HADisplaySettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Toggle("启用显示器接入", isOn: $enabled)
+            Toggle("启用接入 Home Assistant", isOn: $enabled)
                 .onChange(of: enabled) { _, _ in Preferences.notifyHAConfigChanged() }
                 .help("连接 Home Assistant 的 MQTT broker，自动注册亮度 / 音量两个滑条。睡眠唤醒已并入亮度滑条：调到 0 = 息屏；从 0 调到 1~100 = 唤醒一次；非零之间只调光。配合 HA 的 HomeKit Bridge 集成即可在 Apple 家庭 App 与 Siri 控制。")
 

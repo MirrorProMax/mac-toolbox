@@ -2,10 +2,9 @@
   "code": "02",
   "name": "显示器管理",
   "symbol": "display",
-  "summary": "亮度 / 家庭灯跟随 / 音量 / HomePod 恢复 / Home Assistant 接入。",
+  "summary": "亮度 / 音量 / HomePod 恢复 / 接入 Home Assistant。",
   "kind": "feature",
   "sources": [
-    "HomeLightFollow.swift",
     "HADisplayBridge.swift",
     "BrightnessSettings.swift",
     "VolumeSettings.swift",

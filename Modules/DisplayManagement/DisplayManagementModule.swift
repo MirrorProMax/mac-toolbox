@@ -1,15 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// #02 显示器管理：合并原「亮度控制」(#03)、「音量控制」(#04)、「显示器接入」(#05)。
+/// #02 显示器管理：合并原「亮度控制」(#03)、「音量控制」(#04)、「接入 Home Assistant」(#05)。
 /// 能力：菜单 + 设置 + 生命周期。
-/// 子功能编号只在源码 / 文档里区分：#02-1 亮度控制、#02-2 家庭灯亮度跟随、
-/// #02-3 音量控制、#02-4 HomePod 自动切回、#02-5 显示器接入；UI 不显示子编号。
+/// 子功能编号只在源码 / 文档里区分：#02-1 亮度控制、#02-3 音量控制、
+/// #02-4 HomePod 自动切回、#02-5 接入 Home Assistant；UI 不显示子编号。
+/// （#02-2 家庭灯亮度跟随已移除，编号不复用，避免历史引用错位。）
 final class DisplayManagementModule: ToolboxModule {
     let code = "02"
     let name = "显示器管理"
     let symbolName = "display"
-    let summary = "外接显示器亮度、家庭灯跟随、音量与静音、HomePod 恢复、Home Assistant 接入。"
+    let summary = "外接显示器亮度、音量与静音、HomePod 恢复、接入 Home Assistant。"
     let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
     lazy var menuSpec: MenuSpec? = MenuSpec { [weak self] in
@@ -26,11 +27,6 @@ final class DisplayManagementModule: ToolboxModule {
         } else {
             items.append(.info("已关闭"))
         }
-
-        items.append(.separator())
-        items.append(.info("家庭灯亮度跟随"))
-        items.append(.info(Preferences.homeLightFollowEnabled
-                           ? HomeLightFollowService.shared.statusText : "已关闭"))
 
         items.append(.separator())
         items.append(.info("音量控制"))
@@ -51,7 +47,7 @@ final class DisplayManagementModule: ToolboxModule {
         items.append(.action("切回 HomePod", target: svc, action: #selector(MediaLevelService.switchBackFromMenu)))
 
         items.append(.separator())
-        items.append(.info("显示器接入"))
+        items.append(.info("接入 Home Assistant"))
         items.append(.info(HADisplayBridge.shared.stateText))
         if Preferences.haEnabled {
             items.append(.action("立即唤醒显示器", target: self, action: #selector(wake)))
@@ -64,16 +60,14 @@ final class DisplayManagementModule: ToolboxModule {
 
     let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(DisplayManagementSettings()) }
 
-    /// 两条媒体通道一次登记即可（服务内部按开关取交集）；桥与家庭灯各自独立。
+    /// 两条媒体通道一次登记即可（服务内部按开关取交集）；HA 桥独立启停。
     let lifecycleSpec: LifecycleSpec? = LifecycleSpec(
         start: {
             MediaLevelService.shared.start(brightnessAvailable: true, volumeAvailable: true)
-            HomeLightFollowService.shared.start()
             HADisplayBridge.shared.start()
         },
         stop: {
             HADisplayBridge.shared.stop()
-            HomeLightFollowService.shared.stop()
             MediaLevelService.shared.stop()
         }
     )
@@ -82,7 +76,7 @@ final class DisplayManagementModule: ToolboxModule {
     @objc private func sleep() { HADisplayBridge.shared.sleepNow() }
 }
 
-/// 三套原设置面板保留为标签页，标签只写功能名；子编号仅在源码/文档里区分。
+/// 设置面板保留为标签页，标签只写功能名；子编号仅在源码/文档里区分。
 private struct DisplayManagementSettings: View {
     var body: some View {
         TabView {
@@ -91,7 +85,7 @@ private struct DisplayManagementSettings: View {
             VolumeSettings()
                 .tabItem { Label("音量", systemImage: "speaker.wave.2") }
             HADisplaySettings()
-                .tabItem { Label("显示器接入", systemImage: "display") }
+                .tabItem { Label("接入 Home Assistant", systemImage: "house") }
         }
         .frame(minHeight: 560)
     }

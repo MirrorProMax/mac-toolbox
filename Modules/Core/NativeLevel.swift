@@ -36,7 +36,7 @@ final class NativeLevel {
     private var levels: [String: Int] = [:]
     private var maxima: [String: Int] = [:]
     private var lastNonZero: [String: Int] = [:]
-    /// 「目标值 / 实际值」模型：按键（或家庭灯跟随）只更新目标 DDC 值，
+    /// 「目标值 / 实际值」模型：按键（或百分比接口）只更新目标 DDC 值，
     /// 实际值由常驻追赶循环以固定速度匀速逼近目标。
     /// 按键连发只是把目标一路推远，不会重启任何动画 —— 实际值保持匀速，不再抖动。
     private var targetValues: [String: Int] = [:]
@@ -130,7 +130,7 @@ final class NativeLevel {
         return next
     }
 
-    /// 按 0~100 百分比直接设置亮度（#02-1 家庭灯跟随用）。
+    /// 按 0~100 百分比直接设置亮度（连续百分比控制用，不量化到 16 档）。
     /// 与 setLevel 共用同一套平滑动画与 DDC 写入路径，但不量化成 16 档，
     /// 让灯亮度连续变化时显示器也能连续跟随。
     @discardableResult
@@ -195,7 +195,7 @@ final class NativeLevel {
     /// 循环每 20ms 把**所有**「实际 ≠ 目标」的显示器各向目标移动 1 个 DDC 单位，
     /// 匀速、无死区、多显示器并行推进：
     /// - 每次写入都真实改变亮度，不存在插值取整造成的「多帧不动 + 突然跳变」；
-    /// - 目标中途被推进（连发 / 家庭灯跟随）时循环不重启，速度保持恒定；
+    /// - 目标中途被推进（连发 / 百分比接口）时循环不重启，速度保持恒定；
     /// - 全部显示器追上各自目标后自动停止。
     private func startChaserIfNeeded() {
         guard chaserTimer == nil else { return }    // 已在追，目标值变化下一 tick 自然生效

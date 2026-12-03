@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// #02-5 显示器接入：Home Assistant ↔ 工具箱的 MQTT 桥。
+/// #02-5 接入 Home Assistant：Home Assistant ↔ 工具箱的 MQTT 桥。
 ///
 /// 链路：Siri(HomePod) → Apple 家庭 App → HA（HomeKit Bridge 集成）→ MQTT broker → 本桥 → 本机执行。
 /// HomePod 不需要直接连显示器：命令始终落在 Mac 上，显示器跟着 Mac 联动。
@@ -158,7 +158,7 @@ final class HADisplayBridge {
         }
     }
 
-    /// 本机键盘 / 家庭灯跟随改了实际亮度或音量：同步给 HA，家庭 App 滑条才会跟着动。
+    /// 本机键盘 / 百分比接口改了实际亮度或音量：同步给 HA，家庭 App 滑条才会跟着动。
     /// 桥自己下发命令时走 DDCController、不经过 NativeLevel，因此不会形成回环。
     @objc private func nativeLevelDidChange(_ note: Notification) {
         DispatchQueue.main.async { [weak self] in self?.handleNativeLevel(note) }

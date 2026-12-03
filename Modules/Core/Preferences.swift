@@ -24,34 +24,14 @@ enum Preferences {
     static let portraitAdaptiveKey = "portraitAdaptive"
     /// 亮度控制（#02-1）开关：决定亮度键接管与亮度菜单项是否生效。
     static let brightnessEnabledKey = "brightnessEnabled"
-    /// 家庭灯亮度跟随（#02-2）开关。需先配置快捷指令，默认关闭。
-    static let homeLightFollowEnabledKey = "homeLightFollowEnabled"
-    /// 读取目标灯亮度的快捷指令名称，该指令需输出一个 0~100 的数字。
-    static let homeLightShortcutNameKey = "homeLightShortcutName"
-    /// 灯亮度映射下限 / 上限（百分比，默认 30 / 100）。
-    static let homeLightMinKey = "homeLightMin"
-    static let homeLightMaxKey = "homeLightMax"
-    /// 显示器亮度映射下限 / 上限（百分比，默认 0 / 100）。
-    static let homeDisplayMinKey = "homeDisplayMin"
-    static let homeDisplayMaxKey = "homeDisplayMax"
-    /// 低频兜底轮询间隔（毫秒，默认 10000，范围 1000~60000）。仅在兜底轮询开启时生效。
-    static let homeLightPollKey = "homeLightPollMs"
-    /// 是否在屏幕解锁 / 系统唤醒时读取一次灯亮度（默认开启）。事件驱动，不周期性运行快捷指令。
-    static let homeLightOnUnlockKey = "homeLightOnUnlock"
-    /// 是否启用低频兜底轮询（默认关闭）。开启后周期性运行快捷指令，菜单栏会出现运行提示。
-    static let homeLightPollEnabledKey = "homeLightPollEnabled"
-    /// 灯亮度为 0 时显示器反而恢复最大亮度（默认关闭）。关灯通常是白天，此时直接开最亮。
-    static let homeLightZeroToMaxKey = "homeLightZeroToMax"
-    /// 跟随的目标显示器稳定键（EDID vendor-serial）；空 = 光标所在显示器。
-    static let homeLightDisplayKey = "homeLightDisplayKey"
     /// 音量控制（#02-3）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
     static let volumeEnabledKey = "volumeEnabled"
     /// 推出键锁屏（#06）开关：决定是否监听 K380 等外接键盘的推出键长按。
     static let ejectLockEnabledKey = "ejectLockEnabled"
     /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
     static let ejectLockHoldKey = "ejectLockHoldMs"
-    // MARK: 显示器接入 HA（#02-5）
-    /// #02-5 显示器接入总开关：决定 MQTT 桥、Discovery 注册与命令监听是否运行。
+    // MARK: 接入 Home Assistant（#02-5）
+    /// #02-5 接入 Home Assistant 总开关：决定 MQTT 桥、Discovery 注册与命令监听是否运行。
     static let haEnabledKey = "haDisplayEnabled"
     /// MQTT broker 地址 / 端口（默认 1883，范围 1~65535）。
     static let haHostKey = "haBrokerHost"
@@ -233,110 +213,6 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: dropZoneAutoShowKey)
     }
 
-    // MARK: - 家庭灯亮度跟随（#02-2）
-
-    static let homeLightFollowEnabledDefault = false
-    static let homeLightMinDefault = 30
-    static let homeLightMaxDefault = 100
-    static let homeDisplayMinDefault = 0
-    static let homeDisplayMaxDefault = 100
-    static let homeLightOnUnlockDefault = true
-    static let homeLightPollEnabledDefault = false
-    /// 默认开启：用户开启跟随即希望「关灯＝白天＝最亮」这套联动生效。
-    static let homeLightZeroToMaxDefault = true
-    static let homeLightPollDefault = 10000
-    static let homeLightPollMin = 1000
-    static let homeLightPollMax = 60000
-
-    static var homeLightOnUnlock: Bool {
-        guard UserDefaults.standard.object(forKey: homeLightOnUnlockKey) != nil else {
-            return homeLightOnUnlockDefault
-        }
-        return UserDefaults.standard.bool(forKey: homeLightOnUnlockKey)
-    }
-
-    static var homeLightPollEnabled: Bool {
-        guard UserDefaults.standard.object(forKey: homeLightPollEnabledKey) != nil else {
-            return homeLightPollEnabledDefault
-        }
-        return UserDefaults.standard.bool(forKey: homeLightPollEnabledKey)
-    }
-
-    static var homeLightZeroToMax: Bool {
-        guard UserDefaults.standard.object(forKey: homeLightZeroToMaxKey) != nil else {
-            return homeLightZeroToMaxDefault
-        }
-        return UserDefaults.standard.bool(forKey: homeLightZeroToMaxKey)
-    }
-
-    /// 开关切换后立即重读灯亮度；`reconfigureLocked` 每次都重新读 Preferences，无需额外参数。
-    static func setHomeLightZeroToMax(_ enabled: Bool) {
-        UserDefaults.standard.set(enabled, forKey: homeLightZeroToMaxKey)
-        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
-    }
-
-    static var homeLightFollowEnabled: Bool {
-        guard UserDefaults.standard.object(forKey: homeLightFollowEnabledKey) != nil else {
-            return homeLightFollowEnabledDefault
-        }
-        return UserDefaults.standard.bool(forKey: homeLightFollowEnabledKey)
-    }
-
-    static func setHomeLightFollowEnabled(_ enabled: Bool) {
-        UserDefaults.standard.set(enabled, forKey: homeLightFollowEnabledKey)
-        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
-    }
-
-    static var homeLightShortcutName: String {
-        UserDefaults.standard.string(forKey: homeLightShortcutNameKey) ?? ""
-    }
-
-    /// 切换跟随的快捷指令后立即重载，不必等下一次轮询。
-    static func setHomeLightShortcutName(_ name: String) {
-        UserDefaults.standard.set(name, forKey: homeLightShortcutNameKey)
-        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
-    }
-
-    /// 兜底轮询开关切换后立即重建/撤销定时器。
-    static func setHomeLightPollEnabled(_ enabled: Bool) {
-        UserDefaults.standard.set(enabled, forKey: homeLightPollEnabledKey)
-        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
-    }
-
-    /// 目标显示器切换后立即生效：发通知让 service reconfigure（同时清除上次的
-    /// 应用缓存 `lastAppliedPercent`，否则换屏后相同百分比不会写入新显示器）。
-    static func setHomeLightDisplayStableKey(_ key: String) {
-        UserDefaults.standard.set(key, forKey: homeLightDisplayKey)
-        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
-    }
-
-    /// 兜底轮询间隔改动后立即重建定时器（否则仍按旧间隔运行）。
-    static func setHomeLightPollMs(_ ms: Int) {
-        UserDefaults.standard.set(ms, forKey: homeLightPollKey)
-        NotificationCenter.default.post(name: .toolboxHomeLightFollowDidChange, object: nil)
-    }
-
-    static var homeLightDisplayStableKey: String {
-        UserDefaults.standard.string(forKey: homeLightDisplayKey) ?? ""
-    }
-
-    private static func clampedPercent(_ key: String, _ fallback: Int) -> Int {
-        guard UserDefaults.standard.object(forKey: key) != nil else { return fallback }
-        return min(100, max(0, UserDefaults.standard.integer(forKey: key)))
-    }
-
-    static var homeLightMin: Int { clampedPercent(homeLightMinKey, homeLightMinDefault) }
-    static var homeLightMax: Int { clampedPercent(homeLightMaxKey, homeLightMaxDefault) }
-    static var homeDisplayMin: Int { clampedPercent(homeDisplayMinKey, homeDisplayMinDefault) }
-    static var homeDisplayMax: Int { clampedPercent(homeDisplayMaxKey, homeDisplayMaxDefault) }
-
-    static var homeLightPollMs: Int {
-        guard UserDefaults.standard.object(forKey: homeLightPollKey) != nil else {
-            return homeLightPollDefault
-        }
-        return min(homeLightPollMax, max(homeLightPollMin, UserDefaults.standard.integer(forKey: homeLightPollKey)))
-    }
-
     static func setVolumeEnabled(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: volumeEnabledKey)
         NotificationCenter.default.post(name: .toolboxVolumeDidChange, object: nil)
@@ -364,7 +240,7 @@ enum Preferences {
         NotificationCenter.default.post(name: .toolboxEjectLockDidChange, object: nil)
     }
 
-    // MARK: 显示器接入 HA（#02-5）
+    // MARK: 接入 Home Assistant（#02-5）
 
     /// #02-5 总开关（默认关闭）。
     static var haEnabled: Bool {

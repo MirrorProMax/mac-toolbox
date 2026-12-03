@@ -11,11 +11,9 @@ extension Notification.Name {
     static let toolboxBrightnessDidChange = Notification.Name("ToolboxBrightnessDidChange")
     /// 音量控制（#02-3）开关变化：媒体运行时据此即时启停音量键与 HomePod 恢复。
     static let toolboxVolumeDidChange = Notification.Name("ToolboxVolumeDidChange")
-    /// 家庭灯亮度跟随（#02-2）开关变化：监听器据此即时启停快捷指令轮询。
-    static let toolboxHomeLightFollowDidChange = Notification.Name("ToolboxHomeLightFollowDidChange")
     /// 推出键锁屏（#06）开关变化：监听器据此即时启停推出键长按检测。
     static let toolboxEjectLockDidChange = Notification.Name("ToolboxEjectLockDidChange")
-    /// 显示器接入 HA（#02-5）配置变化（总开关 / broker / 目标显示器 / 阻止睡眠）：
+    /// 接入 Home Assistant（#02-5）配置变化（总开关 / broker / 目标显示器 / 阻止睡眠）：
     /// 桥据此即时重连或停止。
     static let toolboxHADisplayDidChange = Notification.Name("ToolboxHADisplayDidChange")
     /// NativeLevel 实际值落定（亮度平滑追上目标 / 音量瞬时写入完成）：HA 桥据此把本机

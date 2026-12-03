@@ -46,14 +46,6 @@
 | `narrowWidthSourceKey` / `minimumWidthKey` | `.halfScreenWidth`(0) / `1710` | 窄窗口模式与最小宽度保底 |
 | `portraitAdaptiveKey` | `false` | 高>宽时优先竖屏布局 |
 | `brightnessEnabledKey` / `volumeEnabledKey` | `true` / `true` | #02-1/#02-3 通道开关 |
-| `homeLightFollowEnabledKey` | `false` | #02-2 家庭灯跟随，需先配置快捷指令才打开 |
-| `homeLightShortcutNameKey` / `homeLightDisplayKey` | `""` / `""` | 读取灯亮度的快捷指令名；目标显示器 stableKey，空 = 光标所在 |
-| `homeLightMinKey` / `homeLightMaxKey` | `30` / `100` | 灯亮度映射区间（百分比） |
-| `homeDisplayMinKey` / `homeDisplayMaxKey` | `0` / `100` | 显示器亮度映射区间（百分比） |
-| `homeLightOnUnlockKey` | `true` | 解锁 / 唤醒时读一次灯亮度（事件驱动） |
-| `homeLightZeroToMaxKey` | `true` | 灯亮度为 0 时显示器反而恢复最大亮度（关灯＝白天＝最亮） |
-| `homeLightPollEnabledKey` | `false` | 低频兜底轮询开关，默认关（避免菜单栏快捷指令提示） |
-| `homeLightPollKey` | `10000`ms | 兜底轮询间隔，clamp 1000~60000 |
 | `dropZoneAutoShowKey` | `true` | #04 拖动文件时自动展开接收区域；关后仍可菜单 #04 / 拖到图标展开 |
 | `smoothAnimationKey` | `true` | **#01-2 窗口动画与 #02-1 亮度渐变共用**的平滑开关 |
 | `animationStepPxKey` | `100`px | **仅 #01-2**：每帧步长（每条边缘每帧移动的像素，chase 内部 ×2），范围 0~100，**0 = 瞬移**，越界回落 100。无时长键（`animationDurationKey` 2026-12-02 删除） |
@@ -65,7 +57,7 @@
 | `ignoredAppsKey` | 见下 | `[IgnoredApp]` JSON；默认含 iPhone 镜像 `com.apple.ScreenContinuity`，仅勾 `skipReset` |
 
 - 派生读取：`effectiveMargin`、`narrowWidth(for:)`、`windowAreaThreshold(for:)`、`snapRatio`、`ignoredApp(for:)`。
-- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`、`setHomeLightFollowEnabled`/`setHomeLightShortcutName`/`setHomeLightPollEnabled`→`.toolboxHomeLightFollowDidChange`（配置/兜底轮询开关变化后立刻重载）；**`setAdaptiveCenter` 不发通知**，由 #01-1 模块自己发 `.toolboxAdaptiveCenterDidChange`。
+- 写入器会发通知：`setWindowReset`→`.toolboxWindowResetDidChange`、`setBrightnessEnabled`→`.toolboxBrightnessDidChange`、`setVolumeEnabled`→`.toolboxVolumeDidChange`；**`setAdaptiveCenter` 不发通知**，由 #01-1 模块自己发 `.toolboxAdaptiveCenterDidChange`。
 - 持久化键格式是兼容契约，不可改：`windowMode.<bundleID>`、`effectiveFrame.<mode>.<bundleID>`（值 `"x,y,w,h"`）、`NativeLevel.<channel>.<stableKey>`（stableKey = `"%04X-%08X"` vendor+serial）。
 - 迁移：旧键 `minimumWindowArea` 保留不删（便于回滚）；两新键各自判断「已存在（含显式 0）不动」；`ignoredApps` 显式空数组必须保持为空；读取按 Bundle ID 去重。
 - 类型：`NarrowWidthSource`(0/1)、`WindowMode`(0/1，rawValue 不可改)、`HapticStrength`(0/1/2 → pattern `.alignment/.generic/.levelChange`，脉冲 1/2/2)、`IgnoredApp: Codable`（两个 bool 为 true = 对应功能不生效）、`IgnoreFeature`(.reset/.adaptiveCenter/...)。
@@ -90,7 +82,7 @@
 
 ### DDC / 按键 / 音频（#02-1/#02-3 共用）
 - `DDCController`：私有 `@_silgen_name` 调 IOAVService；排除内建屏；chip 地址 0x37，MCDP29XX 用 0xB7；VCP `0x10` 亮度、`0x62` 音量；`setVCP` 读→clamp→写→回读，`writeVCPOnly` 单次写供高频动画/连发；串行 queue；回复校验失败重试一次。
-- `NativeLevel`：16 档（0=全灭/静音，默认 8）；`ddcValue` 1~15 取区间中点、16 对齐满值；亮度走「目标值 + 实际值」匀速追赶模型（见下）；音量永远瞬时写。`setLevel`（档位）与 `setPercent`（0~100 连续百分比，#02-2 家庭灯跟随用）都汇入 `writeValue`，**不要再抄一份动画逻辑**；`setPercent` 同步档位缓存但写入不量化到 16 档。
+- `NativeLevel`：16 档（0=全灭/静音，默认 8）；`ddcValue` 1~15 取区间中点、16 对齐满值；亮度走「目标值 + 实际值」匀速追赶模型（见下）；音量永远瞬时写。`setLevel`（档位）与 `setPercent`（0~100 连续百分比，不量化到 16 档）都汇入 `writeValue`，**不要再抄一份动画逻辑**；`setPercent` 同步档位缓存但写入不量化到 16 档。
   - **「目标值 + 实际值」匀速追赶，不要改回时间插值动画**：`targetValues` 只被 `writeValue` 推进（按键连发 / 灯跟随都只是把目标推远，不重启任何动画），`actualValues` 由常驻 `chaserTimer`（全实例唯一，每 20ms 一 tick）匀速向目标移动 1 个 DDC 单位，追上即停。匀速 = 每步真实改变亮度，没有死区；连发不重启循环，节奏恒定不抖。20ms 是 DDC 安全写入下限（过密会让背光去抖失效反而闪烁）。历史上踩过的坑：`smootherstep` 插值 + `round()` 首尾增量不足 1 被抹成重复写入 → 「按了没反应突然跳变」；改成逐整数步进后仍因连发反复重启动画而抖 → 最终定型为本模型。写失败保留旧实际值，下一步按绝对方向逼近不受影响。
   - **状态回传只在落定时发一次**（`postLevelDidChange`）：平滑路径在 `next == target` 那一刻、瞬时路径在写完 DDC 后，用全局队列异步 `.post(.toolboxNativeLevelDidChange)`，userInfo 带 `channel` / `stableKey` / **实际 DDC 值按该显示器 max 换算的百分比**（不是 16 档档位）。**绝不**在每 20ms 的 tick 里 post，也**不要**在 Core 里同步等待订阅者——按住键连发时目标持续前移、chaser 不收敛，全程只产生一条通知。#02-5 的 HA 桥据此把本机调光同步到家庭 App。
 - `LevelKeyEngine`：单击立即 ±1，连发间隔 140ms→50ms 递减，`newPressGap=0.45s`、`releaseTimeout=1.5s`（K380 长按只发按下/抬起各一次），按下瞬间锁定目标显示器，到顶/到底停写。
