@@ -112,7 +112,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 要求 macOS 14.0+（#01-2 的窗口平滑动画使用与屏幕刷新同步的 `CADisplayLink`）。
 
 ```bash
-git clone https://github.com/your-org/mac-toolbox.git
+git clone https://github.com/MirrorProMax/mac-toolbox.git
 cd mac-toolbox
 
 ./build.sh                          # 全部模块，安装到 /Applications/Mac 工具箱.app
@@ -147,7 +147,7 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 
 ## 开源前须知
 
-- 对外链接、组织名、邮箱均为占位符（`your-org`、`opensource@example.com`），发布前替换，详见 `AGENT.md`。
+- 仓库地址已指向 `https://github.com/MirrorProMax/mac-toolbox`；作者署名 `MacToolbox Contributors` 与联系邮箱 `opensource@example.com` 仍为占位符，详见 `AGENT.md`。
 - `scripts/setup-signing.sh` 生成的私钥只存本机钥匙串，禁止提交；`build/.generated/` 为构建产物，已忽略。
 - 本仓库是脱敏后的全新历史。
 

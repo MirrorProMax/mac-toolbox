@@ -41,9 +41,9 @@
 
 | 类型 | 占位符 |
 | --- | --- |
-| 组织 / 作者 | `MacToolbox Contributors` 或 `your-org` |
-| 邮箱 | `opensource@example.com` |
-| 仓库地址 | `https://github.com/your-org/mac-toolbox` |
+| 组织 / 作者 | `MirrorProMax` / `MacToolbox Contributors` |
+| 邮箱 | `opensource@example.com`（占位） |
+| 仓库地址 | `https://github.com/MirrorProMax/mac-toolbox` |
 | Bundle ID | `com.example.mactoolbox.*` |
 | 设备 UID | `XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX` |
 
