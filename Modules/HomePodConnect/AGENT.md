@@ -3,7 +3,7 @@
 ## 1. 定位
 
 - 系统解锁（或唤醒）后，把默认音频输出**无条件**切到选定的 HomePod；**App 触发**：前台切到触发列表里的 App 时也切到目标输出。
-- App 触发匹配按 Bundle ID（`Preferences.homepodAppTriggerApps`，JSON 存 bundleID+显示名；改名不受影响），开关 `homepodAppTriggerEnabled`（默认开，列表为空无效果）。触发时立即试一次、失败 2 秒后重试一次；已连上目标则跳过；切走 App 后**不会自动切回**（恢复仍由 #02-4 处理）。目标可选：`Preferences.homepodConnectTargetName`（空 = 任意 HomePod）。记名字不记 ID——AirPlay 设备 ID 每次开机都变。选定设备不在线时回退到任意 HomePod 并写日志。
+- App 触发匹配按 Bundle ID（`Preferences.homepodAppTriggerApps`，JSON 存 bundleID+显示名；改名不受影响），开关 `homepodAppTriggerEnabled`（默认开，列表为空无效果）。触发时立即试一次、失败 2 秒后重试一次；已连上目标则跳过；切走 App 后**不会自动切回**（恢复仍由 #02-4 处理）。目标可选：`Preferences.homepodConnectTargetName`（空 = 任意 HomePod）；「解锁目标」子菜单与设置 Picker 列出**系统当前全部输出源**（CoreAudio 枚举，不筛 HomePod）。记名字不记 ID——AirPlay 设备 ID 每次开机都变。HomePod 经 AirPlay 投音时 CoreAudio 设备名是「AirPlay」而非「HomePod」（本机实测），匹配与切换对两个名字都生效（`homePodNameHints`）。连接失败时日志会列出当前可见的全部输出设备名，便于排查。
 - 与 #02-4「HomePod 自动切回」的语义差异：#02-4 是恢复型（曾是默认 → 掉线 → 重现才切回，用户手动切走就放弃）；#07 是解锁场景的强制接管——解锁等于回到电脑，输出就该回 HomePod。两者并存，互不冲突：解锁时 #07 强制切，其余时刻由 #02-4 按恢复语义处理。
 - 设备查找与切换**复用 `Modules/Core/AudioMonitor.swift`**：`switchToTargetManually()`（任意 HomePod）、以及为 #07 新增的公开接口 `allOutputDeviceNames()`（枚举输出设备名，去重排序）与 `switchToDevice(named:)`（精确优先、包含次之）。本模块不重复实现 CoreAudio 代码（跨模块共用代码必须放 Core 的约定）。
 

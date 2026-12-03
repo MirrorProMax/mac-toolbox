@@ -29,15 +29,15 @@ final class HomePodConnectModule: ToolboxModule {
             return items
         }
 
-        // 目标选择子菜单：勾选当前选定项。
+        // 目标选择子菜单：列出当前全部可选输出源，勾选当前选定项。
         let parent = NSMenuItem(title: "解锁目标", action: nil, keyEquivalent: "")
         let menu = NSMenu()
-        let any = NSMenuItem(title: "任意 HomePod", action: #selector(pickTarget(_:)), keyEquivalent: "")
+        let any = NSMenuItem(title: "任意 HomePod（HomePod / AirPlay）", action: #selector(pickTarget(_:)), keyEquivalent: "")
         any.representedObject = ""
         any.state = target.isEmpty ? .on : .off
         any.target = self
         menu.addItem(any)
-        for name in svc.availableHomePods() {
+        for name in svc.availableSources() {
             let item = NSMenuItem(title: name, action: #selector(pickTarget(_:)), keyEquivalent: "")
             item.representedObject = name
             item.state = (name == target || (!target.isEmpty && name.contains(target))) ? .on : .off
@@ -72,8 +72,8 @@ final class HomePodConnectModule: ToolboxModule {
 /// 按项目约定改用 ObservableObject + @ObservedObject。
 private final class OutputStatusModel: ObservableObject {
     @Published var outputName: String = HomePodConnectService.shared.currentOutputName
-    /// HomePod 候选列表（枚举自 CoreAudio，会随 AirPlay 上下线变化）。
-    @Published var homePods: [String] = HomePodConnectService.shared.availableHomePods()
+    /// 输出源候选列表（枚举自 CoreAudio，会随设备上下线变化）。
+    @Published var homePods: [String] = HomePodConnectService.shared.availableSources()
     @Published var targetName: String = Preferences.homepodConnectTargetName
     /// 触发 App 列表。
     @Published var triggerApps: [Preferences.HomePodTriggerApp] = Preferences.homepodAppTriggerApps
@@ -95,7 +95,7 @@ private final class OutputStatusModel: ObservableObject {
 
     func refresh() {
         outputName = HomePodConnectService.shared.currentOutputName
-        homePods = HomePodConnectService.shared.availableHomePods()
+        homePods = HomePodConnectService.shared.availableSources()
         targetName = Preferences.homepodConnectTargetName
         triggerApps = Preferences.homepodAppTriggerApps
         runningApps = OutputStatusModel.enumerateRunningApps()
@@ -121,7 +121,7 @@ private struct HomePodConnectSettings: View {
             GroupBox("解锁目标") {
                 VStack(alignment: .leading, spacing: 8) {
                     Picker("连接到", selection: $status.targetName) {
-                        Text("任意 HomePod").tag("")
+                        Text("任意 HomePod（HomePod / AirPlay）").tag("")
                         ForEach(status.homePods, id: \.self) { name in
                             Text(name).tag(name)
                         }
@@ -138,7 +138,7 @@ private struct HomePodConnectSettings: View {
 
                     HStack(spacing: 10) {
                         Button("刷新设备列表") { status.refresh() }
-                        Text("设备列表来自系统当前可见的 AirPlay 设备。")
+                        Text("列表为系统当前可见的全部输出源。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(8)
