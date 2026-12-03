@@ -285,9 +285,12 @@ final class HADisplayBridge {
         return min(100, max(0, v))
     }
 
-    /// 状态上报 / 本机调光同步用的参考屏：第一台 DDC 屏（虚拟屏读不到精确值）。
+    /// 状态上报 / 本机调光同步用的参考屏：第一台**跟随联动**的 DDC 屏
+    /// （未勾选联动的屏不参与亮度状态口径）；一台都没有时退回第一台任意屏。
     private static func referenceDisplay() -> DisplayDevice? {
-        brightnessTargets().first(where: { !isVirtualDisplay($0) }) ?? brightnessTargets().first
+        let targets = brightnessTargets()
+        let following = targets.filter { Preferences.haBrightnessFollow(for: $0.stableKey) }
+        return following.first(where: { !isVirtualDisplay($0) }) ?? following.first ?? targets.first
     }
 
     // MARK: - 虚拟屏软件亮度（CoreDisplay 私有符号，dlopen 动态解析，缺失则静默跳过）
@@ -470,10 +473,14 @@ final class HADisplayBridge {
         publishVolumeState(p)
     }
 
-    /// 亮度写全部显示器：家庭 App 百分比 → 每台 `min + p·(100-min)/100` →
+    /// 亮度写全部**跟随联动**的显示器（设置面板未勾选的屏完全不参与）：
+    /// 家庭 App 百分比 → 每台 `min + p·(100-min)/100` →
     /// DDC 屏乘各自 max 写 0x10；虚拟屏（iPad Sidecar 等）写 CoreDisplay 用户亮度。
     private func writeBrightnessAll(percent p: Int) {
-        for display in Self.brightnessTargets() {
+        let targets = Self.brightnessTargets().filter {
+            Preferences.haBrightnessFollow(for: $0.stableKey)
+        }
+        for display in targets {
             let minLevel = Preferences.haBrightnessMin(for: display.stableKey)
             let ddcPct = Self.ddcPercent(fromHAPercent: p, minLevel: minLevel)
             if Self.isVirtualDisplay(display) {

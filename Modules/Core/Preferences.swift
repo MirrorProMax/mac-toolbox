@@ -363,6 +363,22 @@ enum Preferences {
         UserDefaults.standard.set(dict, forKey: haBrightnessMinKey)
     }
 
+    /// 各显示器是否跟随家庭 App 亮度联动。JSON dict：stableKey → Bool。
+    /// 默认 true（新显示器接入即参与联动、映射 0~100）；字典只记录显式关闭（false）的屏。
+    static let haBrightnessFollowKey = "haBrightnessFollowLevels"
+
+    static func haBrightnessFollow(for stableKey: String) -> Bool {
+        guard let dict = UserDefaults.standard.dictionary(forKey: haBrightnessFollowKey) as? [String: Bool],
+              let v = dict[stableKey] else { return true }
+        return v
+    }
+
+    static func setHABrightnessFollow(_ follow: Bool, for stableKey: String) {
+        var dict = (UserDefaults.standard.dictionary(forKey: haBrightnessFollowKey) as? [String: Bool]) ?? [:]
+        if follow { dict.removeValue(forKey: stableKey) } else { dict[stableKey] = false }
+        UserDefaults.standard.set(dict, forKey: haBrightnessFollowKey)
+    }
+
     /// 桥运行时是否阻止 Mac 空闲睡眠（默认开启）。
     static var haKeepAwake: Bool {
         guard UserDefaults.standard.object(forKey: haKeepAwakeKey) != nil else { return true }

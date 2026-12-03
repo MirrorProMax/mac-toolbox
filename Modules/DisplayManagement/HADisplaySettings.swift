@@ -8,16 +8,21 @@ private final class HADisplaySettingsState: ObservableObject {
     @Published var displays: [DisplayDevice]
     /// 每台显示器的亮度映射下限（家庭 App 0 对应的实际亮度）。
     @Published var minLevels: [String: Int]
+    /// 每台显示器是否跟随家庭 App 亮度联动（新显示器默认 true）。
+    @Published var follows: [String: Bool]
     @Published var bridgeState: String
 
     init() {
         let list = HADisplayBridge.brightnessTargets()
         displays = list
         var mins: [String: Int] = [:]
+        var followFlags: [String: Bool] = [:]
         for d in list {
             mins[d.stableKey] = Preferences.haBrightnessMin(for: d.stableKey)
+            followFlags[d.stableKey] = Preferences.haBrightnessFollow(for: d.stableKey)
         }
         minLevels = mins
+        follows = followFlags
         bridgeState = HADisplayBridge.shared.stateText
         HADisplayBridge.shared.onStateTextChange = { [weak self] in
             guard let self else { return }
@@ -30,6 +35,11 @@ private final class HADisplaySettingsState: ObservableObject {
     func setMin(_ v: Int, for key: String) {
         minLevels[key] = min(100, max(0, v))
         Preferences.setHABrightnessMin(minLevels[key] ?? 0, for: key)
+    }
+
+    func setFollow(_ follow: Bool, for key: String) {
+        follows[key] = follow
+        Preferences.setHABrightnessFollow(follow, for: key)
     }
 }
 
@@ -90,10 +100,15 @@ struct HADisplaySettings: View {
 
                 GroupBox("亮度映射（家庭 App 0~100 → 各显示器实际亮度）") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("家庭 App 调亮度时联动下列所有显示器。每台可设「最小亮度」：家庭调到 0 时，mi monitor 到 0、iPad 扩展屏到 20（示例）。调到 100 时全部到最亮。")
+                        Text("勾选 = 跟随家庭 App 亮度联动（新显示器默认勾选、映射 0~100）；取消勾选 = 该屏完全不跟随。勾选的显示器可设「最小亮度」：家庭调到 0 时，mi monitor 到 0、iPad 扩展屏到 20（示例）。调到 100 时全部到最亮。")
                             .font(.caption).foregroundStyle(.secondary)
                         ForEach(state.displays, id: \.stableKey) { d in
-                            HStack {
+                            HStack(spacing: 8) {
+                                Toggle("", isOn: Binding(
+                                    get: { state.follows[d.stableKey] ?? true },
+                                    set: { state.setFollow($0, for: d.stableKey) }))
+                                    .labelsHidden()
+                                    .help("勾选后该显示器跟随家庭 App 亮度联动；取消勾选则完全不受家庭 App 调节影响。")
                                 Text("\(d.name)（\(d.stableKey)）")
                                     .lineLimit(1)
                                     .truncationMode(.middle)
@@ -105,6 +120,8 @@ struct HADisplaySettings: View {
                                           unit: "%",
                                           help: "家庭 App 滑条 0 对应这台显示器的实际亮度百分比。iPad 扩展屏建议 20 起（避免调到 0 时断连）。",
                                           fieldWidth: 60)
+                                    .disabled(!(state.follows[d.stableKey] ?? true))
+                                    .opacity((state.follows[d.stableKey] ?? true) ? 1 : 0.4)
                             }
                         }
                         if state.displays.isEmpty {
