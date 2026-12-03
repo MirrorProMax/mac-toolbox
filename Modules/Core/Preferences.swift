@@ -215,6 +215,11 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: dropZoneAutoShowKey)
     }
 
+    /// 菜单 #04 / 设置面板共用的开关写入。设置面板用 @AppStorage，会自动跟随。
+    static func setDropZoneAutoShow(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: dropZoneAutoShowKey)
+    }
+
     static func setVolumeEnabled(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: volumeEnabledKey)
         NotificationCenter.default.post(name: .toolboxVolumeDidChange, object: nil)

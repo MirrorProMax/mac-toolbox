@@ -4,12 +4,14 @@
 
 ## 1. 身份与接入
 
-- `manifest.json`：`code = "07"`、`name = "PDF 宽度对齐"`、`symbol = "rectangle.on.rectangle.angled"`、`kind = "feature"`、`moduleClass = "PDFModule"`。
+- `manifest.json`：`code = "04"`、`name = "PDF 宽度对齐"`、`symbol = "rectangle.on.rectangle.angled"`、`kind = "feature"`、`moduleClass = "PDFModule"`。
 - 源文件白名单：`PDFAlignEngine.swift`、`PDFWidthAlignFeature.swift`、`PDFModule.swift`。**无历史独立构建残留**（没有 Package.swift / build.sh / main.swift）。
 - 模块类 `PDFModule`：
-  - `capabilities = [.fileHandling, .settings]`（**无 `.menu`/`.lifecycle`**；菜单里由宿主的兜底项打开设置）。
-  - `fileHandlingSpec: FileHandlingSpec?` 是 `let` 无初值，在 `init()` 里赋 `FileHandlingSpec(features: [PDFWidthAlignFeature()])`；`settingsSpec: SettingsSpec?` 给 `AnyView(PDFSettings())`。**两者都显式标注可选类型**，否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
-- 宿主链路（三个入口都能展开接收区域）：①**开始拖动文件时**全局 `DragSessionWatcher`（轮询 drag pasteboard 的 changeCount）自动展开——**受设置面板「拖动文件时自动显示」开关控制**（`Preferences.dropZoneAutoShowKey`，默认开）；②**菜单里点 `#04  PDF 宽度对齐 · 拖入文件…`**（宿主对 `.fileHandling` 模块的菜单兜底项，经 `DropZoneOpener.shared.show`）展开，不受开关影响；③直接拖到工具箱图标上。接收区域本身**可拖动**（`isMovableByWindowBackground`，已可见时 `show` 不重新定位）。松手落入 → `FileFeatureRegistry.available(for:)`（对 `allFileFeatures()` 逐个调 `accepts`）→ 功能选择弹窗 → `MenuBarController.run(feature:urls:)` → `feature.run(urls, then:)`，结果用 `NSAlert` 呈现。
+  - `capabilities = [.fileHandling, .menu, .settings]`（**无 `.lifecycle`**）。
+  - `fileHandlingSpec: FileHandlingSpec?` 是 `let` 无初值，在 `init()` 里赋 `FileHandlingSpec(features: [PDFWidthAlignFeature()])`；`settingsSpec: SettingsSpec?` 给 `AnyView(PDFSettings())`；`menuSpec: MenuSpec?` 是 `lazy var`（target/action 需要模块自身存活，lazy 避免初始化顺序问题）。**都显式标注可选类型**，否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
+  - **菜单**（2026-12-03 按用户要求改）：单条目「PDF 拖入区自动显示」，勾选状态 = `Preferences.dropZoneAutoShow`，点击切换；宿主对单条目 menuSpec 自动加「#04 」前缀放顶级，显示为 `#04  PDF 拖入区自动显示 ✓`。**原宿主兜底的「#04 · 拖入文件…」入口因此消失**（宿主 `if menuSpec 非空 / else if fileHandling` 二选一）——接收区域仍可把文件拖到工具箱图标上打开，不依赖菜单。
+  - **偏好写入**：菜单走 `Preferences.setDropZoneAutoShow`（直接写 UserDefaults）；设置面板用 `@AppStorage` 绑定同一键，`@AppStorage` 自身监听 UserDefaults 变化，两处状态自动同步，无需通知。
+- 宿主链路（两个入口能展开接收区域）：①**开始拖动文件时**全局 `DragSessionWatcher`（轮询 drag pasteboard 的 changeCount）自动展开——**受设置面板 / 菜单 #04 共用的「自动显示」开关控制**（`Preferences.dropZoneAutoShowKey`，默认开）；②直接拖到工具箱图标上。接收区域本身**可拖动**（`isMovableByWindowBackground`，已可见时 `show` 不重新定位）。松手落入 → `FileFeatureRegistry.available(for:)`（对 `allFileFeatures()` 逐个调 `accepts`）→ 功能选择弹窗 → `MenuBarController.run(feature:urls:)` → `feature.run(urls, then:)`，结果用 `NSAlert` 呈现。
 - 构建：`build.sh` 必须链接 `-framework PDFKit`（当前链接列表已含）；引擎只用 `Foundation / AppKit / CoreGraphics / PDFKit`。
 
 ## 2. 设置面板与功能入口（`PDFModule.swift` / `PDFWidthAlignFeature.swift`）
