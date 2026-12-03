@@ -234,6 +234,11 @@ final class DDCController {
         }
     }
 
+    /// 睡眠 / 唤醒后 `IOAVService` 句柄会失效，缓存必须丢弃后重新枚举。
+    func invalidate() {
+        queue.sync { devices.removeAll() }
+    }
+
     /// 当前光标所在显示器（若无 DDC 服务则退回第一台外接显示器）
     func ddcDisplay(for displayID: CGDirectDisplayID?) -> DisplayDevice? {
         queue.sync {

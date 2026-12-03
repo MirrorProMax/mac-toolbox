@@ -18,6 +18,10 @@ final class MediaLevelService {
     private var brightnessSteps = 0
     private var volumeSteps = 0
 
+    /// 唤醒 / 解锁后的重建观察者（NSWorkspace + 分布式解锁通知）。
+    private var resumeObservers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
+    private var resumeWorkItem: DispatchWorkItem?
+
     private init() {}
 
     // MARK: - 生命周期（由两个模块的 LifecycleSpec 调用，幂等且可叠加）
@@ -34,10 +38,15 @@ final class MediaLevelService {
             self, selector: #selector(reconfigure), name: .toolboxVolumeDidChange, object: nil)
         LevelKeyEngine.brightness.onStep = { [weak self] _ in self?.noteStep(.brightness) }
         LevelKeyEngine.volume.onStep = { [weak self] _ in self?.noteStep(.volume) }
+        observeSessionResume()
         reconfigure()
     }
 
     func stop() {
+        resumeWorkItem?.cancel()
+        resumeWorkItem = nil
+        for (center, token) in resumeObservers { center.removeObserver(token) }
+        resumeObservers.removeAll()
         AudioMonitor.shared.onStateChanged = nil
         AudioMonitor.shared.stop()
         KeyMonitor.shared.stop()
@@ -71,9 +80,7 @@ final class MediaLevelService {
         }
 
         // 按键监听按实际启用的通道接管键位。
-        var channels: Set<LevelChannel> = []
-        if brightnessOn { channels.insert(.brightness) }
-        if volumeOn { channels.insert(.volume) }
+        let channels = currentChannels()
         KeyMonitor.shared.enabledChannels = channels
         HIDKeyMonitor.shared.enabledChannels = channels
 
@@ -98,6 +105,69 @@ final class MediaLevelService {
             }
         }
         writeStatusFile()
+    }
+
+    // MARK: - 唤醒 / 解锁恢复
+
+    private func currentChannels() -> Set<LevelChannel> {
+        var channels: Set<LevelChannel> = []
+        if brightnessOn { channels.insert(.brightness) }
+        if volumeOn { channels.insert(.volume) }
+        return channels
+    }
+
+    /// 锁屏 / 睡眠会拆掉 CGEventTap 的会话、关掉 IOHIDManager 的设备句柄，
+    /// 并让 IOAVService 失效。三类通知都要覆盖：系统唤醒、屏幕唤醒、会话恢复、解锁。
+    private func observeSessionResume() {
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        let names: [Notification.Name] = [
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+        ]
+        for name in names {
+            let token = workspaceCenter.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.scheduleResumeRebuild(reason: name.rawValue)
+            }
+            resumeObservers.append((workspaceCenter, token))
+        }
+        // 解锁通知由 loginwindow 发出，必须走 DistributedNotificationCenter。
+        let distributed = DistributedNotificationCenter.default()
+        let unlockToken = distributed.addObserver(
+            forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.scheduleResumeRebuild(reason: "com.apple.screenIsUnlocked")
+        }
+        resumeObservers.append((distributed, unlockToken))
+    }
+
+    /// 唤醒后 DDC 服务需要一点时间恢复应答；合并短时间内的多条通知，只重建一次。
+    private func scheduleResumeRebuild(reason: String) {
+        resumeWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.started else { return }
+            let channels = self.currentChannels()
+            guard !channels.isEmpty else { return }
+            Diag.log("媒体：\(reason) 后重建输入监听与 DDC 缓存")
+            DDCController.shared.invalidate()
+            self.restartInputs(channels: channels)
+            for display in DDCController.shared.externalDisplays() {
+                if channels.contains(.brightness) { NativeLevel.brightness.syncFromDisplay(display) }
+                if channels.contains(.volume) { NativeLevel.volume.syncFromDisplay(display) }
+            }
+            self.writeStatusFile()
+        }
+        resumeWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
+    }
+
+    private func restartInputs(channels: Set<LevelChannel>) {
+        KeyMonitor.shared.enabledChannels = channels
+        HIDKeyMonitor.shared.enabledChannels = channels
+        KeyMonitor.shared.restart()
+        HIDKeyMonitor.shared.restart()
     }
 
     // MARK: - 供菜单 / 设置调用
@@ -183,6 +253,8 @@ final class MediaLevelService {
         lines.append("app=Mac 工具箱 / 亮度控制(#02-1) + 音量控制(#02-3)")
         lines.append("accessibility=\(KeyMonitor.shared.isAuthorized)")
         lines.append("eventTap=\(KeyMonitor.shared.isRunning)")
+        lines.append("tapEnabled=\(KeyMonitor.shared.isTapEnabled)")
+        lines.append("hidRunning=\(HIDKeyMonitor.shared.isRunning)")
         lines.append("brightnessEnabled=\(brightnessOn)")
         lines.append("volumeEnabled=\(volumeOn)")
         lines.append("targetDisplay=\(target.map { Int($0.id) } ?? -1)")

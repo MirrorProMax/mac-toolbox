@@ -161,19 +161,27 @@ if [ "$INCLUDES_SAFARI" = "1" ]; then
 fi
 
 # 签名身份优先级：指定证书 > 固定自签名证书 > ad-hoc
+# 兼容改名前的证书：沿用旧证书可以保留已授予的辅助功能授权，避免强制重新授权。
 LOCAL_SIGN_NAME="MacToolbox Local Signing"
+LOCAL_SIGN_FALLBACK="MacToolkit Local Signing"
 SIGN_ARGS=()
 if [ -n "${SIGN_IDENTITY:-}" ]; then
   echo "==> 签名（指定证书：$SIGN_IDENTITY）"
   SIGN_ARGS=(--force --options runtime --timestamp --sign "$SIGN_IDENTITY")
-elif security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$LOCAL_SIGN_NAME"; then
-  echo "==> 签名（固定自签名证书；TCC 授权跨构建稳定）"
-  # 按指纹签名：钥匙串里万一有多个同名证书，按名字会 ambiguous 并静默回退 ad-hoc，
-  # 导致辅助功能授权随每次构建失效（CGEventTap 建不起来、亮度/音量键失灵）。
-  SIGN_HASH=$(security find-identity -v -p codesigning 2>/dev/null \
-    | grep -F "$LOCAL_SIGN_NAME" | head -1 | awk '{print $2}')
-  SIGN_ARGS=(--force --sign "$SIGN_HASH")
 else
+  for CANDIDATE in "$LOCAL_SIGN_NAME" "$LOCAL_SIGN_FALLBACK"; do
+    if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$CANDIDATE"; then
+      echo "==> 签名（固定自签名证书：$CANDIDATE；TCC 授权跨构建稳定）"
+      # 按指纹签名：钥匙串里万一有多个同名证书，按名字会 ambiguous 并静默回退 ad-hoc，
+      # 导致辅助功能授权随每次构建失效（CGEventTap 建不起来、亮度/音量键失灵）。
+      SIGN_HASH=$(security find-identity -v -p codesigning 2>/dev/null \
+        | grep -F "$CANDIDATE" | head -1 | awk '{print $2}')
+      SIGN_ARGS=(--force --sign "$SIGN_HASH")
+      break
+    fi
+  done
+fi
+if [ ${#SIGN_ARGS[@]} -eq 0 ]; then
   echo "==> 签名（ad-hoc；辅助功能授权会随每次构建失效，建议运行 scripts/setup-signing.sh）"
   SIGN_ARGS=(--force --sign -)
 fi
@@ -192,12 +200,18 @@ codesign -d -r- "$APP_DIR" 2>&1 | grep designated
 
 # 安装到「应用程序」
 INSTALLED="/Applications/$APP_NAME.app"
+# 按安装目录匹配，而不是按可执行文件名：改名前的旧实例（如 MacToolkit）也要能识别并退出。
+RUNNING_PATTERN="$INSTALLED/Contents/MacOS/"
 WAS_RUNNING=0
-if pgrep -f "$APP_NAME.app/Contents/MacOS/$EXEC" >/dev/null 2>&1; then
+if pgrep -f "$RUNNING_PATTERN" >/dev/null 2>&1; then
   WAS_RUNNING=1
   echo "==> 退出正在运行的旧实例"
-  pkill -f "$APP_NAME.app/Contents/MacOS/$EXEC" 2>/dev/null || true
-  sleep 1
+  pkill -f "$RUNNING_PATTERN" 2>/dev/null || true
+  # 等旧进程真正退出，避免 rm -rf 后 open 复用已删除的实例。
+  for _ in $(seq 1 20); do
+    pgrep -f "$RUNNING_PATTERN" >/dev/null 2>&1 || break
+    sleep 0.2
+  done
 fi
 echo "==> 安装到 /Applications：$INSTALLED"
 rm -rf "$INSTALLED"

@@ -64,6 +64,13 @@ final class HIDKeyMonitor {
         isRunning = false
     }
 
+    /// 睡眠 / 锁屏后 IOHIDManager 的设备会话可能失效（回调不再触发）。
+    /// 重建 = 关掉旧 manager 再重新匹配设备，唤醒/解锁后由 MediaLevelService 统一调用。
+    func restart() {
+        stop()
+        start()
+    }
+
     private func handle(usage: UInt32, value: Int) {
         DebugLog.line("HID usage=0x\(String(format: "%02X", usage)) value=\(value)")
         let isBrightnessKey = [0x6F, 0x70].contains(usage)

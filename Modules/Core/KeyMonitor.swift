@@ -54,6 +54,19 @@ final class KeyMonitor {
         isRunning = false
     }
 
+    /// 睡眠 / 锁屏后 CGEventTap 可能被系统静默失效（`isRunning` 仍是 true，但 tap 不再收事件）。
+    /// 重建 = 停掉旧 tap 再新建，唤醒/解锁后由 MediaLevelService 统一调用。
+    func restart() {
+        stop()
+        start()
+    }
+
+    /// 给状态文件用：区分「已启动」与「tap 实际仍启用」。
+    var isTapEnabled: Bool {
+        guard let tap = eventTap else { return false }
+        return CGEvent.tapIsEnabled(tap: tap)
+    }
+
     var isAuthorized: Bool { AXIsProcessTrusted() }
 
     // MARK: - 事件处理

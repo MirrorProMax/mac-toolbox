@@ -25,13 +25,13 @@
 | `MenuItemFactory.swift` | `NSMenuItem.info(_:)` / `.action(_:target:action:)` / `.toggle(_:isOn:target:action:toolTip:)` 工厂 | #01-1 #01-2 #02-1 #03 #02-3 #02-5 菜单 |
 | `DebugLog.swift` | HID 原始上报与跳档日志（`/tmp/media_assistant_hid_events.log`，上限 256KB 自动清） | #02-1 #02-3 按键引擎 |
 | `Diag.swift` | `os_log` 诊断（subsystem `com.example.mactoolbox.windowresetter`）+ 窗口 PID/CG 帧匹配 | #01-1 #01-2 |
-| `DDCController.swift` | 纯 IOKit DDC/CI：IOAVService I2C 读写、EDID 配对、VCP 读写 | #02-1 #02-3 |
+| `DDCController.swift` | 纯 IOKit DDC/CI：IOAVService I2C 读写、EDID 配对、VCP 读写、`invalidate()` 丢弃唤醒后失效的句柄 | #02-1 #02-3 |
 | `DisplayResolver.swift` | 光标所在显示器 → `CGDirectDisplayID` / 名称 | #02-1 #02-3 菜单与监听 |
 | `DisplayAudioGate.swift` | 判断默认音频输出是否为当前显示器（HDMI/DP 回传），纯函数 `matches` 可自测 | #02-3 |
 | `NativeLevel.swift` | 16 档逻辑模型、档位持久化、亮度逐整数步进渐变、静音恢复、按百分比直写、实际值落定通知 | #02-1 #02-3 #02-5 |
 | `LevelKeyEngine.swift` | 按键手感：单击 ±1、连发节奏、按下瞬间锁定目标显示器、到顶停写 | #02-1 #02-3 |
-| `KeyMonitor.swift` | CGEventTap 捕获 Apple 键盘亮度/音量/静音键（keycode 144/145/160/161/158） | #02-1 #02-3 |
-| `HIDKeyMonitor.swift` | IOHIDManager 捕获 K380 等 Consumer Control 键（usage 0x6F/0x70/0xE9/0xEA/0xE2） | #02-1 #02-3 |
+| `KeyMonitor.swift` | CGEventTap 捕获 Apple 键盘亮度/音量/静音键（keycode 144/145/160/161/158），`restart()` 供唤醒重建 | #02-1 #02-3 |
+| `HIDKeyMonitor.swift` | IOHIDManager 捕获 K380 等 Consumer Control 键（usage 0x6F/0x70/0xE9/0xEA/0xE2），`restart()` 供唤醒重建 | #02-1 #02-3 |
 | `AudioMonitor.swift` | HomePod「仅恢复型」状态机 + 唤醒/解锁延迟检查 | #02-3 |
 | `MediaLevelService.swift` | #02-1/#02-3 双通道统一运行时：`start(brightnessAvailable:volumeAvailable:)` / `reconfigure()` / 菜单动作 | #02-1 #02-3 + 宿主 |
 
@@ -99,6 +99,7 @@
 
 ### MediaLevelService（多路隔离的唯一收口）
 - `start(brightnessAvailable:, volumeAvailable:)` 两个标志用 `||` 取并集；`reconfigure()` 算 `available && Preferences.xxxEnabled` → `enabledChannels` 同时赋给两个 monitor；`AudioMonitor` 只在音量通道启用时启动。
+- **唤醒 / 解锁后必须重建输入链路**：锁屏与睡眠会拆掉 CGEventTap 会话、关掉 IOHIDManager 设备句柄、让 IOAVService 失效。`observeSessionResume()` 同时监听 `NSWorkspace.didWakeNotification`、`screensDidWakeNotification`、`sessionDidBecomeActiveNotification` 与分布式 `com.apple.screenIsUnlocked`，合并后延迟 2s 执行 `DDCController.invalidate()` + `KeyMonitor.restart()` + `HIDKeyMonitor.restart()` + 重新 `syncFromDisplay`。**不要只依赖 tap 回调里的 `tapDisabledByTimeout` 重启用**：睡眠后 Mach port 可能已死，回调不会再来，`isRunning` 仍是 true。状态文件里的 `tapEnabled` / `hidRunning` 用于区分「已启动」与「实际可用」。
 - 合并后由 #02 模块一次登记两条通道，未启用的那一路键必须放行给系统。**不要**简化成忽略偏好开关的「媒体总开关」或无条件接管。
 
 ## 5. 不可随意改动 / 踩坑清单
