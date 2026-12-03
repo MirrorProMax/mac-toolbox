@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 主菜单栏图标：唯一常驻图标。左键菜单、拖入文件展开收集容器。
+/// 主菜单栏图标：唯一常驻图标。左键开设置窗口、右键弹功能菜单、拖入文件展开收集容器。
 /// 本类不含任何具体功能，菜单项全部由各模块通过 ToolboxModule 协议贡献。
 final class MenuBarController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -69,11 +69,18 @@ final class MenuBarController: NSObject {
         } else {
             button.title = "工具箱"
         }
-        button.toolTip = "点击打开功能菜单；拖动文件时图标下方会展开接收区域"
+        button.toolTip = "左键打开设置；右键打开功能菜单；拖动文件时图标下方会展开接收区域"
 
         let view = MenuBarDropTargetView(frame: button.bounds)
         view.autoresizingMask = [.width, .height]
-        view.onClick = { [weak self] _ in self?.showMenu() }
+        // 左键直接开设置窗口；右键才是功能菜单。
+        view.onClick = { [weak self] event in
+            if event.type == .rightMouseDown {
+                self?.showMenu()
+            } else {
+                self?.appDelegate?.showSettings()
+            }
+        }
         view.onDragEnter = { [weak self] in
             guard let self else { return }
             self.dropState.isTargeted = true
