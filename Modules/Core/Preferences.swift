@@ -340,9 +340,27 @@ enum Preferences {
     static var haUsername: String { UserDefaults.standard.string(forKey: haUsernameKey) ?? "" }
     static var haPassword: String { UserDefaults.standard.string(forKey: haPasswordKey) ?? "" }
 
-    /// 目标显示器稳定键；空 = 第一台外接显示器。
+    /// 目标显示器稳定键；空 = 第一台外接显示器。**仅音量通道使用**（亮度已改为全屏联动）。
     static var haTargetDisplay: String {
         UserDefaults.standard.string(forKey: haTargetDisplayKey) ?? ""
+    }
+
+    /// 各显示器亮度映射下限（家庭 App 滑条 0 对应的实际亮度百分比）。
+    /// JSON dict：stableKey → 0~100。默认 0（家庭 0 → 该屏亮度 0）。
+    /// 例：mi monitor 设 0、iPad 扩展屏设 20 —— 家庭调到 0 时 mi 到 0、iPad 到 20。
+    static let haBrightnessMinKey = "haBrightnessMinLevels"
+
+    static func haBrightnessMin(for stableKey: String) -> Int {
+        guard let dict = UserDefaults.standard.dictionary(forKey: haBrightnessMinKey) as? [String: Int],
+              let v = dict[stableKey] else { return 0 }
+        return min(100, max(0, v))
+    }
+
+    static func setHABrightnessMin(_ value: Int, for stableKey: String) {
+        var dict = (UserDefaults.standard.dictionary(forKey: haBrightnessMinKey) as? [String: Int]) ?? [:]
+        let v = min(100, max(0, value))
+        if v == 0 { dict.removeValue(forKey: stableKey) } else { dict[stableKey] = v }
+        UserDefaults.standard.set(dict, forKey: haBrightnessMinKey)
     }
 
     /// 桥运行时是否阻止 Mac 空闲睡眠（默认开启）。

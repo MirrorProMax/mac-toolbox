@@ -1,19 +1,23 @@
 import CoreGraphics
 import Foundation
+import AppKit
+import Darwin
 
 /// #02-5 接入 Home Assistant：Home Assistant ↔ 工具箱的 MQTT 桥。
 ///
 /// 链路：Siri(HomePod) → Apple 家庭 App → HA（HomeKit Bridge 集成）→ MQTT broker → 本桥 → 本机执行。
 /// HomePod 不需要直接连显示器：命令始终落在 Mac 上，显示器跟着 Mac 联动。
 /// 同一台设备（MQTT Discovery 的 device 一致）自动注册两个控制点：
-/// - `light.显示器亮度`（brightness 滑条 → DDC 0x10）：**睡眠/唤醒已并入此滑条**——
-///   调到 0 = 让显示器息屏；从 0 调到 1~100 = 唤醒一次（Mac 注入用户活动，
-///   显示器跟着点亮）后写亮度；非零之间调整 = 只写亮度，不碰睡眠/唤醒。
-/// - `light.显示器音量`（brightness 滑条 → DDC 0x62；**HA 的 number 域进不了
+/// - `light.显示器亮度`（brightness 滑条 → 全部显示器）：**亮度联动所有显示器**，
+///   家庭 App 0~100 直接对应每台显示器的映射下限~100（下限按显示器单独配置，
+///   如 mi monitor 0、iPad 扩展屏 20 —— 家庭调到 0 时 mi 到 0、iPad 到 20）。
+///   0 = 各屏最暗（不再息屏）；从 0 调到 1~100 = 唤醒一次（Mac 注入用户活动）后写亮度。
+///   DDC 外接屏走 0x10，iPad Sidecar 等无 DDC 的虚拟屏走 CoreDisplay 软件调光。
+/// - `light.显示器音量`（brightness 滑条 → DDC 0x62，单台；**HA 的 number 域进不了
 ///   HomeKit 桥，light 亮度滑条是家庭 App 里唯一能出现滑条的形态**）
 ///
-/// 开关（ON/OFF）语义：亮度 OFF/0 = 息屏，ON = 唤醒并恢复上次非零亮度；
-/// 音量 OFF = 该通道写 0，ON = 恢复上次非零值。
+/// 开关（ON/OFF）语义：亮度 OFF/0 = 各屏最暗，ON = 唤醒并恢复上次非零亮度；
+/// 音量 OFF = 该通道写 0，ON = 恢复上次非零值。手动息屏保留在菜单入口（sleepNow）。
 final class HADisplayBridge {
     static let shared = HADisplayBridge()
 
@@ -54,8 +58,9 @@ final class HADisplayBridge {
     private var client: MQTTClient?
     private var lastBrightness = 50
     private var lastVolume = 30
-    /// 各通道 DDC 最大值缓存（首次写入时读取，显示器切换后失效重读）。
-    private var brightnessMax: Int?
+    /// 各显示器亮度通道 DDC 最大值缓存（stableKey → max；首次写入时读取）。
+    private var brightnessMaxByDisplay: [String: Int] = [:]
+    /// 音量通道 DDC 最大值缓存（单台）。
     private var volumeMax: Int?
     /// 亮度滑条 0 对应的「已息屏」状态。仅主线程访问（MQTT 回调统一切主线程）。
     private var isAsleep = false
@@ -171,8 +176,9 @@ final class HADisplayBridge {
               let channel = LevelChannel(rawValue: channelRaw),
               let stableKey = info[NativeLevelNotification.stableKey] as? String,
               let percent = info[NativeLevelNotification.percent] as? Int else { return }
-        // 只同步桥当前控制的那台显示器，另一台外接屏的调光不应污染这个实体。
-        guard let display = targetDisplay(), display.stableKey == stableKey else { return }
+        // 只同步参考屏（第一台 DDC 屏）的调光：键盘/百分比调光只作用于光标屏，
+        // 其它屏的调光不应污染家庭 App 的滑条。
+        guard let ref = Self.referenceDisplay(), ref.stableKey == stableKey else { return }
         // 本地能把亮度写进去说明显示器已在工作，清掉可能过期的睡眠标记。
         if channel == .brightness && isAsleep && percent > 0 { isAsleep = false }
 
@@ -181,8 +187,11 @@ final class HADisplayBridge {
             guard let self, self.client != nil, Preferences.haEnabled else { return }
             switch channel {
             case .brightness:
-                self.lastBrightness = max(1, percent)   // 0 只表示息屏，不覆盖唤醒记忆值
-                self.publishBrightnessState(percent)
+                // DDC 百分比 → 家庭滑条百分比（按该屏映射下限反算），保持两端口径一致。
+                let haP = Self.haPercent(fromDDCPercent: percent,
+                                         minLevel: Preferences.haBrightnessMin(for: stableKey))
+                self.lastBrightness = max(1, haP)   // 0 只表示全暗，不覆盖唤醒记忆值
+                self.publishBrightnessState(haP)
             case .volume:
                 self.lastVolume = max(1, percent)
                 self.publishVolumeState(percent)
@@ -214,12 +223,88 @@ final class HADisplayBridge {
         publishStates()
     }
 
+    /// 音量通道目标显示器（单台）：配置的 stableKey 优先，否则第一台 DDC 屏。
     private func targetDisplay() -> DisplayDevice? {
-        let all = DDCController.shared.externalDisplays()
+        let all = Self.ddcDisplays()
         guard !all.isEmpty else { return nil }
         let key = Preferences.haTargetDisplay
         if !key.isEmpty, let d = all.first(where: { $0.stableKey == key }) { return d }
         return all.first
+    }
+
+    // MARK: - 亮度目标显示器与映射
+
+    /// 虚拟外接屏（iPad Sidecar / AirPlay 扩展）stableKey 前缀。这些屏没有 DDC/CI，
+    /// 亮度走 CoreDisplay 软件调光（写入的是系统用户亮度，不是背光硬件值）。
+    private static let virtualKeyPrefix = "V-"
+
+    /// 亮度联动目标 = 全部显示器：DDC 外接屏 + 无 DDC 的虚拟外接屏（iPad Sidecar 等）。
+    /// 内建屏不参与（亮度跟随 Mac 自身电源策略）。
+    static func brightnessTargets() -> [DisplayDevice] {
+        var targets = ddcDisplays()
+        let knownIDs = Set(targets.map { $0.id })
+        var online: [CGDirectDisplayID] = []
+        var count: UInt32 = 0
+        CGGetOnlineDisplayList(32, &online, &count)
+        for id in online.prefix(Int(count)) where CGDisplayIsBuiltin(id) == 0 && !knownIDs.contains(id) {
+            let vendor = CGDisplayVendorNumber(id)
+            let serial = CGDisplaySerialNumber(id)
+            let name = NSScreen.screens.first(where: {
+                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id
+            })?.localizedName ?? "Display \(id)"
+            targets.append(DisplayDevice(
+                id: id,
+                name: name,
+                vendor: vendor,
+                serial: serial,
+                stableKey: String(format: "\(virtualKeyPrefix)%04X-%08X", vendor, serial),
+                avService: NSNull() as CFTypeRef,
+                chip: 0))
+        }
+        return targets
+    }
+
+    private static func ddcDisplays() -> [DisplayDevice] {
+        DDCController.shared.externalDisplays()
+    }
+
+    static func isVirtualDisplay(_ d: DisplayDevice) -> Bool {
+        d.stableKey.hasPrefix(virtualKeyPrefix)
+    }
+
+    /// 家庭 App 百分比 → 该屏目标 DDC 百分比：`min + p·(100-min)/100`。
+    /// 家庭 0 → min；家庭 100 → 100。
+    static func ddcPercent(fromHAPercent p: Int, minLevel m: Int) -> Int {
+        Int(round(Double(m) + Double(min(100, max(0, p))) * Double(100 - m) / 100.0))
+    }
+
+    /// 该屏 DDC 百分比 → 家庭 App 百分比（反算，用于状态上报）：`(ddc-min)·100/(100-min)`。
+    static func haPercent(fromDDCPercent d: Int, minLevel m: Int) -> Int {
+        guard m < 100 else { return d >= 100 ? 100 : 0 }
+        let v = Int(round(Double(min(100, max(0, d)) - m) * 100.0 / Double(100 - m)))
+        return min(100, max(0, v))
+    }
+
+    /// 状态上报 / 本机调光同步用的参考屏：第一台 DDC 屏（虚拟屏读不到精确值）。
+    private static func referenceDisplay() -> DisplayDevice? {
+        brightnessTargets().first(where: { !isVirtualDisplay($0) }) ?? brightnessTargets().first
+    }
+
+    // MARK: - 虚拟屏软件亮度（CoreDisplay 私有符号，dlopen 动态解析，缺失则静默跳过）
+
+    private static let coreDisplayLib: UnsafeMutableRawPointer? =
+        dlopen("/System/Library/PrivateFrameworks/CoreDisplay.framework/CoreDisplay", RTLD_LAZY)
+
+    private static let setSoftwareBrightnessFn: (@convention(c) (CGDirectDisplayID, Float) -> Int32)? = {
+        guard let lib = coreDisplayLib,
+              let sym = dlsym(lib, "CoreDisplay_DisplaySetUserBrightness") else { return nil }
+        return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, Float) -> Int32).self)
+    }()
+
+    /// 写虚拟屏用户亮度（0~1）。返回描述性结果码（日志用）。
+    private static func setSoftwareBrightness(_ value: Float, on id: CGDirectDisplayID) -> String {
+        guard let fn = setSoftwareBrightnessFn else { return "no-sym" }
+        return fn(id, value) == 0 ? "ok" : "err"
     }
 
     private func publishDiscovery() {
@@ -268,18 +353,22 @@ final class HADisplayBridge {
     }
 
     private func publishStates() {
-        guard let display = targetDisplay() else { return }
         isAsleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
         if isAsleep {
             // 息屏时 DDC 停止应答，不读亮度；上报 0，保留上次非零值用于唤醒恢复。
             publishBrightnessState(0)
-        } else if case .success(let v) = DDCController.shared.readVCP(VCPCode.luminance, on: display.id) {
-            brightnessMax = v.max
-            let p = v.max > 0 ? Int(round(Double(v.current) * 100.0 / Double(v.max))) : 0
-            lastBrightness = max(1, p)          // 0 = 熄屏，不作为「当前值」记忆
+        } else if let ref = Self.referenceDisplay(), !Self.isVirtualDisplay(ref),
+                  case .success(let v) = DDCController.shared.readVCP(VCPCode.luminance, on: ref.id),
+                  v.max > 0 {
+            brightnessMaxByDisplay[ref.stableKey] = v.max
+            let ddcPct = v.max > 0 ? Int(round(Double(v.current) * 100.0 / Double(v.max))) : 0
+            let p = Self.haPercent(fromDDCPercent: ddcPct,
+                                   minLevel: Preferences.haBrightnessMin(for: ref.stableKey))
+            lastBrightness = max(1, p)          // 0 = 全暗，不作为「当前值」记忆
             publishBrightnessState(p)
         }
-        if case .success(let v) = DDCController.shared.readVCP(VCPCode.volume, on: display.id) {
+        if let display = targetDisplay(),
+           case .success(let v) = DDCController.shared.readVCP(VCPCode.volume, on: display.id) {
             volumeMax = v.max
             let p = v.max > 0 ? Int(round(Double(v.current) * 100.0 / Double(v.max))) : 0
             lastVolume = max(1, p)
@@ -324,19 +413,15 @@ final class HADisplayBridge {
         }
     }
 
-    /// 亮度通道：0 = 息屏；0→非零 = 唤醒一次；非零之间 = 只调光。
+    /// 亮度通道：**0~100 直接对应每台显示器的 min~100**（家庭 0 = 该屏最暗，不再息屏；
+    /// 息屏改由菜单「手动息屏」承担）。0→非零 = 若 Mac/显示器正在睡眠则唤醒一次；
+    /// 非零之间 = 只调光。音量通道保持单台、OFF = 写 0。
     private func setChannel(_ channel: LevelChannel, percent: Int) {
         let p = min(100, max(0, percent))
         if channel == .brightness {
             pendingBrightnessWrite?.cancel()
             pendingBrightnessWrite = nil
-            if p == 0 {
-                isAsleep = true
-                DisplayWake.sleepDisplay()
-                publishBrightnessState(0)
-                return
-            }
-            let needsWake = isAsleep
+            let needsWake = isAsleep && p > 0
             isAsleep = false
             if needsWake {
                 DisplayWake.wakeDisplay()
@@ -354,30 +439,60 @@ final class HADisplayBridge {
     }
 
     /// 真正写 DDC 并按需回报状态。percent 0~100。
+    /// 亮度 = 遍历**全部**显示器逐台写入（每台按自己的映射下限换算）；
+    /// 音量 = 单台（targetDisplay）。
     private func writeChannelDDC(_ channel: LevelChannel, percent p: Int, publishState: Bool) {
+        if channel == .brightness {
+            writeBrightnessAll(percent: p)
+            if p > 0 { lastBrightness = p }
+            guard publishState else { return }
+            publishBrightnessState(p)
+            return
+        }
+
         guard let display = targetDisplay() else { return }
         let code = channel.vcpCode
-        // 读取该通道最大值（首次或未缓存时）；读失败就按 100 兜底，写入仍可进行。
-        var maxVal = channel == .brightness ? (brightnessMax ?? 0) : (volumeMax ?? 0)
+        // 读取最大值（首次或未缓存时）；读失败就按 100 兜底，写入仍可进行。
+        var maxVal = volumeMax ?? 0
         if maxVal == 0 {
             if case .success(let v) = DDCController.shared.readVCP(code, on: display.id), v.max > 0 {
                 maxVal = v.max
             } else {
                 maxVal = 100
             }
-            if channel == .brightness { brightnessMax = maxVal } else { volumeMax = maxVal }
+            volumeMax = maxVal
         }
         let value = Int(round(Double(p) * Double(maxVal) / 100.0))
         let result = DDCController.shared.writeVCPOnly(code, value: value, on: display.id)
         Diag.log("MQTT \(channel.rawValue) 写 DDC：p=\(p) max=\(maxVal) value=\(value) 结果=\(result)")
-        if p > 0 {
-            if channel == .brightness { lastBrightness = p } else { lastVolume = p }
-        }
+        if p > 0 { lastVolume = p }
         guard publishState else { return }
-        if channel == .brightness {
-            publishBrightnessState(p)
-        } else {
-            publishVolumeState(p)
+        publishVolumeState(p)
+    }
+
+    /// 亮度写全部显示器：家庭 App 百分比 → 每台 `min + p·(100-min)/100` →
+    /// DDC 屏乘各自 max 写 0x10；虚拟屏（iPad Sidecar 等）写 CoreDisplay 用户亮度。
+    private func writeBrightnessAll(percent p: Int) {
+        for display in Self.brightnessTargets() {
+            let minLevel = Preferences.haBrightnessMin(for: display.stableKey)
+            let ddcPct = Self.ddcPercent(fromHAPercent: p, minLevel: minLevel)
+            if Self.isVirtualDisplay(display) {
+                let result = Self.setSoftwareBrightness(Float(ddcPct) / 100.0, on: display.id)
+                Diag.log("MQTT 亮度(软件) \(display.name)：p=\(p) min=\(minLevel) value=\(ddcPct)% 结果=\(result)")
+                continue
+            }
+            var maxVal = brightnessMaxByDisplay[display.stableKey] ?? 0
+            if maxVal == 0 {
+                if case .success(let v) = DDCController.shared.readVCP(VCPCode.luminance, on: display.id), v.max > 0 {
+                    maxVal = v.max
+                    brightnessMaxByDisplay[display.stableKey] = maxVal
+                } else {
+                    maxVal = 100
+                }
+            }
+            let value = Int(round(Double(ddcPct) * Double(maxVal) / 100.0))
+            let result = DDCController.shared.writeVCPOnly(VCPCode.luminance, value: value, on: display.id)
+            Diag.log("MQTT 亮度 \(display.name)：p=\(p) min=\(minLevel) ddcPct=\(ddcPct) max=\(maxVal) value=\(value) 结果=\(result)")
         }
     }
 

@@ -4,11 +4,20 @@ import AppKit
 /// #02-5 接入 Home Assistant 的设置面板。MQTT 桥在 HADisplayBridge。
 /// 命令行 swiftc 下 `@State` 宏插件不可用，统一用 ObservableObject。
 private final class HADisplaySettingsState: ObservableObject {
+    /// 亮度联动目标（DDC 屏 + iPad Sidecar 等虚拟屏）。
     @Published var displays: [DisplayDevice]
+    /// 每台显示器的亮度映射下限（家庭 App 0 对应的实际亮度）。
+    @Published var minLevels: [String: Int]
     @Published var bridgeState: String
 
     init() {
-        displays = DDCController.shared.externalDisplays()
+        let list = HADisplayBridge.brightnessTargets()
+        displays = list
+        var mins: [String: Int] = [:]
+        for d in list {
+            mins[d.stableKey] = Preferences.haBrightnessMin(for: d.stableKey)
+        }
+        minLevels = mins
         bridgeState = HADisplayBridge.shared.stateText
         HADisplayBridge.shared.onStateTextChange = { [weak self] in
             guard let self else { return }
@@ -16,6 +25,11 @@ private final class HADisplaySettingsState: ObservableObject {
                 self.bridgeState = HADisplayBridge.shared.stateText
             }
         }
+    }
+
+    func setMin(_ v: Int, for key: String) {
+        minLevels[key] = min(100, max(0, v))
+        Preferences.setHABrightnessMin(minLevels[key] ?? 0, for: key)
     }
 }
 
@@ -31,12 +45,13 @@ struct HADisplaySettings: View {
     @ObservedObject private var state = HADisplaySettingsState()
 
     private let portFormatter = integerFormatter(min: 1, max: 65535)
+    private let minFormatter = integerFormatter(min: 0, max: 100)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("启用接入 Home Assistant", isOn: $enabled)
                 .onChange(of: enabled) { _, _ in Preferences.notifyHAConfigChanged() }
-                .help("连接 Home Assistant 的 MQTT broker，自动注册亮度 / 音量两个滑条。睡眠唤醒已并入亮度滑条：调到 0 = 息屏；从 0 调到 1~100 = 唤醒一次；非零之间只调光。配合 HA 的 HomeKit Bridge 集成即可在 Apple 家庭 App 与 Siri 控制。")
+                .help("连接 Home Assistant 的 MQTT broker，自动注册亮度 / 音量两个滑条。亮度滑条联动所有显示器：家庭 App 0~100 对应每台显示器的「最小亮度~100」。配合 HA 的 HomeKit Bridge 集成即可在 Apple 家庭 App 与 Siri 控制。")
 
             if enabled {
                 GroupBox("MQTT Broker") {
@@ -67,27 +82,52 @@ struct HADisplaySettings: View {
                         HStack {
                             Text("密码").frame(width: 70, alignment: .leading)
                             SecureField("", text: $password)
-                                .textFieldStyle(.roundedBorder)
-                                .onChange(of: password) { _, _ in Preferences.notifyHAConfigChanged() }
                         }
                         Text("状态：\(state.bridgeState)")
                             .font(.caption).foregroundStyle(.secondary)
                     }.padding(8)
                 }
 
-                GroupBox("控制对象") {
+                GroupBox("亮度映射（家庭 App 0~100 → 各显示器实际亮度）") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Picker("目标显示器", selection: $targetKey) {
+                        Text("家庭 App 调亮度时联动下列所有显示器。每台可设「最小亮度」：家庭调到 0 时，mi monitor 到 0、iPad 扩展屏到 20（示例）。调到 100 时全部到最亮。")
+                            .font(.caption).foregroundStyle(.secondary)
+                        ForEach(state.displays, id: \.stableKey) { d in
+                            HStack {
+                                Text("\(d.name)（\(d.stableKey)）")
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                NumberRow("", value: Binding(
+                                    get: { state.minLevels[d.stableKey] ?? 0 },
+                                    set: { state.setMin($0, for: d.stableKey) }),
+                                          formatter: minFormatter,
+                                          unit: "%",
+                                          help: "家庭 App 滑条 0 对应这台显示器的实际亮度百分比。iPad 扩展屏建议 20 起（避免调到 0 时断连）。",
+                                          fieldWidth: 60)
+                            }
+                        }
+                        if state.displays.isEmpty {
+                            Text("未检测到外接显示器。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.padding(8)
+                }
+
+                GroupBox("其它") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("音量目标显示器", selection: $targetKey) {
                             Text("第一台外接显示器").tag("")
                             ForEach(state.displays, id: \.stableKey) { d in
                                 Text("\(d.name)（\(d.stableKey)）").tag(d.stableKey)
                             }
                         }
                         .onChange(of: targetKey) { _, _ in Preferences.notifyHAConfigChanged() }
+                        .help("音量滑条只作用于这一台显示器；亮度滑条始终联动全部显示器。")
                         Toggle("阻止 Mac 睡眠", isOn: $keepAwake)
                             .onChange(of: keepAwake) { _, _ in Preferences.notifyHAConfigChanged() }
                             .help("息屏期间保持 Mac 唤醒，Home Assistant 的命令才能送达。关闭后显示器息屏且 Mac 睡眠时无法远程唤醒。")
-                        Text("Home Assistant 侧：安装 Mosquitto broker 并在配置中添加本工具箱的账号；再用「HomeKit Bridge」集成勾选 light 域，扫码加入家庭 App。之后对 HomePod 说「把显示器亮度调到 0」息屏，说「调到 50」唤醒并调光。")
+                        Text("Home Assistant 侧：安装 Mosquitto broker 并在配置中添加本工具箱的账号；再用「HomeKit Bridge」集成勾选 light 域，扫码加入家庭 App。家庭 App 里说「把显示器亮度调到 0」= 所有显示器调到各自的最小亮度；手动息屏仍用菜单栏入口。")
                             .font(.caption).foregroundStyle(.secondary)
                     }.padding(8)
                 }
