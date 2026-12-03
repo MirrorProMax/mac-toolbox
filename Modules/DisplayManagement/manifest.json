@@ -9,6 +9,7 @@
     "BrightnessSettings.swift",
     "VolumeSettings.swift",
     "HADisplaySettings.swift",
+    "SidecarAutoConnect.swift",
     "DisplayManagementModule.swift"
   ],
   "resources": [],

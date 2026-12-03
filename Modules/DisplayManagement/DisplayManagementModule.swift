@@ -4,7 +4,8 @@ import SwiftUI
 /// #02 显示器管理：合并原「亮度控制」(#03)、「音量控制」(#04)、「接入 Home Assistant」(#05)。
 /// 能力：菜单 + 设置 + 生命周期。
 /// 子功能编号只在源码 / 文档里区分：#02-1 亮度控制、#02-3 音量控制、
-/// #02-4 HomePod 自动切回、#02-5 接入 Home Assistant；UI 不显示子编号。
+/// #02-4 HomePod 自动切回、#02-5 接入 Home Assistant、#02-6 解锁自动 Sidecar；
+/// UI 不显示子编号。
 /// （#02-2 家庭灯亮度跟随已移除，编号不复用，避免历史引用错位。）
 final class DisplayManagementModule: ToolboxModule {
     let code = "02"
@@ -55,18 +56,28 @@ final class DisplayManagementModule: ToolboxModule {
         } else {
             items.append(.info("已关闭"))
         }
+
+        items.append(.separator())
+        items.append(.info("Sidecar"))
+        if Preferences.sidecarAutoConnectEnabled {
+            items.append(.info(SidecarAutoConnect.isConnected ? "iPad 已连接" : "解锁且无外接屏时自动连"))
+        } else {
+            items.append(.info("已关闭"))
+        }
         return items
     }
 
     let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(DisplayManagementSettings()) }
 
-    /// 两条媒体通道一次登记即可（服务内部按开关取交集）；HA 桥独立启停。
+    /// 两条媒体通道一次登记即可（服务内部按开关取交集）；HA 桥与 Sidecar 自动连独立启停。
     let lifecycleSpec: LifecycleSpec? = LifecycleSpec(
         start: {
             MediaLevelService.shared.start(brightnessAvailable: true, volumeAvailable: true)
             HADisplayBridge.shared.start()
+            SidecarAutoConnect.shared.start()
         },
         stop: {
+            SidecarAutoConnect.shared.stop()
             HADisplayBridge.shared.stop()
             MediaLevelService.shared.stop()
         }
@@ -86,6 +97,8 @@ private struct DisplayManagementSettings: View {
                 .tabItem { Label("音量", systemImage: "speaker.wave.2") }
             HADisplaySettings()
                 .tabItem { Label("接入 Home Assistant", systemImage: "house") }
+            SidecarAutoConnectSettings()
+                .tabItem { Label("Sidecar", systemImage: "ipad.and.arrow.forward") }
         }
         .frame(minHeight: 560)
     }

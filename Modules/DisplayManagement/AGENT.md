@@ -36,3 +36,11 @@
 - `/tmp/mactoolbox_media_status.txt`（每 2s）、`/tmp/media_assistant_hid_events.log`、`/tmp/mactoolbox_diag.log`（grep `MQTT` / `息屏`）。
 - 验证：`./build.sh --modules all` 0 error / 0 warning；外接屏上按键亮度渐变与音量跳档、关开关后按键放行系统、HomePod 掉线自动切回、HA broker 连上后出现 2 个 light 实体（亮度、音量）且 0 息屏 / 非零唤醒调光；**键盘改亮度后家庭 App 滑条在约 0.2~0.5 秒内跟上，按住连发时滑条不抖动**。单独打包 `01` / `02` 也要能编译。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节。
+
+## #02-6 解锁自动 Sidecar（SidecarAutoConnect.swift，2026-12-04）
+
+- **触发**：解锁（`com.apple.screenIsUnlocked`）/ 唤醒（didWake / screensDidWake）+ 延迟重试 1.5/4/8s（设备发现需要时间）+ **在线显示器里没有任何非内建屏**（Mac mini 无内建屏 0 台也触发；开关 `sidecarAutoConnectEnabled`，默认开）。
+- **实现**：Sidecar 无公开 API，走 `SidecarCore` 私有框架 + ObjC runtime 精确签名调用（`method_getImplementation` + unsafeBitCast；**禁止 perform 调 BOOL/void 方法**——perform 假定返回对象，非对象返回直接段错误）。入口：`SidecarDisplayManager.sharedManager` → `devices`（附近可用目标）→ 过滤 `offersAdditionalDisplay` → `connectToDevice:completion:` 实连。
+- **实测（2026-12-04）**：枚举到 iPad14,9，连接回调无错误，system_profiler 出现 iPad 原生分辨率 2270x1578 —— 链路成立。**坑**：`-[SidecarDevice status]` 是非对象返回，NSLog %@ 即崩，不要调；`@convention(block)` 闭包过 `AnyObject` 参数要 unsafeBitCast。
+- **本机调光回传联动**：iPad 以 Sidecar（V- 前缀）重连后自动进 #02-1 亮度映射列表（名字缓存 `haDisplayNames`，断开后设置列表仍显示、标「不在线」）。
+- **验证**：断开 Sidecar（控制中心）→ 锁屏解锁 → 2s 内 iPad 自动重连；Diag 日志 grep `SidecarAutoConnect`。

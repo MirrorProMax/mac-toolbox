@@ -4,8 +4,15 @@ import AppKit
 /// #02-5 接入 Home Assistant 的设置面板。MQTT 桥在 HADisplayBridge。
 /// 命令行 swiftc 下 `@State` 宏插件不可用，统一用 ObservableObject。
 private final class HADisplaySettingsState: ObservableObject {
-    /// 亮度联动目标（DDC 屏 + 软件调光屏：iPad Sidecar 等虚拟外接屏 + Mac 内建屏）。
-    @Published var displays: [DisplayDevice]
+    /// 映射列表行：在线显示器 + 配置过但当前不在线的显示器（名字取缓存）。
+    struct DisplayRow {
+        let stableKey: String
+        let name: String
+        let online: Bool
+    }
+
+    /// 亮度联动目标列表（在线屏在前，断开的灰显在后）。
+    @Published var rows: [DisplayRow] = []
     /// 每台显示器的亮度映射下限（家庭 App 0 对应的实际亮度）。
     @Published var minLevels: [String: Int]
     /// 每台显示器的亮度映射上限（家庭 App 100 对应的实际亮度）。
@@ -21,7 +28,7 @@ private final class HADisplaySettingsState: ObservableObject {
     private var screenObserver: NSObjectProtocol?
 
     init() {
-        displays = []
+        rows = []
         minLevels = [:]
         maxLevels = [:]
         follows = [:]
@@ -47,10 +54,11 @@ private final class HADisplaySettingsState: ObservableObject {
     }
 
     /// 重新枚举显示器；已有键保留，新屏补默认值（勾选联动、0~100）。
+    /// 配置过但当前不在线的屏（min/max/follow 任一字典里有键）继续显示，名字取缓存。
     func refresh() {
         let list = HADisplayBridge.brightnessTargets()
-        displays = list
         for d in list {
+            Preferences.setHADisplayName(d.name, for: d.stableKey)
             if minLevels[d.stableKey] == nil {
                 minLevels[d.stableKey] = Preferences.haBrightnessMin(for: d.stableKey)
             }
@@ -61,6 +69,14 @@ private final class HADisplaySettingsState: ObservableObject {
                 follows[d.stableKey] = Preferences.haBrightnessFollow(for: d.stableKey)
             }
         }
+        var rows = list.map { DisplayRow(stableKey: $0.stableKey, name: $0.name, online: true) }
+        let online = Set(list.map(\.stableKey))
+        let offlineRows = Preferences.haBrightnessConfiguredKeys().subtracting(online)
+            .sorted()
+            .filter { key in !rows.contains(where: { $0.stableKey == key }) }
+            .map { DisplayRow(stableKey: $0, name: Preferences.haDisplayName(for: $0), online: false) }
+        rows.append(contentsOf: offlineRows)
+        self.rows = rows
     }
 
     func setMin(_ v: Int, for key: String) {
@@ -152,38 +168,40 @@ struct HADisplaySettings: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("勾选的显示器跟随家庭 App 亮度。最低亮度可为负：负数是滑条底部的缓冲，如 -10 表示滑条调到 10 才是真正的 0。")
                             .font(.caption).foregroundStyle(.secondary)
-                        ForEach(state.displays, id: \.stableKey) { d in
+                        ForEach(state.rows, id: \.stableKey) { row in
                             HStack(spacing: 8) {
                                 Toggle("", isOn: Binding(
-                                    get: { state.follows[d.stableKey] ?? true },
-                                    set: { state.setFollow($0, for: d.stableKey) }))
+                                    get: { state.follows[row.stableKey] ?? true },
+                                    set: { state.setFollow($0, for: row.stableKey) }))
                                     .labelsHidden()
                                     .help("勾选后跟随家庭 App 亮度联动。")
-                                Text("\(d.name)（\(d.stableKey)）")
+                                Text(row.online ? "\(row.name)（\(row.stableKey)）"
+                                                : "\(row.name)（不在线）")
                                     .lineLimit(1)
                                     .truncationMode(.middle)
+                                    .foregroundStyle(row.online ? .primary : .secondary)
                                 Spacer()
                                 NumberRow("最低", value: Binding(
-                                    get: { state.minLevels[d.stableKey] ?? 0 },
-                                    set: { state.setMin($0, for: d.stableKey) }),
+                                    get: { state.minLevels[row.stableKey] ?? 0 },
+                                    set: { state.setMin($0, for: row.stableKey) }),
                                           formatter: minLevelFormatter,
                                           unit: "%",
                                           help: "家庭滑条 0 时的亮度；负数 = 滑条底部的缓冲。iPad 扩展屏建议 20 起。",
                                           fieldWidth: 55)
-                                    .disabled(!(state.follows[d.stableKey] ?? true))
-                                    .opacity((state.follows[d.stableKey] ?? true) ? 1 : 0.4)
+                                    .disabled(!(state.follows[row.stableKey] ?? true))
+                                    .opacity((state.follows[row.stableKey] ?? true) ? 1 : 0.4)
                                 NumberRow("最高", value: Binding(
-                                    get: { state.maxLevels[d.stableKey] ?? 100 },
-                                    set: { state.setMax($0, for: d.stableKey) }),
+                                    get: { state.maxLevels[row.stableKey] ?? 100 },
+                                    set: { state.setMax($0, for: row.stableKey) }),
                                           formatter: levelFormatter,
                                           unit: "%",
                                           help: "家庭滑条 100 时的亮度。不想太亮就设低一些，如 80。",
                                           fieldWidth: 55)
-                                    .disabled(!(state.follows[d.stableKey] ?? true))
-                                    .opacity((state.follows[d.stableKey] ?? true) ? 1 : 0.4)
+                                    .disabled(!(state.follows[row.stableKey] ?? true))
+                                    .opacity((state.follows[row.stableKey] ?? true) ? 1 : 0.4)
                             }
                         }
-                        if state.displays.isEmpty {
+                        if state.rows.isEmpty {
                             Text("未检测到显示器。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }

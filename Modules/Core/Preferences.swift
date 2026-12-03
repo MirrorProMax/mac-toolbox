@@ -43,6 +43,10 @@ enum Preferences {
     static let haTargetDisplayKey = "haTargetDisplayKey"
     /// 桥运行时阻止 Mac 空闲睡眠（默认开）：息屏后 HA 命令仍能送达。
     static let haKeepAwakeKey = "haKeepMacAwake"
+    /// 显示器名缓存（stableKey → 最近一次在线时的名字）：断开后设置列表仍显示该屏。
+    static let haDisplayNamesKey = "haDisplayNames"
+    /// #02-6 解锁自动 Sidecar（默认开）：解锁 / 唤醒且无外接显示器时自动连 iPad。
+    static let sidecarAutoConnectEnabledKey = "sidecarAutoConnectEnabled"
     /// HA 里出现的设备名（MQTT Discovery device.name）；空/未设 = 默认「显示器」。
     static let haDeviceNameKey = "haDeviceName"
     /// 平滑变化开关（#01-2 窗口动画 / #02-1 亮度渐变共用）。
@@ -328,6 +332,38 @@ enum Preferences {
         var dict = (UserDefaults.standard.dictionary(forKey: haBrightnessFollowKey) as? [String: Bool]) ?? [:]
         if follow { dict.removeValue(forKey: stableKey) } else { dict[stableKey] = false }
         UserDefaults.standard.set(dict, forKey: haBrightnessFollowKey)
+    }
+
+    /// 有亮度映射配置的 stableKey 集合（min / max / follow 三个字典的键并集）。
+    /// 设置面板据此把「配置过但当前不在线」的显示器留在列表里。
+    static func haBrightnessConfiguredKeys() -> Set<String> {
+        let mins = (UserDefaults.standard.dictionary(forKey: haBrightnessMinKey) as? [String: Int])?.keys ?? [:].keys
+        let maxs = (UserDefaults.standard.dictionary(forKey: haBrightnessMaxKey) as? [String: Int])?.keys ?? [:].keys
+        let follows = (UserDefaults.standard.dictionary(forKey: haBrightnessFollowKey) as? [String: Bool])?.keys ?? [:].keys
+        return Set(mins).union(maxs).union(follows)
+    }
+
+    /// 显示器名缓存：断开后列表仍能显示名字（查不到回落 stableKey）。
+    static func haDisplayName(for stableKey: String) -> String {
+        (UserDefaults.standard.dictionary(forKey: haDisplayNamesKey) as? [String: String])?[stableKey]
+            ?? stableKey
+    }
+
+    static func setHADisplayName(_ name: String, for stableKey: String) {
+        var dict = (UserDefaults.standard.dictionary(forKey: haDisplayNamesKey) as? [String: String]) ?? [:]
+        guard dict[stableKey] != name else { return }
+        dict[stableKey] = name
+        UserDefaults.standard.set(dict, forKey: haDisplayNamesKey)
+    }
+
+    /// #02-6 解锁自动 Sidecar 开关（默认开；键未写入过按默认处理）。
+    static var sidecarAutoConnectEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: sidecarAutoConnectEnabledKey) != nil else { return true }
+        return UserDefaults.standard.bool(forKey: sidecarAutoConnectEnabledKey)
+    }
+
+    static func setSidecarAutoConnectEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: sidecarAutoConnectEnabledKey)
     }
 
     /// 桥运行时是否阻止 Mac 空闲睡眠（默认开启）。
