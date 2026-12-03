@@ -226,20 +226,48 @@ if [ "$NO_LAUNCH" -eq 0 ]; then
   echo "==> 启动工具箱"
   open -a "$INSTALLED" || echo "!! open 返回失败（继续检查进程）"
 
-  # open 返回成功不代表进程活着（启动即崩溃也会返回 0），这里确认一次。
-  launched=0
-  for _ in $(seq 1 16); do
-    if pgrep -f "$RUNNING_PATTERN" >/dev/null 2>&1; then launched=1; break; fi
+  # open 返回成功不代表进程活着（启动即崩溃也返回 0）：必须确认进程存在。
+  PID=""
+  for _ in $(seq 1 20); do
+    PID=$(pgrep -f "$RUNNING_PATTERN" | head -1 || true)
+    [ -n "$PID" ] && break
     sleep 0.25
   done
-  if [ "$launched" -eq 0 ]; then
+  if [ -z "$PID" ]; then
     echo "!! 启动后未检测到进程，重试一次"
     open -a "$INSTALLED" || true
     sleep 1.5
-    if ! pgrep -f "$RUNNING_PATTERN" >/dev/null 2>&1; then
-      echo "!! 仍未运行。查看崩溃日志：ls -lt ~/Library/Logs/DiagnosticReports | grep -i toolbox"
-    fi
+    PID=$(pgrep -f "$RUNNING_PATTERN" | head -1 || true)
   fi
+  if [ -z "$PID" ]; then
+    echo "!! 启动失败：进程不存在。"
+    echo "   崩溃日志：ls -lt ~/Library/Logs/DiagnosticReports | grep -i toolbox"
+    exit 1
+  fi
+
+  # 进程存在也可能跑的是旧实例（改名 / 残留进程都能骗过按目录前缀的匹配）。
+  # 用「安装目录内本次可执行文件的完整路径」再匹配一次：
+  #   目录前缀命中数 ≠ 完整路径命中数 → 同目录下还有旧名字的进程在跑。
+  PREFIX_PIDS=$(pgrep -f "$RUNNING_PATTERN" | sort | tr '\n' ' ' || true)
+  EXACT_PIDS=$(pgrep -f "$INSTALLED/Contents/MacOS/$EXEC" | sort | tr '\n' ' ' || true)
+  if [ "$PREFIX_PIDS" != "$EXACT_PIDS" ]; then
+    echo "!! 检测到安装目录下还有旧实例残留（未跑刚装的可执行文件）"
+    echo "   目录内进程：${PREFIX_PIDS:-无}"
+    exit 1
+  fi
+  echo "    自检通过：PID $PID → $INSTALLED/Contents/MacOS/$EXEC"
+fi
+
+# 陈旧检查：安装的二进制必须不早于任何源码 / 清单 / 资源，
+# 否则说明改动没被真正编进去（增量缓存、旧包覆盖等），等于没改。
+NEWER=$(find "$ROOT/App" "$ROOT/Resources" $(ls -d "$ROOT"/Modules/*/ 2>/dev/null) \
+          -type d -name '.*' -prune -o \
+          -type f \( -name '*.swift' -o -name '*.json' -o -name '*.png' -o -name '*.icns' \) \
+          -newer "$INSTALLED/Contents/MacOS/$EXEC" -print -quit 2>/dev/null || true)
+if [ -n "$NEWER" ]; then
+  echo "!! 安装的二进制比源码旧：$NEWER"
+  echo "   改动没有编进 App，等于没改。"
+  exit 1
 fi
 
 echo "==> 完成：$INSTALLED"
