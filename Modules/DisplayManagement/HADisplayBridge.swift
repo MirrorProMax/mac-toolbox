@@ -254,12 +254,14 @@ final class HADisplayBridge {
                                                     state: t.brightState,
                                                     brightCmd: t.brightBrightCmd, brightState: t.brightBrightState)),
                         retain: true)
-        // 音量已改为 HA 侧 template media_player 的步进按钮（+/-），不再注册 light 滑条。
-        // 发空配置清理 broker 上残留的 retain config，避免 HA 重启后旧滑条复活。
-        // 音量命令/状态主题仍照常订阅与发布，步进链路不受影响（见交接文档）。
-        // 电源开关已并入亮度滑条：同样发空配置清理 HA 里旧的独立开关实体。
-        for old in ["homeassistant/light/mac_display_volume/config",
-                    "homeassistant/switch/mac_display_power/config",
+        client?.publish(topic: "homeassistant/light/mac_display_volume/config",
+                        payload: toJSON(lightConfig(name: "显示器音量", uid: "mactoolbox_\(uid)_volume",
+                                                    cmd: t.volCmd,
+                                                    state: t.volState,
+                                                    brightCmd: t.volBrightCmd, brightState: t.volBrightState)),
+                        retain: true)
+        // 电源开关已并入亮度滑条：发空配置清理 HA 里旧的独立开关实体。
+        for old in ["homeassistant/switch/mac_display_power/config",
                     "homeassistant/switch/mac_display_wake/config"] {
             client?.publish(topic: old, payload: "", retain: true)
         }

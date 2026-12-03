@@ -52,6 +52,7 @@
 
 ## 3. Git 工作流
 
+- **⚠️ 改完必须重建并确认重启（完成标准）**：任何 `.swift` / `manifest.json` / `build.sh` / 资源改动后，必须执行 `./build.sh`，并用 `pgrep -fl "/Applications/Mac 工具箱.app/Contents/MacOS/"` 确认新进程活着。**只改源码不重建 = 改动没发生**：用户跑的是 `/Applications` 里的旧二进制，菜单栏 App 没有 Dock 图标，很容易误以为"已经好了"。构建输出里必须有 `==> 启动工具箱`，没有就是没重启。禁止以"代码改好了 / 编译通过"作为交付标准。
 - 开工前先执行 `git pull --ff-only` 同步远端；如本地有未提交改动，先确认再处理。
 - 每完成一个逻辑步骤后及时 `git commit`，有远端时执行 `git push`。
 - Commit message 使用中文，格式：`类型: 简短描述`，类型包括 `feat` / `fix` / `docs` / `chore` / `refactor` / `security`。

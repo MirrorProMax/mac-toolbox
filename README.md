@@ -86,7 +86,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 #02 四个子功能共用同一个模块编号：#02-1 管亮度键接管与平滑渐变，#02-3 管音量 / 静音键与 HomePod 自动切回，#02-5 是 MQTT 桥总开关。关掉其中一个不影响另一个；未启用的按键通道放行给系统。设置窗口用三个标签页分别呈现亮度、音量（含 #02-4）和接入 Home Assistant。（原 #02-2 家庭灯亮度跟随已移除，编号不复用。）
 
-**#02-5 接入 Home Assistant**：通过 MQTT 把当前外接显示器接入 Home Assistant，经 HA 的「HomeKit Bridge」集成进入 Apple 家庭 App / Siri。MQTT Discovery 自动注册亮度实体（DDC 0x10，家庭 App 里是滑条）；音量（DDC 0x62）由 HA 侧 `template media_player` 以电视配件的 +/− 步进按钮形态接入（HA 侧配置见交接文档，不入库）。**睡眠/唤醒并入亮度滑条**：调到 0 = 显示器息屏，从 0 调到 1~100 = 唤醒一次（向 Mac 注入用户活动，显示器跟着点亮）并写入亮度，非零之间调整 = 只调光。DDC 电源码 0xD6 不可靠（息屏后停止应答），不作唤醒通道。桥运行时可挂「阻止 Mac 睡眠」断言，息屏期间命令仍能送达。MQTT 客户端为自研实现（QoS 0、自动重连、keepalive），保持零第三方依赖。设置里填 **MQTT broker 地址与端口 1883**（8123 是 HA 网页端口）+ broker 账号，HA 侧装 Mosquitto broker + HomeKit Bridge（勾选 light 域）即可用。
+**#02-5 接入 Home Assistant**：通过 MQTT 把当前外接显示器接入 Home Assistant，经 HA 的「HomeKit Bridge」集成进入 Apple 家庭 App / Siri。MQTT Discovery 自动注册两个实体：亮度（DDC 0x10）与音量（DDC 0x62），家庭 App 里均为滑条。HA 的 number 域进不了 HomeKit 桥，light 亮度滑条是唯一滑条形态。**睡眠/唤醒并入亮度滑条**：调到 0 = 显示器息屏，从 0 调到 1~100 = 唤醒一次（向 Mac 注入用户活动，显示器跟着点亮）并写入亮度，非零之间调整 = 只调光。DDC 电源码 0xD6 不可靠（息屏后停止应答），不作唤醒通道。桥运行时可挂「阻止 Mac 睡眠」断言，息屏期间命令仍能送达。MQTT 客户端为自研实现（QoS 0、自动重连、keepalive），保持零第三方依赖。设置里填 **MQTT broker 地址与端口 1883**（8123 是 HA 网页端口）+ broker 账号，HA 侧装 Mosquitto broker + HomeKit Bridge（勾选 light 域）即可用。
 
 **双向同步**：不仅家庭 App 能控制显示器，用键盘改显示器亮度 / 音量时也会回传到 HA，家庭 App 的滑条跟着变。上报用实际 DDC 值换算的百分比（不是 16 档档位），只在亮度平滑收敛后发一次、200ms 防抖 + 值去重，空闲零开销、按住键连发不刷屏。
 
