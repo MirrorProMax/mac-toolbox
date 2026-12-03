@@ -101,12 +101,5 @@ struct PermissionStatusRow: View {
         .onAppear { permission.start() }
     }
 }
-
-/// 模块面板用的 GroupBox 包装版本。
-struct PermissionStatusView: View {
-    var body: some View {
-        GroupBox("权限") {
-            PermissionStatusRow().padding(8)
-        }
-    }
-}
+// 权限状态的唯一权威展示位是「应用设置」的权限分组（PermissionStatusRow）；
+// 模块面板不再各自重复展示（2026-12 收口）。

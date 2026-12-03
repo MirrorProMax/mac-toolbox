@@ -31,7 +31,7 @@
 - Section「确认方式」：`Picker` 遍历 `Settings.allowedDurations`（`stride 0.1...1.0 by 0.05`，19 档），`holdDuration` 默认 **0.5s**，读写 clamp `0.1...1.0`。
 - Section「例外 App」：逐条展示图标/名称/BundleID + 删除按钮；「加入当前 App」（跳过工具箱自身 Bundle ID）与「加入其他 App…」（NSOpenPanel 选 `.app` 读 Bundle ID）。默认排除 `com.vmware.fusion`（虚拟机键盘虚拟化与主动型 tap 不兼容）。增删改都触发 `reevaluateTapState()`。
 - Section「诊断」：`showDiagnosticLog()`（Finder 选中日志文件）。
-- `PermissionStatusView()`（Core 提供，显示 `AXIsProcessTrusted()`）。
+- 辅助功能权限状态已收口到「应用设置」（PermissionStatusRow），模块面板不再展示；未授权引导走菜单栏图标的「⚠️ 未授权辅助功能 · 点此前往设置」。
 - **不要**在这里放登录自启（App 层职责）。
 
 ## 4. 核心逻辑

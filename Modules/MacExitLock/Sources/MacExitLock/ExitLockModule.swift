@@ -135,8 +135,6 @@ private struct ExitLockSettings: View {
             Section("诊断") {
                 Button("打开诊断日志") { ExitLockService.shared.showDiagnosticLog() }
             }
-
-            PermissionStatusView()
         }
         .formStyle(.grouped)
     }
