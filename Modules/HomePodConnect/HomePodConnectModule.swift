@@ -8,7 +8,7 @@ final class HomePodConnectModule: ToolboxModule {
     let code = "07"
     let name = "解锁连 HomePod"
     let symbolName = "hifispeaker.2"
-    let summary = "系统解锁或唤醒后自动把音频输出切到 HomePod。"
+    let summary = "解锁或唤醒后自动切到 HomePod"
 
     let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
@@ -33,7 +33,7 @@ final class HomePodConnectModule: ToolboxModule {
         // 目标选择子菜单：列出当前全部可选输出源，勾选当前选定项。
         let parent = NSMenuItem(title: "解锁目标", action: nil, keyEquivalent: "")
         let menu = NSMenu()
-        let any = NSMenuItem(title: "任意 HomePod（HomePod / AirPlay）", action: #selector(pickTarget(_:)), keyEquivalent: "")
+        let any = NSMenuItem(title: "任意 HomePod / AirPlay", action: #selector(pickTarget(_:)), keyEquivalent: "")
         any.representedObject = ""
         any.state = target.isEmpty ? .on : .off
         any.target = self
@@ -151,12 +151,11 @@ private struct HomePodConnectSettings: View {
                 .onChange(of: enabled) { _, value in
                     Preferences.setHomepodConnectOnUnlock(value)
                 }
-                .help("每次解锁或唤醒 Mac 后，自动把音频输出切到选定的 HomePod。")
 
             GroupBox("解锁目标") {
                 VStack(alignment: .leading, spacing: 8) {
                     Picker("连接到", selection: $status.targetName) {
-                        Text("任意 HomePod（HomePod / AirPlay）").tag("")
+                    Text("任意 HomePod / AirPlay").tag("")
                         ForEach(status.homePods, id: \.self) { name in
                             Text(name).tag(name)
                         }
@@ -172,20 +171,18 @@ private struct HomePodConnectSettings: View {
                     }
 
                     HStack(spacing: 10) {
-                        Button("刷新设备列表") { status.refresh() }
-                        Text("系统当前可见的全部输出源。")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Button("刷新") { status.refresh() }
                     }
                 }.padding(8)
             }
 
             GroupBox("App 触发") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle("前台切到以下 App 时，切到目标输出", isOn: $appTriggerEnabled)
+                    Toggle("切到以下 App 时连上", isOn: $appTriggerEnabled)
                         .onChange(of: appTriggerEnabled) { _, value in
                             Preferences.setHomepodAppTriggerEnabled(value)
                         }
-                        .help("例如把「音乐」加进来：一切到音乐 App，输出就自动切到目标 HomePod。")
+                        .help("例如加了「音乐」，一切到音乐就连上；切走后不会自动切回。")
 
                     List(selection: $status.selectedTriggerID) {
                         ForEach(status.triggerApps, id: \.bundleID) { app in
@@ -233,9 +230,6 @@ private struct HomePodConnectSettings: View {
                         .help("从当前运行的 App 中添加")
 
                         Spacer()
-
-                        Text("App 改名不影响匹配；切走 App 后不会自动切回。")
-                            .font(.caption).foregroundStyle(.secondary)
                     }
                     .disabled(!appTriggerEnabled)
                 }.padding(8)
@@ -265,18 +259,10 @@ private struct HomePodConnectSettings: View {
 
             GroupBox("AirPlay 设备") {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        SystemRoutePicker()
-                        Text("选择 AirPlay / HomePod 输出")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Text("「立即连上」只在目标在线时有效。目标不在线时用上面的路由选择器重连，它始终能看到全部 AirPlay 设备。")
-                        .font(.caption).foregroundStyle(.secondary)
+                    SystemRoutePicker()
+                        .help("始终能看到全部 AirPlay 设备；目标不在线时在这里重连。")
                 }.padding(8)
             }
-
-            Text("解锁后自动重试几次直到连上；已连上时不重复切换。")
-                .font(.caption).foregroundStyle(.secondary)
 
             Spacer()
         }

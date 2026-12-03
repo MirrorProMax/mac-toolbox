@@ -88,7 +88,7 @@ final class HomePodConnectService {
         if connectNow() { return "已切换：\(currentOutputName)" }
         let visible = availableSources()
         return visible.isEmpty
-            ? "目标不在线（设备列表为空），用下方系统路由选择器重连"
+            ? "目标不在线，用下方路由选择器重连"
             : "目标不在线。当前可见：\(visible.joined(separator: "、"))"
     }
 
