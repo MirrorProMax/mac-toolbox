@@ -44,3 +44,6 @@ bin/
 *.pem
 .env
 .env.*
+
+# 交接文档（含内部状态，不入库）
+handoff-*.md
