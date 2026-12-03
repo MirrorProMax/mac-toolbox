@@ -4,8 +4,9 @@
 # 模块化构建：从 Modules/*/manifest.json 自动发现并组装模块。
 #
 # 用法：
-#   ./build.sh                           打包全部模块（本机架构）
+#   ./build.sh                           打包全部模块（本机架构），装完自动启动
 #   ./build.sh --modules 01,02,05        只打包指定编号的模块
+#   ./build.sh --no-launch               只构建安装，不自动启动
 #   ./build.sh --modules all --universal 全部模块 + Universal 双架构
 #   SIGN_IDENTITY="..." ./build.sh        指定 Developer ID 签名
 #
@@ -13,16 +14,18 @@ set -eo pipefail
 
 ARCH_MODE="native"
 MODULES_ARG="all"
+NO_LAUNCH=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --universal) ARCH_MODE="universal"; shift ;;
+    --no-launch) NO_LAUNCH=1; shift ;;
     --modules)
       MODULES_ARG="${2:?--modules 后需给出模块编号，如 01,02 或 all}"
       shift 2
       ;;
     --modules=*) MODULES_ARG="${1#--modules=}"; shift ;;
     -h|--help)
-      sed -n '2,12p' "$0"
+      sed -n '2,13p' "$0"
       exit 0 ;;
     *) echo "未知参数：$1" >&2; exit 1 ;;
   esac
@@ -202,9 +205,7 @@ codesign -d -r- "$APP_DIR" 2>&1 | grep designated
 INSTALLED="/Applications/$APP_NAME.app"
 # 按安装目录匹配，而不是按可执行文件名：改名前的旧实例（如 MacToolkit）也要能识别并退出。
 RUNNING_PATTERN="$INSTALLED/Contents/MacOS/"
-WAS_RUNNING=0
 if pgrep -f "$RUNNING_PATTERN" >/dev/null 2>&1; then
-  WAS_RUNNING=1
   echo "==> 退出正在运行的旧实例"
   pkill -f "$RUNNING_PATTERN" 2>/dev/null || true
   # 等旧进程真正退出，避免 rm -rf 后 open 复用已删除的实例。
@@ -217,11 +218,28 @@ echo "==> 安装到 /Applications：$INSTALLED"
 rm -rf "$INSTALLED"
 cp -R "$APP_DIR" "$INSTALLED"
 
-# 构建前在跑 → 安装后自动拉起，避免菜单栏图标凭空消失、监听静默停摆。
-# 构建前没跑就不启动：尊重用户当前状态，不搞"后台自动运行"。
-if [ "$WAS_RUNNING" -eq 1 ]; then
-  echo "==> 重新启动工具箱（构建前正在运行）"
-  open -a "$INSTALLED"
+# 安装后总是自动拉起：菜单栏 App 没有 Dock 图标，不启动就等于「凭空消失」，
+# 用户也无从确认新版本是否生效。需要静默构建时加 --no-launch。
+# 注意：不能依赖「构建前是否在运行」——上一次构建的 open 可能没成功，
+# 状态一路传递下来就再也不启动了。
+if [ "$NO_LAUNCH" -eq 0 ]; then
+  echo "==> 启动工具箱"
+  open -a "$INSTALLED" || echo "!! open 返回失败（继续检查进程）"
+
+  # open 返回成功不代表进程活着（启动即崩溃也会返回 0），这里确认一次。
+  launched=0
+  for _ in $(seq 1 16); do
+    if pgrep -f "$RUNNING_PATTERN" >/dev/null 2>&1; then launched=1; break; fi
+    sleep 0.25
+  done
+  if [ "$launched" -eq 0 ]; then
+    echo "!! 启动后未检测到进程，重试一次"
+    open -a "$INSTALLED" || true
+    sleep 1.5
+    if ! pgrep -f "$RUNNING_PATTERN" >/dev/null 2>&1; then
+      echo "!! 仍未运行。查看崩溃日志：ls -lt ~/Library/Logs/DiagnosticReports | grep -i toolbox"
+    fi
+  fi
 fi
 
 echo "==> 完成：$INSTALLED"

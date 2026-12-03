@@ -108,13 +108,14 @@ Modules/              功能模块，每个目录自带 manifest.json
 git clone https://github.com/MirrorProMax/mac-toolbox.git
 cd mac-toolbox
 
-./build.sh                          # 全部模块，安装到 /Applications/Mac 工具箱.app
+./build.sh                          # 全部模块，安装到 /Applications/Mac 工具箱.app 并自动启动
 ./build.sh --modules 01,02,06       # 只打包指定模块
+./build.sh --no-launch              # 只构建安装，不自动启动
 ./build.sh --modules all --universal # 全部模块 + arm64/x86_64 双架构
 SIGN_IDENTITY="..." ./build.sh      # 指定 Developer ID 证书
 ```
 
-构建自动：解析清单 → 收集模块源码 → 生成注册表 → `swiftc` 编译 → 用固定证书签名 → 安装到「应用程序」（先退出旧实例再替换）。打包含 `#05` 时，脚本额外把 Safari 扩展编成 `.appex` 内嵌到 `Contents/PlugIns/`——**扩展随工具箱一起装，不再需要单独构建 OptionClickSaver.app**。扩展用 ad-hoc 签名，首次需在 Safari 开发者设置里勾「允许未签名扩展」。
+构建自动：解析清单 → 收集模块源码 → 生成注册表 → `swiftc` 编译 → 用固定证书签名 → 安装到「应用程序」（先退出旧实例再替换）→ 自动启动并确认进程存活。打包含 `#05` 时，脚本额外把 Safari 扩展编成 `.appex` 内嵌到 `Contents/PlugIns/`——**扩展随工具箱一起装，不再需要单独构建 OptionClickSaver.app**。扩展用 ad-hoc 签名，首次需在 Safari 开发者设置里勾「允许未签名扩展」。
 
 ### 分发定制版
 
