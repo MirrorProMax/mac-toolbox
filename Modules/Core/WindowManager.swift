@@ -42,10 +42,15 @@ struct WindowManager {
             Diag.log("click skip: focusedWindow 为 nil（无焦点应用 / 无焦点窗口 / 前台是系统桥接进程）")
             return
         }
-        guard let frame = getFrame(window) else {
+        guard let axFrame = getFrame(window) else {
             Diag.log("click skip: 焦点窗口拿不到 frame")
             return
         }
+        // AX 回读可能停留在「请求值」：App 夹断尺寸（最小宽度等）后自行调整位置保持中心时，
+        // AX position 属性不一定同步（WorkBuddy 实测：AX 报 x=2203，真实渲染在 x=2087，
+        // 差 116pt）。判定与布局一律优先用 CG 渲染帧（窗口真实呈现），拿不到才退回 AX 帧；
+        // 写入仍走 AX。
+        let frame = Diag.cgRenderedFrame(for: window).map(flipY) ?? axFrame
 
         // 目标 App 的 Bundle ID：既用于记忆其窗口比例偏好，也用于「忽略的 App」判定。
         var pid: pid_t = 0
@@ -74,6 +79,23 @@ struct WindowManager {
 
         // 当前 App 记忆的窗口比例模式（默认宽模式）。
         let mode = Preferences.windowMode(for: bundleID)
+
+        // 用户约定（2026-12-03）：目标是窄模式时，点击复位**直接切宽模式**，不要求
+        // 「实际已摆正到窄目标」。窄目标常因 App 最小宽度夹断而不可达（WorkBuddy：
+        // 目标 567.5pt → 实际最小 800pt），「实际追上目标才允许翻转」的门禁会永久卡死
+        // 在 reposition 分支，永远切不回宽模式。切宽本身也完成归位（居中占满可见区）。
+        // 竖屏自适应下两种模式目标布局相同，翻转无意义，不适用本捷径，落入原逻辑。
+        if mode == .narrow && !portraitAdaptiveEnabled(for: screen) {
+            Preferences.setWindowMode(.wide, for: bundleID)
+            let wideTarget = targetFrame(for: .wide,
+                                         frame: frame,
+                                         visible: visible,
+                                         screen: screen,
+                                         margin: margin)
+            Diag.log("click app=\(bundleID) narrow->wide direct toggle, frame=\(frame) target=\(wideTarget)")
+            applyFrame(window, from: frame, to: wideTarget, mode: .wide, bundleID: bundleID)
+            return
+        }
 
         // 当前模式对应的目标布局。
         let target = targetFrame(for: mode,
@@ -362,9 +384,21 @@ struct WindowManager {
         let settled = readStableFrame(window) ?? target
         if let mode, let bundleID {
             logEffectiveComparison(window, axStable: settled)
-            Preferences.setEffectiveFrame(settled, mode: mode, for: bundleID)
+            Preferences.setEffectiveFrame(refinedEffectiveFrame(window, axFrame: settled),
+                                          mode: mode, for: bundleID)
         }
         return settled
+    }
+
+    /// 记忆「有效布局帧」前的修正：AX 回读可能停留在「请求值」（位置失真，见
+    /// `adjustCurrentWindow` 的 CG 帧说明）。CG 渲染帧的宽高与 AX 帧一致（≤2pt）时
+    /// 采纳 CG 的位置（真实呈现）；尺寸不一致说明 CG 匹配到了别的窗口 / 语义特殊，
+    /// 退回 AX 帧，保持既有行为。
+    private static func refinedEffectiveFrame(_ window: AXUIElement, axFrame: CGRect) -> CGRect {
+        guard let cg = Diag.cgRenderedFrame(for: window).map(flipY),
+              abs(cg.width - axFrame.width) <= 2,
+              abs(cg.height - axFrame.height) <= 2 else { return axFrame }
+        return cg
     }
 
     /// 记忆有效布局帧前的诊断对照：AX 回读 vs CoreGraphics 实际渲染帧。
@@ -504,7 +538,8 @@ struct WindowManager {
         let rememberEffective: (CGRect) -> Void = { actual in
             guard let mode, let bundleID else { return }
             logEffectiveComparison(window, axStable: actual)
-            Preferences.setEffectiveFrame(actual, mode: mode, for: bundleID)
+            Preferences.setEffectiveFrame(refinedEffectiveFrame(window, axFrame: actual),
+                                          mode: mode, for: bundleID)
         }
         if Preferences.smoothAnimation {
             setTarget(window, from: from, to: to,
@@ -528,6 +563,9 @@ struct WindowManager {
         // 收尾只读一帧（不 sleep 轮询）：这里只是为了让下一次布局判定拿到完整帧，
         // 阻塞 0.8s 换「更稳的读数」不值得，而且会在快速连点时卡住主线程。
         let settled = getFrame(chaser.window) ?? chaser.targetCocoa
+        // App 夹断尺寸时窗口停在按目标宽度算出的 x 上（中心偏移），按实际尺寸收居中，
+        // 与 finishChasing 对齐；否则快速连点后窗口歪着、下一次判定直接走 reposition。
+        recenterToActual(window: chaser.window, actual: settled, target: chaser.targetCocoa)
         chaser.onFinish?(settled)
     }
 
