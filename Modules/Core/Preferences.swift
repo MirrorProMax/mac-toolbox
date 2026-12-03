@@ -29,6 +29,8 @@ enum Preferences {
     /// 推出键锁屏（#06）开关：决定是否监听 K380 等外接键盘的推出键长按。
     static let ejectLockEnabledKey = "ejectLockEnabled"
     static let homepodConnectOnUnlockKey = "homepodConnectOnUnlock"
+    /// #07 目标 HomePod 名（空 = 任意 HomePod）。记名字不记 ID：AirPlay 设备 ID 每次开机都会变。
+    static let homepodConnectTargetNameKey = "homepodConnectTargetName"
     /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
     static let ejectLockHoldKey = "ejectLockHoldMs"
     // MARK: 接入 Home Assistant（#02-5）
@@ -177,6 +179,7 @@ enum Preferences {
     /// 推出键锁屏默认开启，长按时长默认 1000 毫秒（1 秒）。
     static let ejectLockEnabledDefault = true
     static let homepodConnectOnUnlockDefault = true
+    static let homepodConnectTargetNameDefault = ""
     static let ejectLockHoldDefault = 1000
     static let ejectLockHoldMin = 200
     static let ejectLockHoldMax = 10000
@@ -259,6 +262,17 @@ enum Preferences {
 
     static func setHomepodConnectOnUnlock(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: homepodConnectOnUnlockKey)
+        NotificationCenter.default.post(name: .toolboxHomePodConnectDidChange, object: nil)
+    }
+
+    /// #07 目标 HomePod 名（空 = 任意 HomePod）。
+    static var homepodConnectTargetName: String {
+        UserDefaults.standard.string(forKey: homepodConnectTargetNameKey)
+            ?? homepodConnectTargetNameDefault
+    }
+
+    static func setHomepodConnectTargetName(_ name: String) {
+        UserDefaults.standard.set(name, forKey: homepodConnectTargetNameKey)
         NotificationCenter.default.post(name: .toolboxHomePodConnectDidChange, object: nil)
     }
 

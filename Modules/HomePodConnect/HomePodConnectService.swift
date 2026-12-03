@@ -36,19 +36,44 @@ final class HomePodConnectService {
         DisplayAudioGate.currentOutput().name
     }
 
-    /// 当前默认输出是否已是 HomePod（包含匹配，覆盖「客厅的HomePod」等命名）。
-    var isCurrentTarget: Bool {
-        currentOutputName.contains("HomePod")
+    /// 选定的目标名；空 = 任意 HomePod。
+    private var targetName: String { Preferences.homepodConnectTargetName }
+
+    /// 设备名是否符合当前选定目标。
+    func matchesTarget(_ name: String) -> Bool {
+        let target = targetName
+        if target.isEmpty { return name.contains("HomePod") }
+        return name == target || name.contains(target)
     }
 
-    /// 立即连上 HomePod。找不到设备返回 false（不视为错误，可能是 AirPlay 还没上线）。
+    /// 当前默认输出是否已连上选定目标。
+    var isCurrentTarget: Bool {
+        matchesTarget(currentOutputName)
+    }
+
+    /// 系统当前可见的 HomePod 设备名列表（供选择器用）。
+    func availableHomePods() -> [String] {
+        AudioMonitor.shared.allOutputDeviceNames().filter { $0.contains("HomePod") }
+    }
+
+    /// 立即连上选定的 HomePod。优先精确切到选定设备；
+    /// 选定设备不在线时回退到任意 HomePod（仅当选定为「任意」时才会落到通用匹配）。
     @discardableResult
     func connectNow() -> Bool {
+        let target = targetName
+        if !target.isEmpty, AudioMonitor.shared.switchToDevice(named: target) {
+            Diag.log("解锁连HomePod：默认输出已切到 \(target)")
+            return true
+        }
         guard AudioMonitor.shared.switchToTargetManually() else {
-            Diag.log("解锁连HomePod：未找到 HomePod 设备（CoreAudio 设备列表无匹配）")
+            Diag.log(target.isEmpty
+                     ? "解锁连HomePod：未找到 HomePod 设备（CoreAudio 设备列表无匹配）"
+                     : "解锁连HomePod：选定设备「\(target)」不在线，且无其它 HomePod 可回退")
             return false
         }
-        Diag.log("解锁连HomePod：默认输出已切到 HomePod")
+        Diag.log(target.isEmpty
+                 ? "解锁连HomePod：默认输出已切到 HomePod"
+                 : "解锁连HomePod：选定设备「\(target)」不在线，已回退到其它 HomePod")
         return true
     }
 

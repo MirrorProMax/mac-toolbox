@@ -241,4 +241,23 @@ final class AudioMonitor {
         setDefaultOutput(target)
         return true
     }
+
+    // MARK: - #07 解锁连 HomePod 的公开接口
+
+    /// 当前所有输出设备名（去重、按名称排序）。
+    func allOutputDeviceNames() -> [String] {
+        let names = allOutputDeviceIDs().compactMap { deviceName($0) }
+        return Array(Set(names)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// 按名称切默认输出：精确匹配优先，其次包含匹配。找不到返回 false。
+    @discardableResult
+    func switchToDevice(named name: String) -> Bool {
+        let ids = allOutputDeviceIDs()
+        let id = ids.first { deviceName($0) == name }
+            ?? ids.first { deviceName($0)?.contains(name) == true }
+        guard let id else { return false }
+        setDefaultOutput(id)
+        return true
+    }
 }
