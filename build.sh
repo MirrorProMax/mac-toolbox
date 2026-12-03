@@ -46,7 +46,7 @@ BUILD_VERSION="1"
 MIN_OS="14.0"
 TARGET_ARCH="$(uname -m)"
 
-# Safari 扩展（#08）：作为内嵌 App Extension 编进工具箱，装一次 App 即可在 Safari 启用。
+# Safari 扩展（#05）：作为内嵌 App Extension 编进工具箱，装一次 App 即可在 Safari 启用。
 SAFARI_SRC="$MOD/SafariImageSaver/OptionClickSaver"
 SAFARI_APPEX="$CONTENTS/PlugIns/SafariExtension.appex"
 
@@ -54,12 +54,12 @@ echo "==> 解析模块清单（$MODULES_ARG）"
 python3 "$ROOT/scripts/gen_modules.py" \
   --modules "$MODULES_ARG" --out "$GEN" --root "$ROOT"
 
-# 本次是否包含 08（Safari 扩展）——决定要不要内嵌 appex。
+# 本次是否包含 05（Safari 扩展）——决定要不要内嵌 appex。
 INCLUDES_SAFARI=0
 if [ "$MODULES_ARG" = "all" ]; then
   INCLUDES_SAFARI=1
 else
-  case ",$MODULES_ARG," in *,08,*) INCLUDES_SAFARI=1 ;; esac
+  case ",$MODULES_ARG," in *,05,*) INCLUDES_SAFARI=1 ;; esac
 fi
 
 # App 宿主源码（固定）+ 生成注册表 + 各模块源码（来自清单）
@@ -125,7 +125,7 @@ while IFS=$'\t' read -r src name; do
   [ -n "$src" ] && cp "$src" "$RESOURCES/$name"
 done < "$GEN/resources.tsv"
 
-# 内嵌 Safari Web Extension（#08）：工具箱本身就是扩展容器，装一次 App 即可。
+# 内嵌 Safari Web Extension（#05）：工具箱本身就是扩展容器，装一次 App 即可。
 if [ "$INCLUDES_SAFARI" = "1" ]; then
   echo "==> 编译并内嵌 Safari 扩展（SafariExtension.appex）"
   APPEX="$SAFARI_APPEX"
@@ -168,7 +168,11 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
   SIGN_ARGS=(--force --options runtime --timestamp --sign "$SIGN_IDENTITY")
 elif security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$LOCAL_SIGN_NAME"; then
   echo "==> 签名（固定自签名证书；TCC 授权跨构建稳定）"
-  SIGN_ARGS=(--force --sign "$LOCAL_SIGN_NAME")
+  # 按指纹签名：钥匙串里万一有多个同名证书，按名字会 ambiguous 并静默回退 ad-hoc，
+  # 导致辅助功能授权随每次构建失效（CGEventTap 建不起来、亮度/音量键失灵）。
+  SIGN_HASH=$(security find-identity -v -p codesigning 2>/dev/null \
+    | grep -F "$LOCAL_SIGN_NAME" | head -1 | awk '{print $2}')
+  SIGN_ARGS=(--force --sign "$SIGN_HASH")
 else
   echo "==> 签名（ad-hoc；辅助功能授权会随每次构建失效，建议运行 scripts/setup-signing.sh）"
   SIGN_ARGS=(--force --sign -)

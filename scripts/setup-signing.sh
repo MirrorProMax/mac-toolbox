@@ -25,10 +25,22 @@ if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$CERT_NAME";
   exit 0
 fi
 
-echo "==> 生成自签名代码签名证书「$CERT_NAME」"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+# 钥匙串里已有同名证书但只是「不受信」时，补信任即可。
+# 直接重新生成会造成两个同名证书，codesign 按名字选身份时报 ambiguous 并回退 ad-hoc。
+if security find-certificate -a -c "$CERT_NAME" -p "$KEYCHAIN" 2>/dev/null \
+    | awk '/-----BEGIN CERTIFICATE-----/{n++} n==1{print} /-----END CERTIFICATE-----/ && n==1{exit}' \
+    > "$TMP/existing.cer" && [ -s "$TMP/existing.cer" ]; then
+  security add-trusted-cert -r trustRoot -k "$KEYCHAIN" "$TMP/existing.cer"
+  if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$CERT_NAME"; then
+    echo "==> 已为现有证书补上信任，无需重新生成。重新运行 ./build.sh 即可。"
+    exit 0
+  fi
+fi
+
+echo "==> 生成自签名代码签名证书「$CERT_NAME」"
 openssl req -x509 -newkey rsa:2048 -days 3650 -nodes \
   -keyout "$TMP/dev.key" -out "$TMP/dev.crt" \
   -subj "/CN=$CERT_NAME" \
