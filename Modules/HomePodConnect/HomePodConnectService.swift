@@ -79,8 +79,17 @@ final class HomePodConnectService {
                 return true
             }
         }
-        Diag.log("解锁连HomePod：未找到目标设备（目标=\(target.isEmpty ? "任意 HomePod" : target)），当前可见输出：\(AudioMonitor.shared.allOutputDeviceNames().joined(separator: "、"))")
+        Diag.log("解锁连HomePod：未找到目标设备（目标=\(target.isEmpty ? "任意 HomePod" : target)），当前可见输出：\(AudioMonitor.shared.allOutputDeviceNames().joined(separator: "、"))。注意：AirPlay 设备只在活跃时可见，切走后需用设置里的系统路由选择器重连。")
         return false
+    }
+
+    /// 立即连上的结果说明（供设置面板内联展示）。
+    func connectNowWithResult() -> String {
+        if connectNow() { return "已切换：\(currentOutputName)" }
+        let visible = availableSources()
+        return visible.isEmpty
+            ? "目标不在线（设备列表为空），用下方系统路由选择器重连"
+            : "目标不在线。当前可见：\(visible.joined(separator: "、"))"
     }
 
     // MARK: - 解锁 / 唤醒入口

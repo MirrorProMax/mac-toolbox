@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AVKit
 
 /// #07 解锁连 HomePod。能力：菜单 + 设置 + 生命周期。
 /// 后台监听由 `HomePodConnectService` 实现，本模块负责开关、菜单与设置入口。
@@ -68,6 +69,16 @@ final class HomePodConnectModule: ToolboxModule {
     }
 }
 
+/// 系统级路由选择器（与控制中心同源）：始终能看到全部 AirPlay / HomePlay 设备，
+/// 包括未被激活的——弥补「AirPlay 设备切走后从 CoreAudio 设备列表消失」的系统限制。
+private struct SystemRoutePicker: NSViewRepresentable {
+    func makeNSView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView(frame: NSRect(x: 0, y: 0, width: 30, height: 24))
+        return view
+    }
+    func updateNSView(_ view: AVRoutePickerView, context: Context) {}
+}
+
 /// 输出状态模型：命令行 swiftc 没有 SwiftUI 宏插件，`@State` 不可用，
 /// 按项目约定改用 ObservableObject + @ObservedObject。
 private final class OutputStatusModel: ObservableObject {
@@ -77,6 +88,8 @@ private final class OutputStatusModel: ObservableObject {
     @Published var targetName: String = Preferences.homepodConnectTargetName
     /// 触发 App 列表。
     @Published var triggerApps: [Preferences.HomePodTriggerApp] = Preferences.homepodAppTriggerApps
+    /// 「立即连上」的结果说明。
+    @Published var lastAction: String = ""
     /// 当前运行的常规 App（去重，按名称排序），供添加选择器。
     @Published var runningApps: [(bundleID: String, name: String)] = OutputStatusModel.enumerateRunningApps()
     /// 添加选择器的当前选中项。
@@ -209,14 +222,31 @@ private struct HomePodConnectSettings: View {
                     }
                     HStack(spacing: 10) {
                         Button("立即连上") {
-                            _ = HomePodConnectService.shared.connectNow()
+                            status.lastAction = HomePodConnectService.shared.connectNowWithResult()
                             status.refresh()
+                        }
+                        if !status.lastAction.isEmpty {
+                            Text(status.lastAction)
+                                .font(.caption)
+                                .foregroundStyle(status.lastAction.hasPrefix("已切换") ? .green : .orange)
                         }
                     }
                 }.padding(8)
             }
 
-            Text("解锁后 1~5 秒内重试切换，等 AirPlay 设备出现在系统设备列表；已连上目标时不重复切换。选定设备不在线时回退到其它 HomePod。与 #02-4 的「掉线自动切回」互不冲突：解锁时本功能强制接管，其余时刻仍由 #02-4 按恢复语义处理。")
+            GroupBox("AirPlay 设备") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        SystemRoutePicker()
+                        Text("点此图标选择 AirPlay / HomePod 目标")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text("AirPlay 设备只在被使用时才出现在系统设备列表里，切走几秒后就会被 macOS 摘除（这是系统行为，公开 API 无法激活未连接的 AirPlay 目标）。上面的「立即连上」只能在目标在线时生效；目标不在线时用这个系统路由选择器重连——它和控制中心同源，始终能看到全部 AirPlay 设备。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(8)
+            }
+
+            Text("解锁后 1~5 秒内重试切换，等 AirPlay 设备出现在系统设备列表；已连上目标时不重复切换。与 #02-4 的「掉线自动切回」互不冲突：解锁时本功能强制接管，其余时刻仍由 #02-4 按恢复语义处理。")
                 .font(.caption).foregroundStyle(.secondary)
 
             Spacer()

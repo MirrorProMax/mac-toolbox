@@ -4,6 +4,11 @@
 
 - 系统解锁（或唤醒）后，把默认音频输出**无条件**切到选定的 HomePod；**App 触发**：前台切到触发列表里的 App 时也切到目标输出。
 - App 触发匹配按 Bundle ID（`Preferences.homepodAppTriggerApps`，JSON 存 bundleID+显示名；改名不受影响），开关 `homepodAppTriggerEnabled`（默认开，列表为空无效果）。触发时立即试一次、失败 2 秒后重试一次；已连上目标则跳过；切走 App 后**不会自动切回**（恢复仍由 #02-4 处理）。目标可选：`Preferences.homepodConnectTargetName`（空 = 任意 HomePod）；「解锁目标」子菜单与设置 Picker 列出**系统当前全部输出源**（CoreAudio 枚举，不筛 HomePod）。记名字不记 ID——AirPlay 设备 ID 每次开机都变。HomePod 经 AirPlay 投音时 CoreAudio 设备名是「AirPlay」而非「HomePod」（本机实测），匹配与切换对两个名字都生效（`homePodNameHints`）。连接失败时日志会列出当前可见的全部输出设备名，便于排查。
+
+**⚠️ macOS 平台硬限制（2026-12-03 实测，macOS 27.2）**：AirPlay 设备只在被使用时才出现在 CoreAudio 设备列表（`kAudioHardwarePropertyDevices`），切走约 4 秒后被系统摘除——不过滤的原始列表也没有它。对已摘除的设备 ID 调 `setDefault` 返回 noErr 但**静默无效**。公开 API（旧 CoreAudio 与新 Swift `AudioHardwareSystem`）均无法激活未连接的 AirPlay 目标；控制中心用的 MediaRemote 框架自 macOS 15.4 起对第三方封闭（本机 27.2 无解，mediaremote-adapter 只覆盖正在播放控制、不管路由）。因此：
+- 「立即连上」只在目标在线时生效；失败时日志列出当时可见设备。
+- 设置面板内嵌 `AVRoutePickerView`（`SystemRoutePicker`，与控制中心同源）作为不在线时的手动重连入口——它始终能看到全部 AirPlay 设备。
+- 同一限制也影响 #02-4 的切回逻辑（AudioMonitor.findTarget 只能找到在线设备）。
 - 与 #02-4「HomePod 自动切回」的语义差异：#02-4 是恢复型（曾是默认 → 掉线 → 重现才切回，用户手动切走就放弃）；#07 是解锁场景的强制接管——解锁等于回到电脑，输出就该回 HomePod。两者并存，互不冲突：解锁时 #07 强制切，其余时刻由 #02-4 按恢复语义处理。
 - 设备查找与切换**复用 `Modules/Core/AudioMonitor.swift`**：`switchToTargetManually()`（任意 HomePod）、以及为 #07 新增的公开接口 `allOutputDeviceNames()`（枚举输出设备名，去重排序）与 `switchToDevice(named:)`（精确优先、包含次之）。本模块不重复实现 CoreAudio 代码（跨模块共用代码必须放 Core 的约定）。
 
