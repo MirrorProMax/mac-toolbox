@@ -185,7 +185,7 @@ enum Preferences {
     static let homepodConnectOnUnlockDefault = true
     static let homepodConnectTargetNameDefault = ""
     static let homepodAppTriggerEnabledDefault = true
-    static let ejectLockHoldDefault = 1000
+    static let ejectLockHoldDefault = 500
     static let ejectLockHoldMin = 200
     static let ejectLockHoldMax = 10000
 
