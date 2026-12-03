@@ -14,8 +14,6 @@ extension Notification.Name {
     /// 推出键锁屏（#06）开关变化：监听器据此即时启停推出键长按检测。
     static let toolboxEjectLockDidChange = Notification.Name("ToolboxEjectLockDidChange")
 
-    /// 解锁连 HomePod（#07）开关变化。
-    static let toolboxHomePodConnectDidChange = Notification.Name("ToolboxHomePodConnectDidChange")
     /// 接入 Home Assistant（#02-5）配置变化（总开关 / broker / 目标显示器 / 阻止睡眠）：
     /// 桥据此即时重连或停止。
     static let toolboxHADisplayDidChange = Notification.Name("ToolboxHADisplayDidChange")
