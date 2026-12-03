@@ -17,7 +17,8 @@ enum DisplayResolver {
         return count > 0 ? CGMainDisplayID() : nil
     }
 
-    /// 目标显示器：光标所在且支持 DDC；否则退回第一台外接显示器。
+    /// 目标显示器：光标所在且支持 DDC；光标在无 DDC 的屏（iPad / 内建屏）上时
+    /// 返回 nil，按键不落空到其它显示器（不做「退回第一台外接」的回退）。
     static func target() -> DisplayDevice? {
         DDCController.shared.ddcDisplay(for: cursorDisplayID())
     }

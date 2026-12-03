@@ -239,12 +239,14 @@ final class DDCController {
         queue.sync { devices.removeAll() }
     }
 
-    /// 当前光标所在显示器（若无 DDC 服务则退回第一台外接显示器）
+    /// 目标显示器：只认光标所在且支持 DDC 的那一台。
+    /// 光标在 iPad（Sidecar）/ 内建屏等无 DDC 的屏上时返回 nil——
+    /// 按键就地失效，**不回退到其它外接显示器**（2026-12-03：光标不在 X 上时不得调 X）。
     func ddcDisplay(for displayID: CGDirectDisplayID?) -> DisplayDevice? {
         queue.sync {
             refreshDevicesLocked()
-            if let id = displayID, let d = devices[id] { return d }
-            return devices.values.sorted { $0.id < $1.id }.first
+            guard let id = displayID else { return nil }
+            return devices[id]
         }
     }
 

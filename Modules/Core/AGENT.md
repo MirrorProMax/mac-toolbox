@@ -26,7 +26,7 @@
 | `DebugLog.swift` | HID 原始上报与跳档日志（`/tmp/media_assistant_hid_events.log`，上限 256KB 自动清） | #02-1 #02-3 按键引擎 |
 | `Diag.swift` | `os_log` 诊断（subsystem `com.example.mactoolbox.windowresetter`）+ 窗口 PID/CG 帧匹配 | #01-1 #01-2 |
 | `DDCController.swift` | 纯 IOKit DDC/CI：IOAVService I2C 读写、EDID 配对、VCP 读写、`invalidate()` 丢弃唤醒后失效的句柄 | #02-1 #02-3 |
-| `DisplayResolver.swift` | 光标所在显示器 → `CGDirectDisplayID` / 名称 | #02-1 #02-3 菜单与监听 |
+| `DisplayResolver.swift` | 光标所在显示器 → `CGDirectDisplayID` / 名称；`target()` **只认光标所在且支持 DDC 的屏**，光标在 iPad（Sidecar）/ 内建屏上时返回 nil，按键不落空到其它外接屏（无「退回第一台外接」回退，2026-12-03） | #02-1 #02-3 菜单与监听 |
 | `DisplayAudioGate.swift` | 判断默认音频输出是否为当前显示器（HDMI/DP 回传），纯函数 `matches` 可自测 | #02-3 |
 | `NativeLevel.swift` | 16 档逻辑模型、档位持久化、亮度逐整数步进渐变、静音恢复、按百分比直写、实际值落定通知 | #02-1 #02-3 #02-5 |
 | `LevelKeyEngine.swift` | 按键手感：单击 ±1、连发节奏、按下瞬间锁定目标显示器、到顶停写 | #02-1 #02-3 |

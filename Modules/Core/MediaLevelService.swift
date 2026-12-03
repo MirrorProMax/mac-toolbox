@@ -232,7 +232,7 @@ final class MediaLevelService {
 
     /// 菜单里的亮度档位摘要，例如 `亮度 8/16`。
     func brightnessSummary() -> String {
-        guard let d = targetDisplay() else { return "亮度 无外接显示器" }
+        guard let d = targetDisplay() else { return "亮度 光标不在 DDC 显示器上" }
         return "亮度 \(NativeLevel.brightness.level(for: d))/16"
     }
 
