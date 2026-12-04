@@ -14,15 +14,16 @@ import Darwin
 ///   **平滑变化**：每台屏一个 BrightnessChaser（「目标 + 实际」逐帧逼近，120ms/帧，
 ///   大距离 6 帧走完）；拖滑条连发命令只更新目标不重启动画，键盘手动调光会取消追赶。
 ///   **HA 滑条绑定目标亮度**：目标值立即上报，实际亮度不上报（本机静默向目标对齐）。
-///   0 = 各屏最暗（不再息屏，息屏由下面的开关承担）；从 0 调到 1~100 = 唤醒一次后写亮度。
+///   0 = 各屏最暗（不再息屏；息屏由菜单「手动息屏」承担）；
+///   从 0 调到 1~100 = 唤醒一次后写亮度。
 ///   DDC 外接屏走 0x10，iPad Sidecar 等无 DDC 的虚拟屏走 CoreDisplay 软件调光。
 /// - `light.显示器音量`（brightness 滑条 → **Mac 当前音频输出设备的系统音量**；
 ///   扬声器 / HomePod / 耳机等，随 Mac 默认输出切换自动跟随；**HA 的 number 域进不了
 ///   HomeKit 桥，light 亮度滑条是家庭 App 里唯一能出现滑条的形态**）
-/// - `switch.显示器激活`（ON = 亮屏 / OFF = 息屏，独立实体；因 HomeKit 桥限制，
-///   家庭 App 中三个实体仍以三个设备的形式出现）
 ///
 /// 音量开关语义：OFF = 该通道写 0，ON = 恢复上次非零值。
+/// 注：曾有过独立的息屏/激活 switch 实体（`mactoolbox/display/sleep/*`），已移除；
+/// 连接时会发空 retain 清理 HA 残留，息屏/唤醒走菜单入口与亮度滑条 0。
 final class HADisplayBridge {
     static let shared = HADisplayBridge()
 
@@ -44,8 +45,7 @@ final class HADisplayBridge {
     private var t: (avail: String, brightCmd: String, brightSet: String, brightState: String,
                     brightBrightCmd: String, brightBrightState: String,
                     volCmd: String, volSet: String, volState: String,
-                    volBrightCmd: String, volBrightState: String,
-                    sleepCmd: String, sleepState: String) {
+                    volBrightCmd: String, volBrightState: String) {
         (
             "\(base)/availability",
             "\(base)/brightness/command", "\(base)/brightness/set",
@@ -53,8 +53,7 @@ final class HADisplayBridge {
             "\(base)/brightness/brightness_state",
             "\(base)/volume/command", "\(base)/volume/set",
             "\(base)/volume/state", "\(base)/volume/brightness_command",
-            "\(base)/volume/brightness_state",
-            "\(base)/sleep/command", "\(base)/sleep/state"
+            "\(base)/volume/brightness_state"
         )
     }
 
@@ -82,8 +81,6 @@ final class HADisplayBridge {
     /// 已上报值去重：相同百分比不再重复 publish，避免 MQTT 抖动。
     private var lastPublishedBrightness: Int?
     private var lastPublishedVolume: Int?
-    /// 熄屏开关状态去重（true = 亮屏）。
-    private var lastPublishedSleep: Bool?
 
     // MARK: - 生命周期
 
@@ -125,7 +122,6 @@ final class HADisplayBridge {
         client.setSubscriptions([
             t.brightSet, t.brightCmd, t.brightBrightCmd,
             t.volSet, t.volCmd, t.volBrightCmd,
-            t.sleepCmd,
         ])
         client.connect()
         // 监听系统默认输出音量变化（键盘 / 控制中心 / AirPlay），同步家庭 App 滑条。
@@ -150,7 +146,6 @@ final class HADisplayBridge {
         localLevelDebounce.removeAll()
         lastPublishedBrightness = nil
         lastPublishedVolume = nil
-        lastPublishedSleep = nil
         // 先发 offline 再断开，让 HA 侧实体立刻显示不可用。
         client?.publish(topic: t.avail, payload: "offline", retain: true)
         client?.disconnect()
@@ -159,17 +154,16 @@ final class HADisplayBridge {
         DisplayWake.setPreventSleep(false)
     }
 
-    /// 手动唤醒（菜单入口 / HA 激活开关 ON）。与亮度滑条 0→非零 等价，同步 HA 状态。
+    /// 手动唤醒（菜单入口）。与亮度滑条 0→非零 等价，同步 HA 状态。
     func wakeNow() {
         pendingBrightnessWrite?.cancel()
         pendingBrightnessWrite = nil
         isAsleep = false
         DisplayWake.wakeDisplay()
         publishBrightnessState(lastBrightness)
-        publishSleepState(true)
     }
 
-    /// 手动息屏（菜单入口 / HA 激活开关 OFF）。与亮度滑条归零等价，同步 HA 状态。
+    /// 手动息屏（菜单入口）。与亮度滑条归零等价，同步 HA 状态。
     func sleepNow() {
         pendingBrightnessWrite?.cancel()
         pendingBrightnessWrite = nil
@@ -177,7 +171,6 @@ final class HADisplayBridge {
         isAsleep = true
         DisplayWake.sleepDisplay()
         publishBrightnessState(0)
-        publishSleepState(false)
     }
 
     /// 通知驱动：任一配置变化即重建 / 停止，同步睡眠断言。
@@ -417,32 +410,17 @@ final class HADisplayBridge {
                                                     state: t.volState,
                                                     brightCmd: t.volBrightCmd, brightState: t.volBrightState)),
                         retain: true)
-        // 激活开关（旧称熄屏）：与亮度/音量共用 device（HA 内同一设备的多个组件）。
-        // 独立实体承担睡眠/唤醒；亮度滑条 0 只是最暗，不再兼任息屏。
-        // 名称用「激活」而非「熄屏」：开关 ON = 亮屏，名字与状态方向一致。
-        let sleepConfig: [String: Any] = [
-            "name": "显示器激活",
-            "unique_id": "mactoolbox_\(uid)_sleep",
-            "command_topic": t.sleepCmd,
-            "state_topic": t.sleepState,
-            "payload_on": "ON",
-            "payload_off": "OFF",
-            "optimistic": false,
-            "availability_topic": t.avail,
-            "device": device,
-        ]
-        client?.publish(topic: "homeassistant/switch/mac_display_sleep/config",
-                        payload: toJSON(sleepConfig), retain: true)
-        // 电源开关已并入亮度滑条：发空配置清理 HA 里旧的独立开关实体。
+        // 电源开关与息屏/激活 switch 均已移除：
+        // 连接时发空 retain 清理 HA 里的旧 discovery，息屏/唤醒走菜单入口。
         for old in ["homeassistant/switch/mac_display_power/config",
-                    "homeassistant/switch/mac_display_wake/config"] {
+                    "homeassistant/switch/mac_display_wake/config",
+                    "homeassistant/switch/mac_display_sleep/config"] {
             client?.publish(topic: old, payload: "", retain: true)
         }
     }
 
     private func publishStates() {
         isAsleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
-        publishSleepState(!isAsleep)
         if isAsleep {
             // 息屏时 DDC 停止应答，不读亮度；上报 0，保留上次非零值用于唤醒恢复。
             publishBrightnessState(0)
@@ -478,13 +456,6 @@ final class HADisplayBridge {
         client?.publish(topic: t.volState, payload: percent > 0 ? "ON" : "OFF", retain: true)
     }
 
-    /// 熄屏开关状态上报：on = 亮屏。
-    private func publishSleepState(_ on: Bool) {
-        guard lastPublishedSleep != on else { return }
-        lastPublishedSleep = on
-        client?.publish(topic: t.sleepState, payload: on ? "ON" : "OFF", retain: true)
-    }
-
     // MARK: - 命令执行
 
     private func handle(topic: String, payload: Data) {
@@ -503,10 +474,6 @@ final class HADisplayBridge {
             else if s == "OFF" { percent = 0 }
             else { percent = Int(s) ?? -1 }
             if percent >= 0 { setChannel(.volume, percent: percent) }
-        case t.sleepCmd:
-            // 熄屏开关：ON = 亮屏，OFF = 息屏（与菜单入口 wakeNow/sleepNow 同一条路径）。
-            if s == "ON" { wakeNow() }
-            else if s == "OFF" { sleepNow() }
         default:
             break
         }
