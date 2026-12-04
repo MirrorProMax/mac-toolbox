@@ -2,11 +2,12 @@
   "code": "01",
   "name": "窗口管理",
   "symbol": "macwindow",
-  "summary": "自适应居中（#01-1）与复位窗口（#01-2）。",
+  "summary": "自适应居中（#01-1）、复位窗口（#01-2）与激活对齐（#01-3）。",
   "kind": "feature",
   "sources": [
     "AdaptiveCenterManager.swift",
     "AdaptiveCenterSettings.swift",
+    "ReopenRealignment.swift",
     "WindowResetSettings.swift",
     "WindowManagementModule.swift"
   ],

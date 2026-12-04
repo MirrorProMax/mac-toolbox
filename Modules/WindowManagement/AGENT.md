@@ -5,8 +5,8 @@
 ## 1. 身份与接入
 
 - `manifest.json`：`code = "01"`、`name = "窗口管理"`、`symbol = "macwindow"`、`kind = "feature"`、`moduleClass = "WindowManagementModule"`。
-- 源文件白名单：`AdaptiveCenterManager.swift`、`AdaptiveCenterSettings.swift`、`WindowResetSettings.swift`、`WindowManagementModule.swift`。共用窗口逻辑在 `Modules/Core/WindowManager.swift`。
-- 子功能：**#01-1 自适应居中**、**#01-2 复位窗口**。子编号只在源码 / 文档里区分，UI 不显示（菜单 / 设置只显示 `#01`），不影响 `code` / 排序 / 偏好键。
+- 源文件白名单：`AdaptiveCenterManager.swift`、`AdaptiveCenterSettings.swift`、`ReopenRealignment.swift`、`WindowResetSettings.swift`、`WindowManagementModule.swift`。共用窗口逻辑在 `Modules/Core/WindowManager.swift`。
+- 子功能：**#01-1 自适应居中**、**#01-2 复位窗口**、**#01-3 激活对齐**。子编号只在源码 / 文档里区分，UI 不显示（菜单 / 设置只显示 `#01`），不影响 `code` / 排序 / 偏好键。
 - 模块类 `WindowManagementModule`：
   - `capabilities = [.menu, .settings, .lifecycle, .statusItem]`。独立复位图标现在属于本模块，由宿主按 `.statusItem` 统一管理。
   - `menuSpec`：两段带子编号，各一个开关。**勾选状态必须走 `item.state = .on/.off`**，禁止手打 `✓`。#01-1 点击同时写偏好、调 `AdaptiveCenterManager.setEnabled`、发 `.toolboxAdaptiveCenterDidChange`；#01-2 只切 `Preferences.setWindowReset`。每次打开菜单重建。
@@ -70,6 +70,16 @@
 - **abort 让位**：chaser 每帧检查 `isPointerHeld`，用户重新按下鼠标立即停（窗口停在当前位置交给手动拖动），不写终帧、不回调。
 - `clearState()` 必须调 `WindowManager.stopCentering()`：关闭 #01-1 / 清状态时不能让窗口停在半路继续滑。
 
+## 5.7 #01-3 激活对齐（`ReopenRealignment.swift`，2026-12-05 新增）
+
+- **背景**：照片等 App 会把窗口缩回自己存档的旧帧——既发生在重开时（实测退出帧宽 1710、重开恢复 1686），也发生在运行中的内部时机（日志实录：复位拉宽后 12s 自己缩回并重新居中）。该存档不吸收外部 AX 写入，#01-2 的复位结果会被覆盖。用户拍板方案 3：只在激活瞬间拉一次，不做常驻抢窗口控制权。
+- **机制**：`didActivateApplication` → 延迟 0.6s（AX 焦点窗口激活瞬间经常没就绪）→ 焦点窗口宽度与该 App 该模式的「有效布局帧」宽度差 > 2pt 才拉回（写整帧走 #01-2 的 `applyFrame`，含平滑动画与记忆更新）。目标优先记忆帧（用户最后一次确认的布局），记忆帧放不进当前屏幕才重算模式目标。
+- **手动 vs App 回缩的区分（关键约定）**：0.5s 低频采样焦点窗口宽度；尺寸变化期间 1.5s 内有指针按下/抬起（全局鼠标监听只记时刻，不发权限请求）或采样瞬间指针按住 → 归为用户手动，稳定后把新帧记忆为有效布局帧；无指针参与的回缩（照片 06:12:47 实录）**不更新记忆**，留给下次激活拉回。双击标题栏 / 绿色按钮的缩放在指针活动 1.5s 窗口内，会被正确记忆。
+- **门禁（不介入清单）**：无有效布局帧记忆的 App（从未点过复位图标）连 AX 都不碰；例外 App（skipReset）跳过；面积阈值内小窗跳过（列表优先于面积，同 #01-2）；竖屏自适应跳过；`chaserState() != nil`（#01-2 动画中）、`isCentering`（#01-1 居中动画中）、指针按住时不插手；自己 App 的窗口跳过。
+- **权限**：观察定时器与激活检查都在 `AXIsProcessTrusted()` 门禁内，未授权只空转，绝不弹授权框；授权由 #01-1 / #01-2 的显式动作承担。
+- 开关真相是 `Preferences.reopenRealign`（键 `reopenRealign`，默认开）；设置面板在「复位窗口」标签页的「开关」组，Toggle setter 里三件事：写偏好、`ReopenRealignment.shared.setEnabled`、更新 `@AppStorage`。
+- **已知取舍**（方案 3 的边界）：App 在前台期间自己回缩不追（等下次激活）；纯键盘调整窗口尺寸会被误判为 App 回缩不记忆（下次激活拉回）；台前调度活跃时未做专门豁免，靠「宽度偏离记忆帧」门禁兜底。
+
 ## 5. 震动实现（踩坑固化，不可回退）
 
 - 强度三档来自 `Preferences.hapticStrength` / `HapticStrength`：轻 = `.alignment` ×1，中 = `.generic` ×2，强 = `.levelChange` ×2（Apple API 无强度参数，用「模式 + 脉冲数」组合；默认轻）。
@@ -88,6 +98,6 @@
   - 系统授权框只在用户显式操作时弹（点开关、点设置里的「去授权」），启动与轮询一律不弹。`requestPermission()` 有 5s 节流。
   - `WindowManager.adjustCurrentWindow()` 同样带 5s 节流，避免连点复位按钮刷屏。
 - **TCC 授权跟着 Bundle ID + 签名证书走**：改 `com.example.mactoolbox.*` 这类 Bundle ID 会让旧授权全部失效，用户必须重新勾选一次；`designated requirement` 必须保持 `identifier + certificate leaf` 形式（固定自签名证书），不能退化成 cdhash，否则每次重新构建都要重授权。
-- 依赖 Core：`Preferences`、`Notifications`、`WindowManager`（`focusedWindow/getFrame/setPosition/isIgnoredByArea/smoothCenter/isCentering/stopCentering`）、`IgnoredAppsStore/Section`、`SettingsUI`、`Diag`、`StageManagerDetector`。**不调用任何写尺寸 API**。
+- 依赖 Core：`Preferences`、`Notifications`、`WindowManager`（`focusedWindow/getFrame/judgingFrame/setPosition/isIgnoredByArea/targetFrame/applyFrame/chaserState/smoothCenter/isCentering/stopCentering`）、`IgnoredAppsStore/Section`、`SettingsUI`、`Diag`、`StageManagerDetector`。**#01-1 不调用任何写尺寸 API**；写尺寸（`applyFrame` / FrameChaser）只属于 #01-2、#01-3。
 - 验证：`./build.sh --modules 02`、`--modules all` 0 error/0 warning；运行后确认：菜单开关即时生效、首次激活居中、用户挪到一侧后激活不再居中、跨屏松手后居中、拉伸不卡顿（尤其双击边缘）、进/出磁吸边界各震一次（需在 Force Touch 触控板上）、浮层（控制中心/Spotlight）不被居中、小窗口透明跳过。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节。

@@ -50,7 +50,7 @@ struct WindowManager {
         // AX position 属性不一定同步（WorkBuddy 实测：AX 报 x=2203，真实渲染在 x=2087，
         // 差 116pt）。判定与布局一律优先用 CG 渲染帧（窗口真实呈现），拿不到才退回 AX 帧；
         // 写入仍走 AX。
-        let frame = Diag.cgRenderedFrame(for: window).map(flipY) ?? axFrame
+        let frame = judgingFrame(window) ?? axFrame
 
         // 目标 App 的 Bundle ID：既用于记忆其窗口比例偏好，也用于「忽略的 App」判定。
         var pid: pid_t = 0
@@ -300,6 +300,13 @@ struct WindowManager {
         return (frontWinRef as! AXUIElement)
     }
 
+    /// 读取窗口的「判定用」帧（Cocoa 坐标）：优先 CG 渲染帧（真实呈现——AX 回读可能停在
+    /// 「请求值」，见 `adjustCurrentWindow` 注释），拿不到退回 AX 帧。
+    /// #01-2 点击复位与 #01-3 激活对齐共用同一判定基准。
+    static func judgingFrame(_ window: AXUIElement) -> CGRect? {
+        Diag.cgRenderedFrame(for: window).map(flipY) ?? getFrame(window)
+    }
+
     /// 读取窗口帧，返回 Cocoa 坐标（左下原点）；供 `AdaptiveCenterManager` 复用。
     static func getFrame(_ window: AXUIElement) -> CGRect? {
         var posRef: CFTypeRef?
@@ -534,7 +541,8 @@ struct WindowManager {
     ///   - mode / bundleID: 提供时，布局到位（含收尾居中）后回读系统实际呈现的帧，
     ///     记忆为该 App 在该模式下的有效布局，供下一次「已摆正」判定兜底
     ///     （App 夹断尺寸时目标帧永远不可达）。
-    private static func applyFrame(_ window: AXUIElement, from: CGRect, to: CGRect,
+    /// internal：#01-3 激活对齐（`ReopenRealignment`）复用同一条写入链路（平滑 / 瞬移 + 收尾居中 + 记忆更新）。
+    static func applyFrame(_ window: AXUIElement, from: CGRect, to: CGRect,
                                    mode: WindowMode? = nil, bundleID: String? = nil) {
         let rememberEffective: (CGRect) -> Void = { actual in
             guard let mode, let bundleID else { return }

@@ -641,6 +641,24 @@ extension Preferences {
         guard parts.count == 4 else { return nil }
         return CGRect(x: parts[0], y: parts[1], width: parts[2], height: parts[3])
     }
+
+    // MARK: - #01-3 激活对齐
+
+    /// 激活窗口时对齐记忆布局：治照片等 App 重开 / 内部时机把窗口缩回自己存档的旧帧。
+    /// 服务本体在 `ReopenRealignment`（#01 模块），这里只存开关。
+    static let reopenRealignKey = "reopenRealign"
+    static let reopenRealignDefault = true
+
+    static var reopenRealign: Bool {
+        guard UserDefaults.standard.object(forKey: reopenRealignKey) != nil else {
+            return reopenRealignDefault
+        }
+        return UserDefaults.standard.bool(forKey: reopenRealignKey)
+    }
+
+    static func setReopenRealign(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: reopenRealignKey)
+    }
 }
 
 /// 「例外 App」列表里的一项。两个布尔量都是 **true = 该功能对此 App 不生效**。

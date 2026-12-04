@@ -30,8 +30,14 @@ final class WindowManagementModule: ToolboxModule {
     let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(WindowManagementSettings()) }
 
     let lifecycleSpec: LifecycleSpec? = LifecycleSpec(
-        start: { AdaptiveCenterManager.shared.setEnabled(Preferences.adaptiveCenter) },
-        stop: { AdaptiveCenterManager.shared.setEnabled(false) }
+        start: {
+            AdaptiveCenterManager.shared.setEnabled(Preferences.adaptiveCenter)
+            ReopenRealignment.shared.setEnabled(Preferences.reopenRealign)
+        },
+        stop: {
+            AdaptiveCenterManager.shared.setEnabled(false)
+            ReopenRealignment.shared.setEnabled(false)
+        }
     )
 
     /// 独立复位按钮：显隐由 #01-2 开关控制，点击才执行复位。

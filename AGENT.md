@@ -21,7 +21,7 @@
 - **每个模块目录都有自己的 `AGENT.md`**：进入某个模块前必须先读它，里面写清了该模块的编号、能力/spec、源文件职责、偏好键、核心算法、踩坑与验证方式。本文件只讲跨模块通用约定，模块细节以各自的 `AGENT.md` 为准。
 - 当前模块：
   - `Modules/Core/` — 公共基础（配置、窗口操作、忽略列表、通知、设置 UI、菜单工厂、DDC/按键/音频共享引擎），始终编译
-  - `Modules/WindowManagement/`（#01）— 窗口管理：#01-1 自适应居中 + #01-2 复位窗口，复合模块（独立图标由宿主按 `.statusItem` 能力统一管理）
+  - `Modules/WindowManagement/`（#01）— 窗口管理：#01-1 自适应居中 + #01-2 复位窗口 + #01-3 激活对齐，复合模块（独立图标由宿主按 `.statusItem` 能力统一管理）
   - `Modules/DisplayManagement/`（#02）— 显示器管理：#02-1 亮度、#02-3 音量、#02-4 HomePod 恢复、#02-5 接入 Home Assistant（MQTT，含睡眠/唤醒）、#02-6 解锁自动 Sidecar（无外接屏时自动连 iPad，SidecarCore 私有框架动态调用）；#02-2 家庭灯跟随已移除，编号不复用
   - `Modules/MacExitLock/`（#03）— 退出锁（拦截 ⌘Q）
   - `Modules/PDFWidthAligner/`（#04）— PDF 宽度对齐（原生 PDFKit，零外部依赖）

@@ -1,0 +1,188 @@
+import AppKit
+import ApplicationServices
+
+/// #01-3 激活对齐：App 激活时，若其焦点窗口的宽度偏离该 App 已记忆的「有效布局帧」宽度，
+/// 自动按记忆布局摆正一次（复用 #01-2 的 `applyFrame` / FrameChaser，含平滑动画与记忆更新）。
+///
+/// 背景（2026-12-05 排查结论）：照片等 App 会把窗口缩回自己存档的旧帧——既发生在重开时
+/// （实测：退出帧宽 1710，重开恢复 1686），也发生在运行中的内部时机（日志实录 06:12:47，
+/// 复位拉宽后 12 秒自己缩回并重新居中）。该存档不吸收外部 AX 写入，#01-2 复位的结果会被
+/// 覆盖，表现为「差一点点」（1686 = 1710 − 24）。
+///
+/// 边界约定（用户拍板的方案 3，与方案 2「前台校准」的区别是不做常驻抢窗口控制权）：
+/// - 只在 `didActivateApplication` 触发一次；App 在前台期间自己回缩不追，等下次激活拉回。
+/// - 用户手动调整过的新布局会被记忆为新的有效布局帧，之后激活不再拉回。
+///   「手动」的判定：尺寸变化期间 1.5s 内有指针按下/抬起（拖拽缩放、双击标题栏、绿色按钮），
+///   或采样瞬间指针按住。App 自己回缩（无指针参与）不更新记忆。
+/// - 从未点过复位图标的 App（无有效布局帧记忆）完全不介入；例外 App（skipReset）、
+///   面积阈值内的小窗、竖屏自适应、台前调度活跃时也不介入。
+final class ReopenRealignment {
+    static let shared = ReopenRealignment()
+    private init() {}
+
+    private var enabled = false
+    private var activationObserver: NSObjectProtocol?
+    /// 激活后的延迟检查：AX 焦点窗口在激活瞬间经常还没就绪（#01-2 日志实录 miss）。
+    private var pendingCheck: DispatchWorkItem?
+    /// 0.5s 低频观察：识别「用户手动调整」并更新记忆。有 App 记忆帧时才碰 AX。
+    private var watchTimer: Timer?
+    /// 最近一次全局指针按下/抬起的时刻（判定尺寸变化是否用户手动）。
+    private var lastPointerActivityAt = Date.distantPast
+    private var mouseMonitor: Any?
+    /// 上一轮采样的焦点窗口（pid + 宽度），用于「连续两轮一致才算稳定」。
+    private var lastSample: (pid: pid_t, width: CGFloat)?
+    /// 一次尺寸变化进行中；`changeUserDriven` 记录变化期间是否见过指针活动。
+    private var changeInProgress = false
+    private var changeUserDriven = false
+
+    func setEnabled(_ on: Bool) {
+        guard on != enabled else { return }
+        enabled = on
+        let nc = NSWorkspace.shared.notificationCenter
+        if on {
+            activationObserver = nc.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil, queue: .main) { [weak self] note in
+                self?.handleActivation(note)
+            }
+            mouseMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
+                           .otherMouseDown, .otherMouseUp]) { [weak self] _ in
+                self?.lastPointerActivityAt = Date()
+            }
+            let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.sample() }
+            RunLoop.main.add(t, forMode: .common)
+            watchTimer = t
+            Diag.log("activateAlign enabled")
+        } else {
+            if let activationObserver { nc.removeObserver(activationObserver) }
+            activationObserver = nil
+            if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
+            mouseMonitor = nil
+            watchTimer?.invalidate()
+            watchTimer = nil
+            pendingCheck?.cancel()
+            pendingCheck = nil
+            lastSample = nil
+            changeInProgress = false
+            changeUserDriven = false
+        }
+    }
+
+    // MARK: - 激活时拉回
+
+    private func handleActivation(_ note: Notification) {
+        guard enabled else { return }
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              let hint = app.bundleIdentifier, !hint.isEmpty else { return }
+        pendingCheck?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.alignIfNeeded(hint) }
+        pendingCheck = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: item)
+    }
+
+    private func alignIfNeeded(_ hintBundleID: String) {
+        // 廉价检查在前，AX 调用最后（未授权绝不碰 AX；无记忆的 App 连 AX 都不碰）。
+        guard enabled, AXIsProcessTrusted() else { return }
+        guard WindowManager.chaserState() == nil else { return }  // #01-2 动画中不插手
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              let bundleID = front.bundleIdentifier, !bundleID.isEmpty,
+              bundleID == hintBundleID,
+              bundleID != Bundle.main.bundleIdentifier else { return }
+        let mode = Preferences.windowMode(for: bundleID)
+        guard let effective = Preferences.effectiveFrame(mode: mode, for: bundleID) else { return }
+
+        let axApp = AXUIElementCreateApplication(front.processIdentifier)
+        var winRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
+              let winRef else { return }
+        let window = winRef as! AXUIElement
+        guard !WindowManager.isCentering(window) else { return }  // #01-1 居中动画中不插手
+        guard let frame = WindowManager.judgingFrame(window) else { return }
+
+        // 与 #01-2 点击复位同一套门禁：例外 App（skipReset）直接跳过；
+        // 未列入列表的 App 才看面积阈值。指针按住（用户正在操作）不插手。
+        if let rule = Preferences.ignoredApp(for: bundleID) {
+            guard !rule.skipReset else { return }
+        } else {
+            guard !WindowManager.isIgnoredByArea(frame, for: .reset) else { return }
+        }
+        guard NSEvent.pressedMouseButtons == 0 else { return }
+        guard let screen = NSScreen.screens.first(where: {
+            $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+        }) ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        // 竖屏自适应：统一全宽布局由那条链路接管，这里不介入。
+        guard !(Preferences.portraitAdaptive && screen.frame.height > screen.frame.width) else { return }
+        // 核心门禁（方案 3）：只对「宽度偏离记忆帧」的窗口拉一次；一致则无事可做。
+        guard abs(frame.width - effective.width) > 2 else { return }
+
+        // 目标优先用记忆帧（用户最后一次确认的布局，含手动调整）；记忆帧放不进当前屏幕
+        //（换屏 / 分辨率变了）才重算模式目标。
+        let visible = screen.visibleFrame
+        let target: CGRect
+        if effective.width <= visible.width + 2, effective.height <= visible.height + 2 {
+            target = effective
+        } else {
+            target = WindowManager.targetFrame(for: mode, frame: frame, visible: visible,
+                                               screen: screen, margin: Preferences.effectiveMargin)
+        }
+        Diag.log("activateAlign app=\(bundleID) mode=\(mode.rawValue) frame=\(frame) "
+            + "effective=\(effective) target=\(target) → 拉回")
+        WindowManager.applyFrame(window, from: frame, to: target, mode: mode, bundleID: bundleID)
+    }
+
+    // MARK: - 用户手动布局的记忆（0.5s 低频采样）
+
+    private func sample() {
+        guard enabled, AXIsProcessTrusted() else { return }
+        guard WindowManager.chaserState() == nil else { resetSample(); return }
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              let bundleID = front.bundleIdentifier, !bundleID.isEmpty,
+              bundleID != Bundle.main.bundleIdentifier else { resetSample(); return }
+        let mode = Preferences.windowMode(for: bundleID)
+        guard let effective = Preferences.effectiveFrame(mode: mode, for: bundleID) else {
+            resetSample(); return
+        }
+
+        let axApp = AXUIElementCreateApplication(front.processIdentifier)
+        var winRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
+              let winRef else { resetSample(); return }
+        guard let frame = WindowManager.judgingFrame(winRef as! AXUIElement) else {
+            resetSample(); return
+        }
+
+        let pid = front.processIdentifier
+        let width = frame.width
+        let pointerActive = NSEvent.pressedMouseButtons != 0
+            || Date().timeIntervalSince(lastPointerActivityAt) < 1.5
+
+        if let last = lastSample, last.pid == pid {
+            if abs(width - last.width) > 0.5 {
+                // 宽度在变：记录变化进行中；期间有指针活动则归为用户手动。
+                changeInProgress = true
+                if pointerActive { changeUserDriven = true }
+            } else if changeInProgress {
+                // 宽度连续两轮一致（稳定）：只有用户手动的变化才更新记忆，
+                // App 自己回缩（照片类）不更新，留给下次激活拉回。
+                changeInProgress = false
+                if changeUserDriven, abs(width - effective.width) > 2 {
+                    Preferences.setEffectiveFrame(frame, mode: mode, for: bundleID)
+                    Diag.log("activateAlign memorize app=\(bundleID) mode=\(mode.rawValue) "
+                        + "frame=\(frame)（用户手动调整，更新记忆）")
+                }
+                changeUserDriven = false
+            }
+        } else {
+            changeInProgress = false
+            changeUserDriven = false
+        }
+        lastSample = (pid, width)
+    }
+
+    private func resetSample() {
+        lastSample = nil
+        changeInProgress = false
+        changeUserDriven = false
+    }
+}

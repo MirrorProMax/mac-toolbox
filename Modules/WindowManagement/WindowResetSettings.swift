@@ -16,12 +16,22 @@ struct WindowResetSettings: View {
     @AppStorage(Preferences.marginKey) private var margin = Preferences.marginDefault
     @AppStorage(Preferences.smoothAnimationKey) private var smoothAnimation = Preferences.smoothAnimationDefault
     @AppStorage(Preferences.animationStepPxKey) private var animationStepPx = Preferences.animationStepPxDefault
+    @AppStorage(Preferences.reopenRealignKey) private var reopenRealign = Preferences.reopenRealignDefault
 
     var body: some View {
         Form {
             Section("开关") {
                 Toggle("复位窗口", isOn: $windowReset)
                     .help("开启后在菜单栏显示复位按钮。")
+                Toggle("激活窗口时对齐记忆布局", isOn: Binding(
+                    get: { reopenRealign },
+                    set: { v in
+                        reopenRealign = v
+                        Preferences.setReopenRealign(v)
+                        ReopenRealignment.shared.setEnabled(v)
+                    }
+                ))
+                .help("切回某个 App 时，若窗口宽度偏离上次复位或手动确认的布局，自动摆正一次。治照片等 App 重开时缩回旧尺寸。需要先用复位按钮摆正过一次该 App。")
             }
 
             Section {
