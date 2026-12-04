@@ -18,15 +18,25 @@ enum Diag {
     /// 便于用 `cat` 直接读取而不依赖 `log stream`（后者在沙盒终端里跑不了）。
     private static let mirrorURL = URL(fileURLWithPath: "/tmp/mactoolbox_diag.log")
 
+    /// 镜像限容：超过 8MB 滚动到 mactoolbox_diag.old（覆盖旧档），防止无限增长。
+    private static let mirrorMaxBytes: UInt64 = 8 * 1024 * 1024
+
     static func log(_ message: String) {
         logger.notice("\(message, privacy: .public)")
         let line = "\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(message)\n"
         if let data = line.data(using: .utf8) {
-            if FileManager.default.fileExists(atPath: mirrorURL.path),
-               let fh = try? FileHandle(forWritingTo: mirrorURL) {
-                defer { try? fh.close() }
-                _ = try? fh.seekToEnd()
-                fh.write(data)
+            if FileManager.default.fileExists(atPath: mirrorURL.path) {
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: mirrorURL.path),
+                   let size = attrs[.size] as? UInt64, size > mirrorMaxBytes {
+                    let oldURL = mirrorURL.deletingPathExtension().appendingPathExtension("old")
+                    try? FileManager.default.removeItem(at: oldURL)
+                    try? FileManager.default.moveItem(at: mirrorURL, to: oldURL)
+                }
+                if let fh = try? FileHandle(forWritingTo: mirrorURL) {
+                    defer { try? fh.close() }
+                    _ = try? fh.seekToEnd()
+                    fh.write(data)
+                }
             } else {
                 try? data.write(to: mirrorURL)
             }

@@ -22,8 +22,13 @@ final class ReopenRealignment {
 
     private var enabled = false
     private var activationObserver: NSObjectProtocol?
-    /// 激活后的延迟检查：AX 焦点窗口在激活瞬间经常还没就绪（#01-2 日志实录 miss）。
+    /// 激活后的延迟检查：AX 焦点窗口在激活瞬间经常还没就绪（#01-2 日志实录 miss），
+    /// App 冷启动时尤其如此（`open` → 激活 → 窗口创建间隔可达数秒）。
     private var pendingCheck: DispatchWorkItem?
+    /// 重试计数：只对「窗口还没就绪」重试，窗口就绪后无论拉没拉都停。
+    private var alignAttempt = 0
+    private let alignMaxAttempts = 8
+    private let alignRetryDelay: TimeInterval = 0.7
     /// 0.5s 低频观察：识别「用户手动调整」并更新记忆。有 App 记忆帧时才碰 AX。
     private var watchTimer: Timer?
     /// 最近一次全局指针按下/抬起的时刻（判定尺寸变化是否用户手动）。
@@ -76,9 +81,22 @@ final class ReopenRealignment {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               let hint = app.bundleIdentifier, !hint.isEmpty else { return }
         pendingCheck?.cancel()
+        alignAttempt = 0
+        scheduleCheck(hint, delay: 0.6)
+    }
+
+    private func scheduleCheck(_ hint: String, delay: TimeInterval) {
         let item = DispatchWorkItem { [weak self] in self?.alignIfNeeded(hint) }
         pendingCheck = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    /// 「窗口还没就绪」时的重试（总窗口期 ≈ 0.6 + 8×0.7 ≈ 6.2s，覆盖冷启动建窗）。
+    /// 只重试"没就绪"类失败；窗口就绪后无论拉没拉都停，不做前台期间追拉（方案 3 边界）。
+    private func retryCheck(_ hint: String) {
+        guard alignAttempt < alignMaxAttempts else { return }
+        alignAttempt += 1
+        scheduleCheck(hint, delay: alignRetryDelay)
     }
 
     private func alignIfNeeded(_ hintBundleID: String) {
@@ -95,10 +113,19 @@ final class ReopenRealignment {
         let axApp = AXUIElementCreateApplication(front.processIdentifier)
         var winRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
-              let winRef else { return }
+              let winRef else {
+            retryCheck(hintBundleID)  // 冷启动建窗中，窗口稍后就绪
+            return
+        }
         let window = winRef as! AXUIElement
-        guard !WindowManager.isCentering(window) else { return }  // #01-1 居中动画中不插手
-        guard let frame = WindowManager.judgingFrame(window) else { return }
+        guard !WindowManager.isCentering(window) else {  // #01-1 居中动画中，等它收尾
+            retryCheck(hintBundleID)
+            return
+        }
+        guard let frame = WindowManager.judgingFrame(window) else {
+            retryCheck(hintBundleID)
+            return
+        }
 
         // 与 #01-2 点击复位同一套门禁：例外 App（skipReset）直接跳过；
         // 未列入列表的 App 才看面积阈值。指针按住（用户正在操作）不插手。
@@ -107,7 +134,10 @@ final class ReopenRealignment {
         } else {
             guard !WindowManager.isIgnoredByArea(frame, for: .reset) else { return }
         }
-        guard NSEvent.pressedMouseButtons == 0 else { return }
+        guard NSEvent.pressedMouseButtons == 0 else {  // 用户正按着鼠标，稍后再看
+            retryCheck(hintBundleID)
+            return
+        }
         guard let screen = NSScreen.screens.first(where: {
             $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
         }) ?? NSScreen.main ?? NSScreen.screens.first else { return }

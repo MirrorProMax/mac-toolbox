@@ -271,6 +271,19 @@ struct WindowManager {
     // MARK: - Accessibility 读取 / 写入
 
     /// 当前焦点窗口（供 `AdaptiveCenterManager` 复用）。
+    ///
+    /// miss / fallback 日志限频 5s：#01-1 的 60ms 轮询每轮都会调进来，通用控制桥接
+    /// 会话活跃期间 systemwide 查询持续失败，不限频会把诊断镜像刷成 20MB+（2026-12-05
+    /// 实测 23.5 万行 fallback），淹没其它诊断信号。
+    private static var lastFocusedWindowLogAt = Date.distantPast
+
+    private static func focusedWindowDiag(_ message: String) {
+        let now = Date()
+        guard now.timeIntervalSince(lastFocusedWindowLogAt) > 5 else { return }
+        lastFocusedWindowLogAt = now
+        Diag.log(message)
+    }
+
     static func focusedWindow() -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         var appRef: CFTypeRef?
@@ -293,10 +306,10 @@ struct WindowManager {
         var frontWinRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &frontWinRef) == .success,
               let frontWinRef else {
-            Diag.log("focusedWindow miss: systemwide err=\(systemErr.rawValue), front=\(front.bundleIdentifier ?? "?") 无焦点窗口")
+            focusedWindowDiag("focusedWindow miss: systemwide err=\(systemErr.rawValue), front=\(front.bundleIdentifier ?? "?") 无焦点窗口")
             return nil
         }
-        Diag.log("focusedWindow fallback: systemwide err=\(systemErr.rawValue), 经前台应用 \(front.bundleIdentifier ?? "?") 命中")
+        focusedWindowDiag("focusedWindow fallback: systemwide err=\(systemErr.rawValue), 经前台应用 \(front.bundleIdentifier ?? "?") 命中")
         return (frontWinRef as! AXUIElement)
     }
 
