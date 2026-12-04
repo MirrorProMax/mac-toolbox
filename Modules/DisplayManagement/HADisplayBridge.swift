@@ -19,7 +19,7 @@ import Darwin
 /// - `light.显示器音量`（brightness 滑条 → **Mac 当前音频输出设备的系统音量**；
 ///   扬声器 / HomePod / 耳机等，随 Mac 默认输出切换自动跟随；**HA 的 number 域进不了
 ///   HomeKit 桥，light 亮度滑条是家庭 App 里唯一能出现滑条的形态**）
-/// - `switch.显示器熄屏`（ON = 亮屏 / OFF = 息屏，独立实体；因 HomeKit 桥限制，
+/// - `switch.显示器激活`（ON = 亮屏 / OFF = 息屏，独立实体；因 HomeKit 桥限制，
 ///   家庭 App 中三个实体仍以三个设备的形式出现）
 ///
 /// 音量开关语义：OFF = 该通道写 0，ON = 恢复上次非零值。
@@ -159,7 +159,7 @@ final class HADisplayBridge {
         DisplayWake.setPreventSleep(false)
     }
 
-    /// 手动唤醒（菜单入口 / HA 熄屏开关 ON）。与亮度滑条 0→非零 等价，同步 HA 状态。
+    /// 手动唤醒（菜单入口 / HA 激活开关 ON）。与亮度滑条 0→非零 等价，同步 HA 状态。
     func wakeNow() {
         pendingBrightnessWrite?.cancel()
         pendingBrightnessWrite = nil
@@ -169,7 +169,7 @@ final class HADisplayBridge {
         publishSleepState(true)
     }
 
-    /// 手动息屏（菜单入口 / HA 熄屏开关 OFF）。与亮度滑条归零等价，同步 HA 状态。
+    /// 手动息屏（菜单入口 / HA 激活开关 OFF）。与亮度滑条归零等价，同步 HA 状态。
     func sleepNow() {
         pendingBrightnessWrite?.cancel()
         pendingBrightnessWrite = nil
@@ -417,10 +417,11 @@ final class HADisplayBridge {
                                                     state: t.volState,
                                                     brightCmd: t.volBrightCmd, brightState: t.volBrightState)),
                         retain: true)
-        // 熄屏开关：与亮度/音量共用 device（HA 内同一设备的多个组件）。
+        // 激活开关（旧称熄屏）：与亮度/音量共用 device（HA 内同一设备的多个组件）。
         // 独立实体承担睡眠/唤醒；亮度滑条 0 只是最暗，不再兼任息屏。
+        // 名称用「激活」而非「熄屏」：开关 ON = 亮屏，名字与状态方向一致。
         let sleepConfig: [String: Any] = [
-            "name": "显示器熄屏",
+            "name": "显示器激活",
             "unique_id": "mactoolbox_\(uid)_sleep",
             "command_topic": t.sleepCmd,
             "state_topic": t.sleepState,
