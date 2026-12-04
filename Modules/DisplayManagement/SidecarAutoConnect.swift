@@ -24,12 +24,18 @@ final class SidecarAutoConnect {
     private var pendingWork: [DispatchWorkItem] = []
     /// 解锁后依次重试的延迟（秒）：任意一次命中（已连上 / 连接成功）即停。
     private let retryDelays: [Double] = [1.5, 4.0, 8.0]
+    /// App 启动（登录项拉起 = 开机登录完成）时的重试：开机后 Sidecar 设备发现更慢，
+    /// 间隔放宽。无头 Mac（Mac mini 无显示器）重启后靠这条链路拿回屏幕——
+    /// 登录项启动已是技术上可能的最早时机（登录前 App 不在跑）。
+    private let launchRetryDelays: [Double] = [2.0, 6.0, 12.0, 20.0, 30.0]
 
     // MARK: - 生命周期（#02 lifecycleSpec 调用）
 
     func start() {
         installObservers()
-        Diag.log("SidecarAutoConnect：监听已启动（解锁/唤醒且无外接屏时自动连 iPad）")
+        Diag.log("SidecarAutoConnect：监听已启动（启动/解锁/唤醒且无外接屏时自动连 iPad）")
+        // 开机 / 重新登录场景：App 启动本身就是触发点（登录项在登录后拉起）。
+        scheduleAttempts(delays: launchRetryDelays)
     }
 
     func stop() {
@@ -56,8 +62,12 @@ final class SidecarAutoConnect {
 
     @objc private func unlockEvent() {
         guard Preferences.sidecarAutoConnectEnabled else { return }
+        scheduleAttempts(delays: retryDelays)
+    }
+
+    private func scheduleAttempts(delays: [Double]) {
         cancelPending()
-        for delay in retryDelays {
+        for delay in delays {
             let work = DispatchWorkItem { [weak self] in
                 guard let self, Preferences.sidecarAutoConnectEnabled else { return }
                 self.connectIfNoExternalDisplay()

@@ -39,7 +39,7 @@
 
 ## #02-6 解锁自动 Sidecar（SidecarAutoConnect.swift，2026-12-04）
 
-- **触发**：解锁（`com.apple.screenIsUnlocked`）/ 唤醒（didWake / screensDidWake）+ 延迟重试 1.5/4/8s（设备发现需要时间）+ **在线显示器里没有任何非内建屏**（Mac mini 无内建屏 0 台也触发；开关 `sidecarAutoConnectEnabled`，默认开）。
+- **触发**：①App 启动（登录项拉起 = 开机登录完成，覆盖无头 Mac 重启拿回屏幕的场景；重试 2/6/12/20/30s，开机后设备发现更慢）②解锁（`com.apple.screenIsUnlocked`）/ 唤醒（didWake / screensDidWake），重试 1.5/4/8s + **在线显示器里没有任何非内建屏**（Mac mini 无内建屏 0 台也触发；开关 `sidecarAutoConnectEnabled`，默认开）。
 - **实现**：Sidecar 无公开 API，走 `SidecarCore` 私有框架 + ObjC runtime 精确签名调用（`method_getImplementation` + unsafeBitCast；**禁止 perform 调 BOOL/void 方法**——perform 假定返回对象，非对象返回直接段错误）。入口：`SidecarDisplayManager.sharedManager` → `devices`（附近可用目标）→ 过滤 `offersAdditionalDisplay` → `connectToDevice:completion:` 实连。
 - **实测（2026-12-04）**：枚举到 iPad14,9，连接回调无错误，system_profiler 出现 iPad 原生分辨率 2270x1578 —— 链路成立。**坑**：`-[SidecarDevice status]` 是非对象返回，NSLog %@ 即崩，不要调；`@convention(block)` 闭包过 `AnyObject` 参数要 unsafeBitCast。
 - **本机调光回传联动**：iPad 以 Sidecar（V- 前缀）重连后自动进 #02-1 亮度映射列表（名字缓存 `haDisplayNames`，断开后设置列表仍显示、标「不在线」）。
