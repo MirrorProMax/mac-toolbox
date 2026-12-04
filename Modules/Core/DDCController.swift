@@ -260,13 +260,13 @@ final class DDCController {
                 let w = req.withUnsafeBytes {
                     IOAVServiceWriteI2C(dev.avService, dev.chip, kInputAddress, $0.baseAddress!, UInt32(req.count))
                 }
-                guard w == kIOReturnSuccess else { return .failure(.writeFailed(w)) }
+                guard w == kIOReturnSuccess else { logDDCFail("读请求失败", w, on: displayID); return .failure(.writeFailed(w)) }
                 usleep(kReadWaitMicros)
                 var reply = [UInt8](repeating: 0, count: kDDCBufferSize)
                 let r = reply.withUnsafeMutableBytes {
                     IOAVServiceReadI2C(dev.avService, dev.chip, kInputAddress, $0.baseAddress!, UInt32(kDDCBufferSize))
                 }
-                guard r == kIOReturnSuccess else { return .failure(.readFailed(r)) }
+                guard r == kIOReturnSuccess else { logDDCFail("读回复失败", r, on: displayID); return .failure(.readFailed(r)) }
                 if !isValidReply(reply, for: code) {
                     // DDC 偶发乱回复（显示器尚未准备好）；重试一次再判定失败。
                     usleep(kReadWaitMicros)
@@ -305,14 +305,28 @@ final class DDCController {
                 let ret = req.withUnsafeBytes {
                     IOAVServiceWriteI2C(dev.avService, dev.chip, kInputAddress, $0.baseAddress!, UInt32(req.count))
                 }
-                guard ret == kIOReturnSuccess else { return .failure(.writeFailed(ret)) }
+                guard ret == kIOReturnSuccess else {
+                    logDDCFail("写失败", ret, on: displayID)
+                    return .failure(.writeFailed(ret))
+                }
                 return .success(value)
             } catch let e as DDCError {
+                logDDCFail("写目标缺失：\(e.localizedDescription)", 0, on: displayID)
                 return .failure(e)
             } catch {
+                logDDCFail("写异常", 0, on: displayID)
                 return .failure(.serviceUnavailable)
             }
         }
+    }
+
+    /// DDC 失败诊断日志（限频 5 秒一条：追赶循环 20ms 一写，不限频会刷屏）。
+    private static var lastFailLogTime: TimeInterval = 0
+    private func logDDCFail(_ what: String, _ result: IOReturn, on id: CGDirectDisplayID) {
+        let now = Date().timeIntervalSince1970
+        guard now - Self.lastFailLogTime > 5 else { return }
+        Self.lastFailLogTime = now
+        Diag.log("DDC：\(what) display=\(id) IOReturn=0x\(String(result, radix: 16))")
     }
 
     func setVCP(_ code: UInt8, value: Int, on displayID: CGDirectDisplayID) -> Result<DDCValue, DDCError> {

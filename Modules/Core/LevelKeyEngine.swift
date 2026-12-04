@@ -117,6 +117,7 @@ final class LevelKeyEngine {
         guard let display = display ?? targetDisplay else { return false }
         let before = levelController.level(for: display)
         let level = levelController.step(direction, on: display)
+        Diag.log("媒体键：\(channel.rawValue) \(direction > 0 ? "+" : "-")1 → \(before)→\(level)（display=\(display.id)）")
         guard level != before else {
             cancelRepeat()
             return false

@@ -107,6 +107,7 @@ final class KeyMonitor {
         // 通道未启用（未打包该模块，或用户关掉）→ 放行给系统，不抢别的功能的键。
         let channel: LevelChannel = isBrightness ? .brightness : .volume
         guard enabledChannels.contains(channel) else {
+            Diag.log("媒体键：\(keycode) 收到但通道未启用 \(channel)")
             return Unmanaged.passRetained(event)
         }
         // 音量键只在「光标位于支持 DDC 的显示器」且「默认音频输出就是该显示器」时才接管；
@@ -126,8 +127,12 @@ final class KeyMonitor {
             }
         } else if isBrightness {
             let engine = LevelKeyEngine.brightness
-            if isDown, let display = DisplayResolver.target() {
-                engine.keyDown(direction, on: display)
+            if isDown {
+                let target = DisplayResolver.target()
+                if target == nil {
+                    Diag.log("媒体键：亮度键目标为 nil（光标 displayID=\(DisplayResolver.cursorDisplayID().map(String.init) ?? "nil")）")
+                }
+                engine.keyDown(direction, on: target)
             } else {
                 engine.keyUp(direction)
             }
