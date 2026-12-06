@@ -25,6 +25,13 @@ final class EventMonitor {
     /// Q 键的物理 keyCode(US QWERTY 布局下恒为 12,与字符无关)
     private static let qKeyCode: Int64 = 12
 
+    /// 受系统保护的 App:即使前台也**永不**经退出锁退出(双重限制,2026-12-07)。
+    /// - keyDown 阶段:前台命中 → ⌘Q 不吞不拦直接放行(行为与无退出锁一致,不弹进度条);
+    /// - confirmQuit 阶段:兜底闸门,即使因竞态已走到退出,也拒绝 terminate。
+    /// 访达默认没有退出菜单项,退出会带走桌面状态;只防误触,不防真正的退出意图
+    /// (用户仍可用 AppleScript / 活动监视器退出访达)。
+    private static let protectedBundleIDs: Set<String> = ["com.apple.finder"]
+
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private let settings: Settings
@@ -274,6 +281,17 @@ final class EventMonitor {
                     || flags.contains(.maskAlternate)
                     || flags.contains(.maskControl)
                 if !otherMods {
+                    // 受保护 App(访达等)前台:⌘Q 不吞不拦,放行给系统按默认行为处理
+                    // (访达对 ⌘Q 本来就无动作),不启动 arming、不弹进度条。
+                    let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                    if let frontBundle, Self.protectedBundleIDs.contains(frontBundle) {
+                        if qCmdDown {
+                            qCmdDown = false
+                            OnMain.run { [weak self] in self?.cancelArming() }
+                        }
+                        DiagnosticLog.log("⌘Q keyDown → 前台是受保护 App(\(frontBundle)),放行不拦截")
+                        return Unmanaged.passRetained(event)
+                    }
                     // 只在「Q 从抬起变为按下」这一次触发;长按产生的 auto-repeat keyDown 直接忽略,
                     // 否则按住期间(尤其进度走完、目标 App 退出后)重复 keyDown 会反复重新弹起进度条。
                     // 必须松手(keyUp)再按,才会重新触发。
@@ -446,6 +464,12 @@ final class EventMonitor {
         // 先取出目标 App,再 cancelArming(它会把 armingApp 置 nil),
         // 否则 terminate 永远打不到目标 —— 表现为"进度条走完但 App 不退出"。
         let target = armingApp
+        // 兜底闸门:受保护 App(访达等)永不允许经退出锁退出(即使因竞态已走到这里)。
+        if let bundleID = target?.bundleIdentifier, Self.protectedBundleIDs.contains(bundleID) {
+            DiagnosticLog.log("⚠️ 目标 \(bundleID) 是受保护 App,拒绝退出,仅取消本轮")
+            cancelArming()
+            return
+        }
         cancelArming()
         DiagnosticLog.log("触发通过:elapsed=\(Self.fmt(elapsed))s holdDuration=\(settings.holdDuration)s 目标App=\(target?.bundleIdentifier ?? "(未知)") | 键态诊断(不判定) Q(hid)=\(qHid) Q(comb)=\(qComb) ⌘(comb)=\(cmdComb)")
         // 让被保护的 App 真正退出 —— 我们只防误触,不阻止真正的退出意图

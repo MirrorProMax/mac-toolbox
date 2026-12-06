@@ -50,6 +50,7 @@
 - **Q 的 keyUp 绝不吞**：否则 ABC 输入法收不到 keyUp 会按键失步（单独按 Q 失灵）。auto-repeat 的 keyDown 仍吞掉。
 - 进度：`startTimer` 16ms 刷新 `BezelWindow.updateProgress`，`progress >= 1` → `confirmQuit()`。三级守卫 `isArming && armingEpoch == epoch && !sawQKeyUpSinceArm`，`armingEpoch` 作废上一轮残留 timer 回调。
 - `confirmQuit()`：先取 `armingApp` 再 `cancelArming()`（否则 App 变 nil，「进度走完但不退出」），最后 `target.terminate()`。工具箱自身不退出。
+- **受保护 App（2026-12-07）**：`EventMonitor.protectedBundleIDs`（目前仅 `com.apple.finder`）双重限制——①keyDown 阶段前台命中 → ⌘Q **不吞不拦直接放行**，不启动 arming、不弹进度条（访达对 ⌘Q 本来无动作）；②`confirmQuit` 兜底闸门，命中受保护 ID 拒绝 `terminate`。新增受保护 App 只改这个集合，别走「例外 App」列表（那是用户可编辑的暂停机制，语义不同）。
 - 实测结论：被 head-insert tap 吞掉的按键**不会更新 `CGEventSource` 键态表**，所以 `confirmQuit` 里 `qHid/qComb/cmdComb` 只记录不判定。
 - `safetyTimer`：`holdDuration + 1.0s` 兜底强制取消。
 
