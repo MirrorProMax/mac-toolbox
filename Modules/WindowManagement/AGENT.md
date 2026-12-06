@@ -6,7 +6,7 @@
 
 - `manifest.json`：`code = "01"`、`name = "窗口管理"`、`symbol = "macwindow"`、`kind = "feature"`、`moduleClass = "WindowManagementModule"`。
 - 源文件白名单：`AdaptiveCenterManager.swift`、`AdaptiveCenterSettings.swift`、`ReopenRealignment.swift`、`WindowResetSettings.swift`、`WindowManagementModule.swift`。共用窗口逻辑在 `Modules/Core/WindowManager.swift`。
-- 子功能：**#01-1 自适应居中**、**#01-2 复位窗口**、**#01-3 激活对齐**。子编号在**设置页标签前缀**里显示（2026-12-07 用户要求：`1 自适应居中` / `2 复位窗口`，用真实子编号；#01-3 激活对齐是复位窗口页内的开关，无独立标签）；菜单与其它 UI 仍只显示 `#01`，不影响 `code` / 排序 / 偏好键。
+- 子功能：**#01-1 自适应居中**、**#01-2 复位窗口**、**#01-3 激活对齐**。子编号在**设置页标签前缀**里显示（2026-12-07 用户要求：`1.自适应居中` / `2.复位窗口`，编号与名称用点号分隔，用真实子编号；#01-3 激活对齐是复位窗口页内的开关，无独立标签）；菜单与其它 UI 仍只显示 `#01`，不影响 `code` / 排序 / 偏好键。
 - 模块类 `WindowManagementModule`：
   - `capabilities = [.menu, .settings, .lifecycle, .statusItem]`。独立复位图标现在属于本模块，由宿主按 `.statusItem` 统一管理。
   - `menuSpec`：两段带子编号，各一个开关。**勾选状态必须走 `item.state = .on/.off`**，禁止手打 `✓`。#01-1 点击同时写偏好、调 `AdaptiveCenterManager.setEnabled`、发 `.toolboxAdaptiveCenterDidChange`；#01-2 只切 `Preferences.setWindowReset`。每次打开菜单重建。
