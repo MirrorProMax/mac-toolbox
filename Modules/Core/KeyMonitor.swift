@@ -127,11 +127,15 @@ final class KeyMonitor {
             }
         } else if isBrightness {
             let engine = LevelKeyEngine.brightness
-            if isDown {
-                let target = DisplayResolver.target()
-                if target == nil {
-                    Diag.log("媒体键：亮度键目标为 nil（光标 displayID=\(DisplayResolver.cursorDisplayID().map(String.init) ?? "nil")）")
+            // 光标不在 DDC 显示器上（UC 光标在 iPad / 内建屏 / 桥接期）→ 整条链路放行给
+            // 系统：macOS 原生接管 iPad 亮度（光标在哪系统调哪），本机不再吞键。
+            guard let target = DisplayResolver.target() else {
+                if isDown {
+                    Diag.log("媒体键：亮度键放行（光标不在 DDC 显示器上，UC/无 DDC 屏）")
                 }
+                return Unmanaged.passRetained(event)
+            }
+            if isDown {
                 engine.keyDown(direction, on: target)
             } else {
                 engine.keyUp(direction)
