@@ -38,6 +38,8 @@ final class DropCollectorPanel {
     private var sizeCancellable: AnyCancellable?
     private var hoverHideCancellable: AnyCancellable?
     private var hoverHideWorkItem: DispatchWorkItem?
+    /// 悬停超时自动收起后的看护轮询：光标离开投放区原位置时重新展开。
+    private var reappearPollTimer: Timer?
 
     init(state: DropCollectorState,
          onChoose: @escaping (FileFeature, [URL]) -> Void,
@@ -88,8 +90,9 @@ final class DropCollectorPanel {
                 guard intervalMs > 0 else { return }
                 let item = DispatchWorkItem { [weak self] in
                     guard let self, self.state.isTargeted else { return }
+                    // 自动收起不清文件（可能已收集）：只隐藏面板，随后进入看护轮询。
                     self.hide()
-                    self.onDismiss?()
+                    self.startReappearWatch()
                 }
                 self.hoverHideWorkItem = item
                 DispatchQueue.main.asyncAfter(
@@ -112,6 +115,8 @@ final class DropCollectorPanel {
 
     /// 把面板定位到菜单栏按钮正下方。已可见时不重新定位——用户可能刚把它拖到别处。
     func show(anchor: NSStatusBarButton?) {
+        reappearPollTimer?.invalidate()
+        reappearPollTimer = nil
         self.anchor = anchor
         updateSize()
         if panel.isVisible {
@@ -134,8 +139,46 @@ final class DropCollectorPanel {
     }
 
     func hide() {
+        reappearPollTimer?.invalidate()
+        reappearPollTimer = nil
         panel.orderOut(nil)
         state.isTargeted = false
+    }
+
+    /// 悬停超时自动收起后的看护轮询（面板此时已 orderOut，SwiftUI 的
+    /// draggingExited 不会再触发，只能靠主动探测）。0.2s 一次：
+    /// - 拖拽会话结束（文件落到别处 / 取消）→ 保持收起，停止看护；
+    /// - 光标（即被拖的文件）离开投放区原位置 → 重新展开，让位结束。
+    private func startReappearWatch() {
+        reappearPollTimer?.invalidate()
+        let frame = panel.frame
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.reappearWatchTick(rememberedFrame: frame)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        reappearPollTimer = timer
+    }
+
+    private func reappearWatchTick(rememberedFrame: NSRect) {
+        // 拖拽会话已结束：文件已被投走或拖拽取消，不再打扰。
+        guard NSPasteboard(name: .drag).changeCount != 0 else {
+            reappearPollTimer?.invalidate()
+            reappearPollTimer = nil
+            return
+        }
+        // 面板若已被别处（如菜单项）重新展开，看护使命完成。
+        if panel.isVisible {
+            reappearPollTimer?.invalidate()
+            reappearPollTimer = nil
+            return
+        }
+        // 拖拽期间光标位置即被拖文件的位置；离开投放区原位置则重新展开。
+        if !rememberedFrame.contains(NSEvent.mouseLocation) {
+            reappearPollTimer?.invalidate()
+            reappearPollTimer = nil
+            show(anchor: anchor)
+        }
     }
 }
 
