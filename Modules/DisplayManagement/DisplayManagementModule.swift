@@ -92,13 +92,13 @@ private struct DisplayManagementSettings: View {
     var body: some View {
         TabView {
             BrightnessSettings()
-                .tabItem { Label("亮度", systemImage: "sun.max") }
+                .tabItem { Label("1 亮度", systemImage: "sun.max") }
             VolumeSettings()
-                .tabItem { Label("音量", systemImage: "speaker.wave.2") }
+                .tabItem { Label("3 音量", systemImage: "speaker.wave.2") }
             HADisplaySettings()
-                .tabItem { Label("接入 Home Assistant", systemImage: "house") }
+                .tabItem { Label("5 接入 Home Assistant", systemImage: "house") }
             SidecarAutoConnectSettings()
-                .tabItem { Label("Sidecar", systemImage: "ipad.and.arrow.forward") }
+                .tabItem { Label("6 Sidecar", systemImage: "ipad.and.arrow.forward") }
         }
         .frame(minHeight: 560)
     }

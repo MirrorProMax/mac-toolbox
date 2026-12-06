@@ -69,9 +69,9 @@ private struct WindowManagementSettings: View {
     var body: some View {
         TabView {
             AdaptiveCenterSettings()
-                .tabItem { Label("自适应居中", systemImage: "circle.grid.2x2") }
+                .tabItem { Label("1 自适应居中", systemImage: "circle.grid.2x2") }
             WindowResetSettings()
-                .tabItem { Label("复位窗口", systemImage: "macwindow") }
+                .tabItem { Label("2 复位窗口", systemImage: "macwindow") }
         }
         .frame(minHeight: 460)
     }

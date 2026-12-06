@@ -6,7 +6,7 @@
 
 - `manifest.json`：`code = "02"`、`name = "显示器管理"`、`symbol = "display"`、`kind = "feature"`、`moduleClass = "DisplayManagementModule"`。
 - 源文件白名单：`HADisplayBridge.swift`、`BrightnessSettings.swift`、`VolumeSettings.swift`、`HADisplaySettings.swift`、`DisplayManagementModule.swift`。**DDC/按键/档位/音频/MQTT 引擎都在 `Modules/Core/`**。
-- 子功能编号：#02-1 亮度控制、#02-3 音量控制、#02-4 HomePod 自动切回、#02-5 接入 Home Assistant。#02-2（家庭灯跟随）已移除且不复用，避免历史引用错位。子编号只在源码 / 文档里区分，UI 不显示（菜单 / 设置只显示 `#02`），不影响 `code` / 排序 / 偏好键。
+- 子功能编号：#02-1 亮度控制、#02-3 音量控制、#02-4 HomePod 自动切回、#02-5 接入 Home Assistant。#02-2（家庭灯跟随）已移除且不复用，避免历史引用错位。子编号在**设置页标签前缀**里显示（2026-12-07 用户要求：`1 亮度` / `3 音量` / `5 接入 Home Assistant` / `6 Sidecar`，用真实子编号，跳号保留）；菜单与其它 UI 仍只显示 `#02`，不影响 `code` / 排序 / 偏好键。
 - 模块类 `DisplayManagementModule`：
   - `capabilities = [.menu, .settings, .lifecycle]`。
   - `menuSpec`：四段各自成段，每次打开菜单重建。#02-1 显示目标显示器与 `brightnessSummary()`，开时给调亮/调暗；#02-3 显示当前输出与 `volumeSummary()`，开时给调高/调低/静音；#02-4 显示 `audioStatusText` 与检查/切回动作；#02-5「接入 Home Assistant」显示桥状态，总开关开时给唤醒/息屏动作。
