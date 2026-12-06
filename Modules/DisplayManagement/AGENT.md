@@ -24,7 +24,7 @@
 ## 3. 核心算法（在 `Modules/Core/`，本模块只负责开关与 UI）
 
 - **DDC/CI**：`DDCController` 通过 IOAVService I2C 读写外接显示器 VCP `0x10`（亮度）/ `0x62`（音量）。排除内建屏，按 EDID vendor+serial 配对，`stableKey = "%04X-%08X"`。内建屏 / 不支持对应 VCP 的显示器调不动，是限制不是 bug。
-- **16 档模型**：`NativeLevel.brightness/volume`，0 = 全灭/静音，默认 8；档位按 stableKey 持久化。亮度平滑是「目标 + 实际」每 20ms 推 1 DDC 单位、追上即停，无时长/步长设置项；音量瞬时写，**不要接进平滑路径**。
+- **16 档模型**：`NativeLevel.brightness/volume`，0 = 全灭/静音，默认 8；档位按 stableKey 持久化。亮度平滑是「目标 + 实际」匀速追赶、追上即停：**每 tick 走 1% 满量程**（`max/100` 个 DDC 单位，至少 1），间隔 `Preferences.chaseStepIntervalMs`（默认 30ms，设置页「1 亮度」的「步进间隔」可调 1~1000 实测；速率按百分比归一，不同满量程走完时间一致）；音量瞬时写，**不要接进平滑路径**。
 - **按键隔离**：`MediaLevelService` 以 `brightnessAvailable/volumeAvailable ||` 取并集，`reconfigure()` 再与各自偏好开关取交集生成 `Set<LevelChannel>` 赋给 `KeyMonitor` / `HIDKeyMonitor`；未启用的通道放行给系统。Apple 键盘走 CGEventTap，K380 等走 HID。#02-3 还要过 `DisplayAudioGate.isDisplayOutput`（默认输出是显示器回传音频才接管），切到 HomePod/AirPods 后音量键归系统。**唤醒/解锁后事件监听与 DDC 句柄都会失效**，由 `MediaLevelService.observeSessionResume()` 延迟 2s 统一重建；不要只靠 tap 回调里的 `tapDisabledByTimeout` 重启用（睡眠后回调不会再来）。
 - **HomePod 仅恢复型状态机**（`AudioMonitor`）：目标名硬编码 `HomePod`；掉线后重现且 `wasTarget=true, gone=true` 才自动切回；用户主动切走不抢回。状态持久化，唤醒/解锁延迟 2s 检查。
 - **睡眠/唤醒**（`DisplayWake.swift`）：`wakeDisplay()` 合成 mouseMoved 等价 `caffeinate -u`；`sleepDisplay()` 走 IODisplayWrangler，兜底 `pmset displaysleepnow`。**DDC 0xD6 不作电源通道**（息屏后 DDC 停止应答）。桥运行时可挂 IOPM 断言阻止 Mac 睡眠，让息屏期间命令仍可送达。

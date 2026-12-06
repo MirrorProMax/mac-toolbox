@@ -26,8 +26,8 @@ struct BrightnessSettings: View {
                         .help("亮度逐档平滑逼近目标档位。")
                     if smoothAnimation {
                         NumberRow("步进间隔", value: $chaseStepIntervalMs,
-                                  formatter: intervalFormatter, unit: "ms/单位",
-                                  help: "平滑变化时每移动 1 个 DDC 最小单位的间隔，越小越快越顺滑。DDC 最小单位 = 显示器满量程的 1/max（常见 1/100），已是最细粒度；1 ≈ 1 毫秒一个单位（最快）。实际速率受显示器 DDC 写入耗时限制，间隔小于写入耗时只能逼近物理上限。默认 20，改动后下一次亮度变化生效，可边调边用上方按钮实测。")
+                                  formatter: intervalFormatter, unit: "ms/1%",
+                                  help: "平滑变化时每移动 1% 显示器亮度的间隔，越小越快越顺滑。速率按百分比归一：不同满量程（100/255/101…）的显示器走完时间一致，每 tick 移动 max/100 个 DDC 单位（至少 1）。1 ≈ 满量程 100ms 走完（最快）。实际速率受显示器 DDC 写入耗时限制，间隔小于写入耗时只能逼近物理上限。默认 30（满量程约 3 秒走完），改动后下一次亮度变化生效，可边调边用上方按钮实测。")
                     }
                 }.padding(8)
             }

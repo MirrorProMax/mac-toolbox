@@ -22,7 +22,8 @@ enum LevelChannel: String {
 /// - OSD 只在目标显示器上显示 16 格；
 /// - 档位按显示器 EDID 标识分别持久化，并启动时按实际 DDC 值校准；
 /// - 档位之间走「目标值 + 实际值」匀速追赶（与 #01-2 窗口动画共用平滑开关），
-///   步进间隔可调（Preferences.chaseStepIntervalMs，默认 20ms/单位），音量仍是瞬时写入。
+///   速率按百分比归一：每 tick 走 1% 满量程，间隔可调
+///   （Preferences.chaseStepIntervalMs，默认 30ms），音量仍是瞬时写入。
 /// 仍走纯硬件 DDC/CI，不做软件调光/软件音量。
 final class NativeLevel {
     static let brightness = NativeLevel(channel: .brightness)
@@ -46,11 +47,11 @@ final class NativeLevel {
     /// 匀速追赶循环。`nil` = 未在跑；全部显示器追上各自目标后置 nil 停止。
     /// 全实例只有一个循环，每 tick 遍历所有「实际 ≠ 目标」的显示器并行推进。
     private var chaserTimer: DispatchSourceTimer?
-    /// 匀速追赶的步进间隔（每移动 1 个 DDC 最小单位的毫秒数）。
-    /// 用户可调（Preferences.chaseStepIntervalMs，默认 20，1 = 最快）；
-    /// 在追赶循环启动时读取，调整后下一次动画生效。
-    /// 实际速率还受 DDC/CI 单次写入耗时限制（I2C 同步写几 ms 起），
-    /// 间隔设得比写入耗时还小只能逼近「写完立刻写下一发」的物理上限。
+    /// 匀速追赶的步进间隔（每移动 **1% 显示器亮度** 的毫秒数）。
+    /// 用户可调（Preferences.chaseStepIntervalMs，默认 30，1 = 最快）；每 tick 移动
+    /// `max/100` 个 DDC 单位（至少 1），不同满量程的显示器速率按百分比归一。
+    /// 在追赶循环启动时读取，调整后下一次动画生效。实际速率还受 DDC/CI 单次写入
+    /// 耗时限制（I2C 同步写几 ms 起），间隔小于写入耗时只能逼近物理上限。
 
     private init(channel: LevelChannel) {
         self.channel = channel
@@ -194,8 +195,9 @@ final class NativeLevel {
 
     /// 启动（或确认正在跑）匀速追赶循环。
     ///
-    /// 循环按 `Preferences.chaseStepIntervalMs`（默认 20ms，可调至 1ms）把**所有**
-    /// 「实际 ≠ 目标」的显示器各向目标移动 1 个 DDC 单位，匀速、无死区、多显示器并行推进：
+    /// 循环按 `Preferences.chaseStepIntervalMs`（默认 30ms，可调至 1ms）把**所有**
+    /// 「实际 ≠ 目标」的显示器各向目标移动 1% 满量程（`max/100` 个 DDC 单位，至少 1），
+    /// 匀速、无死区、多显示器并行推进，不同满量程走完时间一致：
     /// - 每次写入都真实改变亮度，不存在插值取整造成的「多帧不动 + 突然跳变」；
     /// - 目标中途被推进（连发 / 百分比接口）时循环不重启，速度保持恒定；
     /// - 全部显示器追上各自目标后自动停止。
@@ -213,7 +215,13 @@ final class NativeLevel {
                       let displayID = self.displayIDs[key] else { continue }
                 if actual == target { continue }
                 anyPending = true
-                let next = target > actual ? actual + 1 : actual - 1
+                // 每 tick 移动 1% 满量程（max/100，至少 1）：不同满量程的显示器
+                // 速率按百分比归一，走完时间一致；步长每次 tick 现算，改间隔即改速率。
+                let maxValue = self.maxima[key] ?? 100
+                let stepSize = Swift.max(1, Int((Double(maxValue) / 100.0).rounded()))
+                let next = target > actual
+                    ? Swift.min(target, actual + stepSize)
+                    : Swift.max(target, actual - stepSize)
                 switch DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: next, on: displayID) {
                 case .success:
                     // 只把真正写成功的值记为实际值；偶发丢包则下一步继续按绝对方向逼近。

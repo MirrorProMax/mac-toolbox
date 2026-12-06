@@ -425,12 +425,13 @@ enum Preferences {
 
     // MARK: - #02-1 亮度平滑追赶速率
 
-    /// 亮度平滑追赶的步进间隔（每移动 1 个 DDC 最小单位的毫秒数）。
-    /// DDC 最小单位 = 显示器满量程的 1/max（VCP 上报，常见 1/100），这是显示器自己的
-    /// 刻度，无法更细；能调的是逼近速率。1 = 最快；默认 20（50 单位/秒）——写入过密
-    /// 会触发部分显示器背光去抖反而闪烁，过慢则变化拖沓，开放给用户实测（2026-12-07）。
+    /// 亮度平滑追赶的步进间隔（每移动 **1% 显示器亮度** 的毫秒数）。
+    /// 每 tick 移动 `max/100` 个 DDC 单位（至少 1），不同满量程（100 / 255 / 101…）
+    /// 的显示器走完时间一致，速率按百分比归一。1 = 最快；默认 30（满量程约 3s 走完）。
+    /// DDC 最小单位 = 满量程的 1/max（VCP 上报，常见 1/100），无法更细；能调的是速率。
+    /// 开放给用户实测（2026-12-07：原「1ms/最小单位」的诉求落到这里）。
     static let chaseStepIntervalMsKey = "chaseStepIntervalMs"
-    static let chaseStepIntervalMsDefault = 20
+    static let chaseStepIntervalMsDefault = 30
 
     static var chaseStepIntervalMs: Int {
         guard UserDefaults.standard.object(forKey: chaseStepIntervalMsKey) != nil else {
