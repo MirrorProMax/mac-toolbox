@@ -87,18 +87,19 @@ final class DisplayManagementModule: ToolboxModule {
     @objc private func sleep() { HADisplayBridge.shared.sleepNow() }
 }
 
-/// 设置面板保留为标签页，标签只写功能名；子编号仅在源码/文档里区分。
+/// 设置面板保留为标签页；选中页签持久化（重开恢复上次停留页，2026-12-07 用户要求）。
 private struct DisplayManagementSettings: View {
+    @AppStorage("settingsTab.02") private var tab = 0
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             BrightnessSettings()
-                .tabItem { Label("1 亮度", systemImage: "sun.max") }
+                .tabItem { Label("1 亮度", systemImage: "sun.max") }.tag(0)
             VolumeSettings()
-                .tabItem { Label("3 音量", systemImage: "speaker.wave.2") }
+                .tabItem { Label("3 音量", systemImage: "speaker.wave.2") }.tag(1)
             HADisplaySettings()
-                .tabItem { Label("5 接入 Home Assistant", systemImage: "house") }
+                .tabItem { Label("5 接入 Home Assistant", systemImage: "house") }.tag(2)
             SidecarAutoConnectSettings()
-                .tabItem { Label("6 Sidecar", systemImage: "ipad.and.arrow.forward") }
+                .tabItem { Label("6 Sidecar", systemImage: "ipad.and.arrow.forward") }.tag(3)
         }
         .frame(minHeight: 560)
     }

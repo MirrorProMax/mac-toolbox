@@ -2,10 +2,19 @@ import AppKit
 import SwiftUI
 
 /// 总设置窗口当前选中的模块编号。用 ObservableObject 保存，避免命令行 swiftc 下 @State 宏插件缺失。
+/// 选中项持久化到 UserDefaults（键 `settingsSelectedModule`）：重开设置窗口恢复上次看的功能，
+/// 不再每次重置为 #01（2026-12-07 用户要求）。onAppear 会校验保存的编号仍然存在。
 final class SettingsSelection: ObservableObject {
     static let shared = SettingsSelection()
-    @Published var selectedCode: String = ModuleRegistry.shared.modules.first?.code ?? ""
-    private init() {}
+    @Published var selectedCode: String = ModuleRegistry.shared.modules.first?.code ?? "" {
+        didSet { UserDefaults.standard.set(selectedCode, forKey: Self.storageKey) }
+    }
+    private static let storageKey = "settingsSelectedModule"
+    private init() {
+        if let saved = UserDefaults.standard.string(forKey: Self.storageKey) {
+            selectedCode = saved
+        }
+    }
 }
 
 /// 工具箱总设置窗口。左侧分两段：

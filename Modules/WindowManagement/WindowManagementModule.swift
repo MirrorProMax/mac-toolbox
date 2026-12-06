@@ -65,13 +65,15 @@ final class WindowManagementModule: ToolboxModule {
 }
 
 /// 子功能各自保留原设置面板，用标签页切换，避免两套 Form 叠在一起。
+/// 选中页签持久化（重开恢复上次停留页，2026-12-07 用户要求）。
 private struct WindowManagementSettings: View {
+    @AppStorage("settingsTab.01") private var tab = 0
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             AdaptiveCenterSettings()
-                .tabItem { Label("1 自适应居中", systemImage: "circle.grid.2x2") }
+                .tabItem { Label("1 自适应居中", systemImage: "circle.grid.2x2") }.tag(0)
             WindowResetSettings()
-                .tabItem { Label("2 复位窗口", systemImage: "macwindow") }
+                .tabItem { Label("2 复位窗口", systemImage: "macwindow") }.tag(1)
         }
         .frame(minHeight: 460)
     }
