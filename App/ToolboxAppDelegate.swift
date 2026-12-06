@@ -107,14 +107,49 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// 菜单栏图标左键：设置窗口已显示就关掉，否则打开。
+    /// 菜单栏图标左键三态（避免「设置窗口在后面看不见，点图标反而被关掉」的错觉）：
+    /// - 未显示（或最小化）→ 打开；
+    /// - 已显示但被**其它 App 的普通层级窗口**盖住 → 切到顶层（呼出语义优先；
+    ///   其它 App 的置顶/浮层窗口不参与判断，它们常年压在上面不代表设置被盖住）；
+    /// - 已显示且在顶层 → 关闭。
     @objc func toggleSettings() {
-        if let window = settingsWC?.window, window.isVisible {
-            window.orderOut(nil)
-            updateActivationPolicy()
+        guard let window = settingsWC?.window, window.isVisible, !window.isMiniaturized,
+              !isCoveredByOtherAppsNormalWindow(window) else {
+            showSettings()
             return
         }
-        showSettings()
+        window.orderOut(nil)
+        updateActivationPolicy()
+    }
+
+    /// 窗口是否被**其它 App 的普通层级**窗口盖住。判定用 CGWindowList 的实际渲染序
+    ///（前台→后台）：排在目标窗口前面的「其它进程 + layer==0 + 帧相交」窗口才算盖住。
+    /// 其它 App 的置顶/浮层（layer > 0）、菜单栏、Dock、以及本 App 自己的窗口都不参与判断；
+    /// 查不到目标窗口（最小化 / 不在屏）按未盖住处理。
+    private func isCoveredByOtherAppsNormalWindow(_ window: NSWindow) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+                as? [[String: Any]] else { return false }
+        let ourNumber = window.windowNumber
+        let ourPID = ProcessInfo.processInfo.processIdentifier
+        guard let ourIndex = list.firstIndex(where: {
+            ($0[kCGWindowNumber as String] as? Int) == ourNumber
+        }) else { return false }
+        guard let bounds = list[ourIndex][kCGWindowBounds as String] as? [String: CGFloat],
+              let ox = bounds["X"], let oy = bounds["Y"],
+              let ow = bounds["Width"], let oh = bounds["Height"] else { return false }
+        let ourFrame = CGRect(x: ox, y: oy, width: ow, height: oh)
+        for info in list[..<ourIndex] {
+            guard let pid = info[kCGWindowOwnerPID as String] as? Int,
+                  pid != ourPID,
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  layer == 0,
+                  let b = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = b["X"], let y = b["Y"],
+                  let w = b["Width"], let h = b["Height"],
+                  w > 1, h > 1 else { continue }
+            if CGRect(x: x, y: y, width: w, height: h).intersects(ourFrame) { return true }
+        }
+        return false
     }
 
     /// 右键独立菜单栏图标：弹出该模块自己的设置浮窗，位于点击处下方。
