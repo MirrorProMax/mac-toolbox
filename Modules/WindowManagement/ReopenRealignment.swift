@@ -142,6 +142,10 @@ final class ReopenRealignment {
         guard let screen = NSScreen.screens.first(where: {
             $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
         }) ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        // 与屏幕等大的窗口（Finder 桌面视图等）不拉回：AX 不可见小浮窗（Steam 拖动
+        // 安装器）前台时 AX 焦点窗口会落到桌面窗口，拉它只会把桌面视图拖走。
+        if abs(frame.width - screen.frame.width) <= 2,
+           abs(frame.height - screen.frame.height) <= 2 { return }
         // 竖屏自适应：统一全宽布局由那条链路接管，这里不介入。
         guard !(Preferences.portraitAdaptive && screen.frame.height > screen.frame.width) else { return }
         // 核心门禁（方案 3）：只对「宽度偏离记忆帧」的窗口拉一次；一致则无事可做。
@@ -186,6 +190,12 @@ final class ReopenRealignment {
         guard let frame = WindowManager.judgingFrame(winRef as! AXUIElement) else {
             resetSample(); return
         }
+        // 桌面窗口守卫：AX 焦点窗口与屏幕等大（Finder 桌面视图）时不采样。
+        // AX 不可见的小浮窗（如 Steam 拖动安装器，2026-12-07 实录）前台时，拖动产生的
+        // 「宽度变化 + 指针活动」会把桌面窗口误记为该 App 的用户布局，污染后续激活对齐。
+        if NSScreen.screens.contains(where: {
+            abs(frame.width - $0.frame.width) <= 2 && abs(frame.height - $0.frame.height) <= 2
+        }) { resetSample(); return }
 
         let pid = front.processIdentifier
         let width = frame.width

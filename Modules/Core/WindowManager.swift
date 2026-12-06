@@ -70,6 +70,13 @@ struct WindowManager {
         guard let screen = (NSScreen.screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) })
             ?? NSScreen.main
             ?? NSScreen.screens.first else { return }
+        // 与屏幕等大的窗口（Finder 桌面视图等）不复位：AX 不可见的小浮窗（如 Steam
+        // 拖动安装器，2026-12-07 实录）前台时，AX 焦点窗口会落到桌面窗口（与屏幕等大），
+        // 面积规则对它无效，复位它只会把桌面视图拖走。
+        if abs(frame.width - screen.frame.width) <= 2, abs(frame.height - screen.frame.height) <= 2 {
+            Diag.log("click skip: 窗口与屏幕等大(\(frame))，视为桌面/覆盖层，不复位")
+            return
+        }
         let visible = screen.visibleFrame
         // 「左右预留」由「台前调度检测」开关 + 系统台前调度状态共同决定：
         // 开关关闭、或系统台前调度关闭 → 0（宽模式占满可见宽度，不预留）。
