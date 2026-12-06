@@ -11,6 +11,7 @@ import ApplicationServices
 ///
 /// 边界约定（用户拍板的方案 3，与方案 2「前台校准」的区别是不做常驻抢窗口控制权）：
 /// - 只在 `didActivateApplication` 触发一次；App 在前台期间自己回缩不追，等下次激活拉回。
+/// - **只拉大、不拉小（2026-12-07）**：焦点窗口比记忆帧窄才拉回，比记忆帧宽绝不缩小。
 /// - 用户手动调整过的新布局会被记忆为新的有效布局帧，之后激活不再拉回。
 ///   「手动」的判定：尺寸变化期间 1.5s 内有指针按下/抬起（拖拽缩放、双击标题栏、绿色按钮），
 ///   或采样瞬间指针按住。App 自己回缩（无指针参与）不更新记忆。
@@ -144,7 +145,11 @@ final class ReopenRealignment {
         // 竖屏自适应：统一全宽布局由那条链路接管，这里不介入。
         guard !(Preferences.portraitAdaptive && screen.frame.height > screen.frame.width) else { return }
         // 核心门禁（方案 3）：只对「宽度偏离记忆帧」的窗口拉一次；一致则无事可做。
-        guard abs(frame.width - effective.width) > 2 else { return }
+        // 方向限制（2026-12-07）：**只拉大、不拉小**。功能初衷是治「App 重开/内部时机回缩」，
+        // 窗口比记忆帧小才拉回；窗口比记忆大时绝不缩小——否则对话框尺寸一旦污染了按 App
+        // 记忆的帧（日志实录：迅雷新建任务 596×422 污染 com.xunlei.Thunder 记忆），
+        // 激活主窗口就会被缩小成对话框尺寸。小窗口（对话框等）另有面积阈值挡住不会被拉大。
+        guard frame.width < effective.width - 2 else { return }
 
         // 目标优先用记忆帧（用户最后一次确认的布局，含手动调整）；记忆帧放不进当前屏幕
         //（换屏 / 分辨率变了）才重算模式目标。
