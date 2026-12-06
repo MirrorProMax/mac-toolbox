@@ -423,6 +423,27 @@ enum Preferences {
         return (0...100).contains(v) ? v : animationStepPxDefault
     }
 
+    // MARK: - #02-1 亮度平滑追赶速率
+
+    /// 亮度平滑追赶的步进间隔（每移动 1 个 DDC 最小单位的毫秒数）。
+    /// DDC 最小单位 = 显示器满量程的 1/max（VCP 上报，常见 1/100），这是显示器自己的
+    /// 刻度，无法更细；能调的是逼近速率。1 = 最快；默认 20（50 单位/秒）——写入过密
+    /// 会触发部分显示器背光去抖反而闪烁，过慢则变化拖沓，开放给用户实测（2026-12-07）。
+    static let chaseStepIntervalMsKey = "chaseStepIntervalMs"
+    static let chaseStepIntervalMsDefault = 20
+
+    static var chaseStepIntervalMs: Int {
+        guard UserDefaults.standard.object(forKey: chaseStepIntervalMsKey) != nil else {
+            return chaseStepIntervalMsDefault
+        }
+        let v = UserDefaults.standard.integer(forKey: chaseStepIntervalMsKey)
+        return (1...1000).contains(v) ? v : chaseStepIntervalMsDefault
+    }
+
+    static func setChaseStepIntervalMs(_ v: Int) {
+        UserDefaults.standard.set(v, forKey: chaseStepIntervalMsKey)
+    }
+
     /// #01-1 离散居中每帧步长的默认值（逻辑像素）。
     static let adaptiveCenterStepPxDefault = 100
 

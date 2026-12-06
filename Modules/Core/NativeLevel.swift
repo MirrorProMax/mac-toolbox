@@ -21,8 +21,8 @@ enum LevelChannel: String {
 /// - 显示器 DDC 值对齐到该档区间的中点，避免贴边跳变；
 /// - OSD 只在目标显示器上显示 16 格；
 /// - 档位按显示器 EDID 标识分别持久化，并启动时按实际 DDC 值校准；
-/// - 亮度档位之间走「目标值 + 实际值」匀速追赶（与 #01-2 窗口动画共用平滑开关，
-///   不再使用动画时长 —— 匀速即每 20ms 移动 1 个 DDC 单位），音量仍是瞬时写入。
+/// - 档位之间走「目标值 + 实际值」匀速追赶（与 #01-2 窗口动画共用平滑开关），
+///   步进间隔可调（Preferences.chaseStepIntervalMs，默认 20ms/单位），音量仍是瞬时写入。
 /// 仍走纯硬件 DDC/CI，不做软件调光/软件音量。
 final class NativeLevel {
     static let brightness = NativeLevel(channel: .brightness)
@@ -46,9 +46,11 @@ final class NativeLevel {
     /// 匀速追赶循环。`nil` = 未在跑；全部显示器追上各自目标后置 nil 停止。
     /// 全实例只有一个循环，每 tick 遍历所有「实际 ≠ 目标」的显示器并行推进。
     private var chaserTimer: DispatchSourceTimer?
-    /// 匀速追赶的步进间隔。DDC/CI 写入过密会让部分显示器背光去抖失效、反而闪烁，
-    /// 20ms 是安全下限；匀速即每 20ms 移动 1 个 DDC 单位（50 单位/秒）。
-    private let chaseStepIntervalMs = 20
+    /// 匀速追赶的步进间隔（每移动 1 个 DDC 最小单位的毫秒数）。
+    /// 用户可调（Preferences.chaseStepIntervalMs，默认 20，1 = 最快）；
+    /// 在追赶循环启动时读取，调整后下一次动画生效。
+    /// 实际速率还受 DDC/CI 单次写入耗时限制（I2C 同步写几 ms 起），
+    /// 间隔设得比写入耗时还小只能逼近「写完立刻写下一发」的物理上限。
 
     private init(channel: LevelChannel) {
         self.channel = channel
@@ -192,15 +194,15 @@ final class NativeLevel {
 
     /// 启动（或确认正在跑）匀速追赶循环。
     ///
-    /// 循环每 20ms 把**所有**「实际 ≠ 目标」的显示器各向目标移动 1 个 DDC 单位，
-    /// 匀速、无死区、多显示器并行推进：
+    /// 循环按 `Preferences.chaseStepIntervalMs`（默认 20ms，可调至 1ms）把**所有**
+    /// 「实际 ≠ 目标」的显示器各向目标移动 1 个 DDC 单位，匀速、无死区、多显示器并行推进：
     /// - 每次写入都真实改变亮度，不存在插值取整造成的「多帧不动 + 突然跳变」；
     /// - 目标中途被推进（连发 / 百分比接口）时循环不重启，速度保持恒定；
     /// - 全部显示器追上各自目标后自动停止。
     private func startChaserIfNeeded() {
         guard chaserTimer == nil else { return }    // 已在追，目标值变化下一 tick 自然生效
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(chaseStepIntervalMs))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(max(1, Preferences.chaseStepIntervalMs)))
         timer.setEventHandler { [weak self] in
             guard let self else { timer.cancel(); return }
             var anyPending = false
