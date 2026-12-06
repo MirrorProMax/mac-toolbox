@@ -36,6 +36,8 @@ final class DropCollectorPanel {
     private var onChoose: ((FileFeature, [URL]) -> Void)?
     private var onDismiss: (() -> Void)?
     private var sizeCancellable: AnyCancellable?
+    private var hoverHideCancellable: AnyCancellable?
+    private var hoverHideWorkItem: DispatchWorkItem?
 
     init(state: DropCollectorState,
          onChoose: @escaping (FileFeature, [URL]) -> Void,
@@ -71,6 +73,28 @@ final class DropCollectorPanel {
         sizeCancellable = state.$files
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateSize() }
+
+        // 文件悬停在投放区上超过设定时长后自动关闭（0 = 禁用）。
+        // removeDuplicates 避免拖放过程中 isTargeted 重渲染导致的重复调度。
+        hoverHideCancellable = state.$isTargeted
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] targeted in
+                guard let self else { return }
+                self.hoverHideWorkItem?.cancel()
+                self.hoverHideWorkItem = nil
+                guard targeted else { return }
+                let intervalMs = Preferences.dropZoneHoverHideMs
+                guard intervalMs > 0 else { return }
+                let item = DispatchWorkItem { [weak self] in
+                    guard let self, self.state.isTargeted else { return }
+                    self.hide()
+                    self.onDismiss?()
+                }
+                self.hoverHideWorkItem = item
+                DispatchQueue.main.asyncAfter(
+                    deadline: .now() + Double(intervalMs) / 1000.0, execute: item)
+            }
     }
 
     /// 按内容状态调整面板尺寸：空 = 1.5 倍图标边长的正方形；有文件 = 展开列表。
@@ -161,6 +185,20 @@ private struct DropCollectorView: View {
                     .foregroundStyle(state.isTargeted ? Color.accentColor : .secondary)
             )
             .padding(2)
+            // 左上角圆形 X：投放区出 bug 不消失时可手动关闭。
+            .overlay(alignment: .topLeading) {
+                Button {
+                    onCancel()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
+                }
+                .buttonStyle(.plain)
+                .offset(x: 1, y: 1)
+                .help("关闭投放区")
+            }
             .help("把文件拖到这里")
             .onDrop(of: [.fileURL], isTargeted: $state.isTargeted) { providers in
                 loadURLs(providers) { urls in state.add(urls) }

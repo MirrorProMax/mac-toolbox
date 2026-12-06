@@ -224,6 +224,16 @@ enum Preferences {
         UserDefaults.standard.set(enabled, forKey: dropZoneAutoShowKey)
     }
 
+    /// 文件悬停在投放区上超过该时长（毫秒）后自动关闭投放区。0 = 不自动关闭。
+    /// 典型场景：拖动过程中投放区挡住了下方目标，悬停几秒让它自己让开。
+    static let dropZoneHoverHideMsKey = "dropZoneHoverHideMs"
+    static let dropZoneHoverHideMsDefault = 5000
+    static var dropZoneHoverHideMs: Int {
+        let value = UserDefaults.standard.object(forKey: dropZoneHoverHideMsKey) as? Int
+            ?? dropZoneHoverHideMsDefault
+        return min(max(value, 0), 600000)
+    }
+
     static func setVolumeEnabled(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: volumeEnabledKey)
         NotificationCenter.default.post(name: .toolboxVolumeDidChange, object: nil)
