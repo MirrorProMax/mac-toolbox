@@ -11,7 +11,7 @@ extension Notification.Name {
     static let toolboxWindowModeDidChange = Notification.Name("ToolboxWindowModeDidChange")
     /// 亮度控制（#02-1）开关变化：媒体运行时据此即时启停亮度键接管。
     static let toolboxBrightnessDidChange = Notification.Name("ToolboxBrightnessDidChange")
-    /// 音量控制（#02-2）开关变化：媒体运行时据此即时启停音量键与 HomePod 恢复。
+    /// 音量控制（#02-2）开关变化：媒体运行时据此即时启停音量键。
     static let toolboxVolumeDidChange = Notification.Name("ToolboxVolumeDidChange")
     /// 推出键锁屏（#06）开关变化：监听器据此即时启停推出键长按检测。
     static let toolboxEjectLockDidChange = Notification.Name("ToolboxEjectLockDidChange")

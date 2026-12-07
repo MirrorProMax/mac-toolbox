@@ -6,8 +6,7 @@ import Foundation
 /// 模块只声明「我这条通道是否可用」：构建里包含该模块 + 用户开关打开，通道才生效。
 /// 本服务据此决定：
 /// - 按键监听接管哪些键（亮度 / 音量 / 静音）；只打包一个模块时不会抢另一个的键；
-/// - 何时启停监听、何时同步显示器 DDC 档位；
-/// - 音频输出变化时只停音量连发；HomePod 自动切回只属于音量通道。
+/// - 何时启停监听、何时同步显示器 DDC 档位。
 final class MediaLevelService {
     static let shared = MediaLevelService()
 
@@ -47,8 +46,6 @@ final class MediaLevelService {
         resumeWorkItem = nil
         for (center, token) in resumeObservers { center.removeObserver(token) }
         resumeObservers.removeAll()
-        AudioMonitor.shared.onStateChanged = nil
-        AudioMonitor.shared.stop()
         KeyMonitor.shared.stop()
         HIDKeyMonitor.shared.stop()
         statusTimer?.invalidate()
@@ -65,19 +62,6 @@ final class MediaLevelService {
     @objc func reconfigure() {
         let brightnessOn = brightnessAvailable && Preferences.brightnessEnabled
         let volumeOn = volumeAvailable && Preferences.volumeEnabled
-
-        // 音频输出变化 → 立即停音量连发，避免切走后仍继续写显示器 DDC。
-        AudioMonitor.shared.onStateChanged = { [weak self] _ in
-            guard let self, self.volumeOn else { return }
-            LevelKeyEngine.volume.keyUp(1)
-            LevelKeyEngine.volume.keyUp(-1)
-        }
-        // HomePod 自动切回只属于音量功能。
-        if volumeOn {
-            AudioMonitor.shared.start()
-        } else {
-            AudioMonitor.shared.stop()
-        }
 
         // 按键监听按实际启用的通道接管键位。
         let channels = currentChannels()
@@ -214,20 +198,6 @@ final class MediaLevelService {
         NativeLevel.volume.toggleMute(on: d)
     }
 
-    @objc func checkNow() {
-        AudioMonitor.shared.scheduleCheck(reason: "手动", delay: 0)
-    }
-
-    /// 菜单动作：静默切回 HomePod，找不到目标时不弹窗（设置面板用带返回值的版本提示）。
-    @objc func switchBackFromMenu() {
-        _ = AudioMonitor.shared.switchToTargetManually()
-    }
-
-    func switchBack() -> Bool {
-        AudioMonitor.shared.switchToTargetManually()
-    }
-
-    var audioStatusText: String { AudioMonitor.shared.statusText }
     var currentOutputName: String { DisplayAudioGate.currentOutput().name }
 
     /// 菜单里的亮度档位摘要，例如 `亮度 8/16`。

@@ -22,12 +22,11 @@ App/                  宿主层（稳定，新增功能时无需改动）
 Modules/              功能模块，每个目录自带 manifest.json
   Core/                公共基础（配置、窗口操作、忽略列表、通知、设置公共 UI、DDC/按键/音频/MQTT 共享引擎），始终编译
   WindowManagement/    #01 窗口管理（#01-1 自适应居中 + #01-2 复位窗口，含独立复位图标）
-  DisplayManagement/   #02 显示器管理（#02-1 亮度 + #02-2 音量（含 HomePod 恢复）+ #02-3 接入 Home Assistant + #02-4 解锁自动 Sidecar）
+  DisplayManagement/   #02 显示器管理（#02-1 亮度 + #02-2 音量 + #02-3 接入 Home Assistant + #02-4 解锁自动 Sidecar）
   MacExitLock/         #03 退出锁
   PDFWidthAligner/     #04 PDF 宽度对齐
   SafariImageSaver/    #05 Safari 图片保存
   EjectLock/           #06 推出键锁屏
-  HomePodConnect/      #07 解锁连 HomePod
 ```
 
 **核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只认识 `ToolboxModule` 协议声明的能力，不 import、不硬编码任何具体模块。因此：
@@ -69,7 +68,6 @@ Modules/              功能模块，每个目录自带 manifest.json
 | #04 | PDF 宽度对齐 | `Modules/PDFWidthAligner` |
 | #05 | Safari 图片保存 | `Modules/SafariImageSaver` |
 | #06 | 推出键锁屏 | `Modules/EjectLock` |
-| #07 | 解锁连 HomePod | `Modules/HomePodConnect` |
 
 **子功能编号**：模块内并列的独立功能用 `#主-子` 标注。子编号只在源码 / 文档里区分，UI 不显示（菜单和设置只显示主编号 #01 / #02），不影响 `code` / 排序 / 偏好键。当前：
 
@@ -78,7 +76,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 | #01-1 | 自适应居中 | `Modules/WindowManagement` |
 | #01-2 | 复位窗口 | `Modules/WindowManagement` |
 | #02-1 | 亮度控制 | `Modules/DisplayManagement` |
-| #02-2 | 音量控制（含 HomePod 自动切回） | `Modules/DisplayManagement` |
+| #02-2 | 音量控制 | `Modules/DisplayManagement` |
 | #02-3 | 接入 Home Assistant | `Modules/DisplayManagement` |
 | #02-4 | 解锁自动 Sidecar | `Modules/DisplayManagement` |
 
@@ -86,7 +84,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 #01 菜单里「自适应居中」「复位窗口」各带独立开关：复位窗口的开关控制菜单栏上那个独立的复位按钮是否显示——复位动作本身就在菜单栏上完成，菜单里不重复放按钮；自适应居中开关只控制后台监听。两处开关与设置标签页里的 Toggle 同步。
 
-#02 各子功能共用同一个模块编号：#02-1 管亮度键接管与平滑渐变，#02-2 管音量 / 静音键与 HomePod 自动切回，#02-3 是 MQTT 桥总开关，#02-4 管解锁自动 Sidecar。关掉其中一个不影响另一个；未启用的按键通道放行给系统。设置窗口用四个标签页分别呈现亮度、音量（含 HomePod 自动切回）、接入 Home Assistant 和 Sidecar。（2026-12-07 两轮重排：家庭灯移除后 3/4/5/6 → 2/3/4/5；同日页签连续化后 HomePod 并入 #02-2、HA/Sidecar 前移为 3/4，子编号与页签一一对应。）
+#02 各子功能共用同一个模块编号：#02-1 管亮度键接管与平滑渐变，#02-2 管音量 / 静音键，#02-3 是 MQTT 桥总开关，#02-4 管解锁自动 Sidecar。关掉其中一个不影响另一个；未启用的按键通道放行给系统。设置窗口用四个标签页分别呈现亮度、音量、接入 Home Assistant 和 Sidecar。（2026-12-07 编号重排：家庭灯移除后页签连续化，HA/Sidecar 前移为 3/4，子编号与页签一一对应；同日 HomePod 自动切回整体移除。）
 
 **#02-3 接入 Home Assistant**：通过 MQTT 把当前外接显示器接入 Home Assistant，经 HA 的「HomeKit Bridge」集成进入 Apple 家庭 App / Siri。MQTT Discovery 自动注册两个实体：亮度（DDC 0x10）与音量（DDC 0x62），家庭 App 里均为滑条。HA 的 number 域进不了 HomeKit 桥，light 亮度滑条是唯一滑条形态。**睡眠/唤醒并入亮度滑条**：调到 0 = 显示器息屏，从 0 调到 1~100 = 唤醒一次（向 Mac 注入用户活动，显示器跟着点亮）并写入亮度，非零之间调整 = 只调光。DDC 电源码 0xD6 不可靠（息屏后停止应答），不作唤醒通道。桥运行时可挂「阻止 Mac 睡眠」断言，息屏期间命令仍能送达。MQTT 客户端为自研实现（QoS 0、自动重连、keepalive），保持零第三方依赖。设置里填 **MQTT broker 地址与端口 1883**（8123 是 HA 网页端口）+ broker 账号，HA 侧装 Mosquitto broker + HomeKit Bridge（勾选 light 域）即可用。
 
@@ -94,7 +92,6 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 #06 推出键锁屏：长按罗技 K380 等外接键盘的推出 / Eject 键（默认 1 秒）即锁屏，时长可在设置里调整（200~10000 毫秒），按住不放只锁一次、短按不锁。自带独立 HID 监听，`--modules 06` 单独打包即可使用。锁屏优先调用 `login.framework` 的 `SACLockScreenImmediate`（动态查找，缺失回退 ⌘⌃Q，回退需辅助功能）。
 
-#07 解锁连 HomePod：系统解锁或唤醒后自动把默认音频输出切到选定的 HomePod（1~5 秒内重试，等 AirPlay 设备出现在设备列表；菜单与设置可从当前可见的 HomePod 中选目标，默认任意。另可配置触发 App 列表：前台切到列表里的 App（如「音乐」）时自动切到目标输出，按 Bundle ID 匹配）。与 #02-2 的 HomePod「掉线自动切回」语义不同——解锁时无条件接管，其余时刻仍由 #02-2 按恢复语义处理。复用 Core 的 `AudioMonitor` 切换实现，不需要任何额外权限。
 
 **设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 #01~#06 的面板只放各自模块的「是否启用」开关与业务参数（#01 / #02 内部用标签页再分子功能）。新增模块时，App 层设置无需新增任何项目。
 
@@ -138,7 +135,7 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 
 ## 权限与隐私
 
-- 需要辅助功能权限：#01-1 自适应居中、#01-2 复位、#02-1 亮度控制（亮度键）、#02-2 音量控制（音量键）、#03 退出锁（拦截 ⌘Q）。#06 推出键锁屏的监听不需要辅助功能；仅当系统锁屏 API 不可用、回退到 ⌘⌃Q 时才需要。#07 解锁连 HomePod 走 CoreAudio，不需要辅助功能。
+- 需要辅助功能权限：#01-1 自适应居中、#01-2 复位、#02-1 亮度控制（亮度键）、#02-2 音量控制（音量键）、#03 退出锁（拦截 ⌘Q）。#06 推出键锁屏的监听不需要辅助功能；仅当系统锁屏 API 不可用、回退到 ⌘⌃Q 时才需要。
 - #05 Safari 扩展已内嵌在工具箱里，需在 Safari 设置中启用一次（首次勾「允许未签名扩展」）；#04 PDF 宽度对齐用原生 PDFKit 实现，已编译进 App，**无需 Python / PyMuPDF 等任何外部依赖**。
 - 除 #02-3 会连接局域网内用户自配的 MQTT broker 外，其余模块默认不联网、不上传数据；偏好只存本机 `UserDefaults`。各模块隐私说明见其 README。
 

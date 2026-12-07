@@ -3,16 +3,16 @@ import SwiftUI
 
 /// #02 显示器管理：合并原「亮度控制」(#03)、「音量控制」(#04)、「接入 Home Assistant」(#05)。
 /// 能力：菜单 + 设置 + 生命周期。
-/// 子功能编号只在源码 / 文档里区分：#02-1 亮度控制、#02-2 音量控制（含 HomePod 自动切回）、
+/// 子功能编号只在源码 / 文档里区分：#02-1 亮度控制、#02-2 音量控制、
 /// #02-3 接入 Home Assistant、#02-4 解锁自动 Sidecar；
 /// UI 不显示子编号。
-/// （2026-12-07 二次重排：页签连续编号后 HomePod 不再占独立号——它无独立页签、
-/// 在音量面板内，并入 #02-2；原 #02-4/#02-5（HA/Sidecar）顺次前移为 #02-3/#02-4。）
+/// （2026-12-07 重排与裁剪：页签连续编号，原 #02-4/#02-5（HA/Sidecar）顺次前移为 #02-3/#02-4；
+/// HomePod 自动切回功能已整体移除，连同 Core 的 AudioMonitor。）
 final class DisplayManagementModule: ToolboxModule {
     let code = "02"
     let name = "显示器管理"
     let symbolName = "display"
-    let summary = "外接显示器亮度、音量与静音、HomePod 恢复、接入 Home Assistant。"
+    let summary = "外接显示器亮度、音量与静音、接入 Home Assistant。"
     let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
     lazy var menuSpec: MenuSpec? = MenuSpec { [weak self] in
@@ -41,12 +41,6 @@ final class DisplayManagementModule: ToolboxModule {
         } else {
             items.append(.info("已关闭"))
         }
-
-        items.append(.separator())
-        items.append(.info("HomePod 自动切回"))
-        items.append(.info(svc.audioStatusText))
-        items.append(.action("检查音频输出", target: svc, action: #selector(MediaLevelService.checkNow)))
-        items.append(.action("切回 HomePod", target: svc, action: #selector(MediaLevelService.switchBackFromMenu)))
 
         items.append(.separator())
         items.append(.info("接入 Home Assistant"))

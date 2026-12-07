@@ -1,16 +1,16 @@
 # AGENT.md — #02 显示器管理模块
 
-本文件是 `Modules/DisplayManagement/` 的模块级协作约定。合并原「亮度控制」(#02-1)、「音量控制」(#02-2)（含 HomePod 自动切回）、「接入 Home Assistant」(#02-3)；原「家庭灯亮度跟随」已移除。2026-12-07 两轮编号紧凑重排（原 3/4/5/6 → 2/3/4/5；同日页签连续化后 HomePod 并入 #02-2、HA/Sidecar 前移为 3/4）。改本模块或共用的 DDC/按键/音频引擎前先读完，并对照 `Modules/Core/AGENT.md`。
+本文件是 `Modules/DisplayManagement/` 的模块级协作约定。合并原「亮度控制」(#02-1)、「音量控制」(#02-2)、「接入 Home Assistant」(#02-3)；原「家庭灯亮度跟随」已移除。2026-12-07 编号紧凑重排（页签连续化，HA/Sidecar 前移为 3/4）；同日 HomePod 自动切回整体移除（连同 Core 的 `AudioMonitor`）。改本模块或共用的 DDC/按键/音频引擎前先读完，并对照 `Modules/Core/AGENT.md`。
 
 ## 1. 身份与接入
 
 - `manifest.json`：`code = "02"`、`name = "显示器管理"`、`symbol = "display"`、`kind = "feature"`、`moduleClass = "DisplayManagementModule"`。
 - 源文件白名单：`HADisplayBridge.swift`、`BrightnessSettings.swift`、`VolumeSettings.swift`、`HADisplaySettings.swift`、`DisplayManagementModule.swift`。**DDC/按键/档位/音频/MQTT 引擎都在 `Modules/Core/`**。
-- 子功能编号：#02-1 亮度控制、#02-2 音量控制（含 HomePod 自动切回，无独立页签、在音量面板内，不占编号）、#02-3 接入 Home Assistant、#02-4 解锁自动 Sidecar。2026-12-07 用户决定：页签编号必须连续，子编号与页签一一对应（HomePod 因无页签并入 #02-2 描述）。子编号在**设置页标签前缀**里显示：`1. 亮度` / `2. 音量` / `3. 接入 Home Assistant` / `4. Sidecar`，编号与名称用点号分隔；菜单与其它 UI 仍只显示 `#02`，不影响 `code` / 排序 / 偏好键。
+- 子功能编号：#02-1 亮度控制、#02-2 音量控制、#02-3 接入 Home Assistant、#02-4 解锁自动 Sidecar。2026-12-07 用户决定：页签编号必须连续，子编号与页签一一对应。子编号在**设置页标签前缀**里显示：`1. 亮度` / `2. 音量` / `3. 接入 Home Assistant` / `4. Sidecar`，编号与名称用点号分隔；菜单与其它 UI 仍只显示 `#02`，不影响 `code` / 排序 / 偏好键。
 - 模块类 `DisplayManagementModule`：
   - `capabilities = [.menu, .settings, .lifecycle]`。
-  - `menuSpec`：四段各自成段，每次打开菜单重建。#02-1 显示目标显示器与 `brightnessSummary()`，开时给调亮/调暗；#02-2 显示当前输出与 `volumeSummary()`，开时给调高/调低/静音，音量面板内含 HomePod 自动切回（`audioStatusText` 与检查/切回动作）；#02-3「接入 Home Assistant」显示桥状态，总开关开时给唤醒/息屏动作。
-  - `settingsSpec`：`DisplayManagementSettings()`，用 `TabView` 承载四套面板：亮度（#02-1）、音量（#02-2，含 HomePod 自动切回）、接入 Home Assistant（#02-3）、Sidecar（#02-4）。命令行 swiftc 无 `@State` 宏，不引入自定义选择状态。
+  - `menuSpec`：四段各自成段，每次打开菜单重建。#02-1 显示目标显示器与 `brightnessSummary()`，开时给调亮/调暗；#02-2 显示当前输出与 `volumeSummary()`，开时给调高/调低/静音；#02-3「接入 Home Assistant」显示桥状态，总开关开时给唤醒/息屏动作。
+  - `settingsSpec`：`DisplayManagementSettings()`，用 `TabView` 承载四套面板：亮度（#02-1）、音量（#02-2）、接入 Home Assistant（#02-3）、Sidecar（#02-4）。命令行 swiftc 无 `@State` 宏，不引入自定义选择状态。
   - `lifecycleSpec`：`start` 一次调用 `MediaLevelService.shared.start(brightnessAvailable: true, volumeAvailable: true)`（服务内部按开关取交集），再启动 `HADisplayBridge`；`stop` 反序停两者。
   - 三个 spec 均显式标注可选类型（`: MenuSpec?` 等），否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
 - 合并后不再有「单独打包 #02-1 或 #02-2」的能力：`--modules 02` 即整套显示器管理，未启用的通道由偏好开关放行给系统。
@@ -18,7 +18,7 @@
 ## 2. 设置面板要点（不要回退）
 
 - #02-1 `Toggle("启用亮度控制")` 的 `onChange` **必须调 `Preferences.setBrightnessEnabled(value)`**——单改 `@AppStorage` 不发 `.toolboxBrightnessDidChange`，运行中的 service 不会重配置。
-- #02-2 开关必须调 `Preferences.setVolumeEnabled(value)` 发通知；设置里的「切回 HomePod」失败弹 `NSAlert`，菜单里的 `switchBackFromMenu` 静默失败——两处行为有意不同。
+- #02-2 开关必须调 `Preferences.setVolumeEnabled(value)` 发通知。（HomePod 切回 UI 已随功能移除。）
 - #02-3 任一配置变化统一走 `Preferences.notifyHAConfigChanged()`。端口填 **1883**（8123 是 HA 网页端口，设置页已有橙色警告）。
 
 ## 3. 核心算法（在 `Modules/Core/`，本模块只负责开关与 UI）
@@ -26,7 +26,6 @@
 - **DDC/CI**：`DDCController` 通过 IOAVService I2C 读写外接显示器 VCP `0x10`（亮度）/ `0x62`（音量）。排除内建屏，按 EDID vendor+serial 配对，`stableKey = "%04X-%08X"`。内建屏 / 不支持对应 VCP 的显示器调不动，是限制不是 bug。
 - **16 档模型**：`NativeLevel.brightness/volume`，0 = 全灭/静音，默认 8；档位按 stableKey 持久化。亮度平滑是「目标 + 实际」匀速追赶、追上即停：**每 tick 走 1% 满量程**（`max/100` 个 DDC 单位，至少 1），间隔 `Preferences.chaseStepIntervalMs`（默认 30ms，设置页「1 亮度」的「步进间隔」可调 1~1000 实测；速率按百分比归一，不同满量程走完时间一致）；音量瞬时写，**不要接进平滑路径**。
 - **按键隔离**：`MediaLevelService` 以 `brightnessAvailable/volumeAvailable ||` 取并集，`reconfigure()` 再与各自偏好开关取交集生成 `Set<LevelChannel>` 赋给 `KeyMonitor` / `HIDKeyMonitor`；未启用的通道放行给系统。Apple 键盘走 CGEventTap，K380 等走 HID。#02-2 还要过 `DisplayAudioGate.isDisplayOutput`（默认输出是显示器回传音频才接管），切到 HomePod/AirPods 后音量键归系统。**唤醒/解锁后事件监听与 DDC 句柄都会失效**，由 `MediaLevelService.observeSessionResume()` 延迟 2s 统一重建；不要只靠 tap 回调里的 `tapDisabledByTimeout` 重启用（睡眠后回调不会再来）。
-- **HomePod 仅恢复型状态机**（`AudioMonitor`）：目标名硬编码 `HomePod`；掉线后重现且 `wasTarget=true, gone=true` 才自动切回；用户主动切走不抢回。状态持久化，唤醒/解锁延迟 2s 检查。
 - **睡眠/唤醒**（`DisplayWake.swift`）：`wakeDisplay()` 合成 mouseMoved 等价 `caffeinate -u`；`sleepDisplay()` 走 IODisplayWrangler，兜底 `pmset displaysleepnow`。**DDC 0xD6 不作电源通道**（息屏后 DDC 停止应答）。桥运行时可挂 IOPM 断言阻止 Mac 睡眠，让息屏期间命令仍可送达。
 - **MQTT 桥**（`HADisplayBridge.swift` + `Core/MQTTClient.swift`）：自研 MQTT 3.1.1、QoS0、自动重连指数退避封顶 60s、keepalive，零第三方依赖。主题前缀 `mactoolbox/display/*`，Discovery 与状态 `retain=true`，availability `mactoolbox/display/availability`。注册两个 `light` 实体（亮度、音量）：**亮度联动全部显示器且平滑变化**（每台屏一个 BrightnessChaser：「目标+实际」逐帧逼近，120ms/帧、大距离 6 帧走完；拖滑条连发命令只 retarget 不重启动画；键盘手动调光 cancel 该屏追赶=用户接管；起点读一次真实 DDC 值，读失败退化为直接写目标。**HA 滑条绑定目标亮度**：目标值在 writeChannelDDC 立即上报，追赶过程不发任何中间帧，onFinish 只做一次最终校准（防舍入漂移）——HA 滑条不爬行。家庭 0~100 → 每台 `最低亮度~最高亮度`（上下限按 stableKey 存 `haBrightnessMinLevels`/`haBrightnessMaxLevels`，默认 0/100、设默认值不落盘；**下限可为负（-100~100）**：映射模型（2026-12-07 用户定稿）——最低/最高即「家庭 0 / 100 对应的显示器亮度」，一条线性等比 `lo + p·(hi-lo)/100` 夹紧 0~hi，最低为负时底部直接落 0（无任何特判分支）；反算同一条线性反解 `(dd-lo)·100/(hi-lo)`。例：lo=-10、hi=100 时家庭 0 → 0、家庭 5 → 0、家庭 10 → 1、家庭 100 → 100）；0=各屏最暗不再息屏，息屏由菜单「手动息屏」承担（曾有的独立 `switch.显示器激活` 实体已移除，`mactoolbox/display/sleep/*` 主题不再使用，连接时发空 retain 清理 HA 残留）；软件调光屏 = iPad Sidecar 等虚拟外接屏（前缀 `V-`）+ 内建屏（前缀 `B-`），走 CoreDisplay_DisplaySetUserBrightness dlopen 解析）；音量 = Mac 当前音频输出设备的系统音量（Core/SystemVolumeController：VolumeScalar 读写 + 默认输出切换重挂监听，变化发 `.toolboxSystemVolumeDidChange` 300ms 防抖；设备不暴露音量如 HDMI 显示器音频则写失败不回报）；两个实体同属一个 HA 设备（`identifiers: mactoolbox_<显示器key>`），但 HA HomeKit Bridge 按实体生成配件，家庭 App 里显示为两个设备。设置面板监听 `didChangeScreenParametersNotification` 实时刷新显示器列表。唤醒后延迟 0.6s 写 DDC，新命令取消旧写入，MQTT 回调统一切主线程。旧独立电源 switch 已删除，连接时发空 retain config 清理 HA 残留。**订阅必须包含 `brightness_command_topic`（`mactoolbox/display/brightness/brightness_command`）与音量对应主题**：Discovery 把它和 `command_topic` 注册成两个不同主题，家庭 App 拖滑条发的是前者；只订阅 `command_topic` 会漏掉具体亮度，只剩 turn_on(ON) 被按 `lastBrightness` 写成固定值。`handle` 的两个 case 也要同时匹配两组主题。`/tmp/mactoolbox_diag.log` 里 grep `MQTT 收到` / `写 DDC` 可看原始 payload、max 与实际写入值。
 - **本机调光回传（键盘 → 家庭 App，仅亮度）**：订阅 Core 的 `.toolboxNativeLevelDidChange`（#02-3 单例常驻 observer，`stop()` 不移除）。只接受 `stableKey == 参考屏（第一台 DDC 屏）` 的通知——其它屏调光不污染家庭滑条；上报前按该屏映射下限反算（haPercent(fromDDCPercent:)）。全部处理切主线程（与 `isAsleep` 的线程约定一致），按通道各自 **200ms 防抖**，末次值为准；`publishBrightnessState` / `publishVolumeState` 再按百分比去重，值没变就不发 MQTT。空闲时零开销；按住键连发时 chaser 不收敛、Core 只发一条通知；瞬时路径（音量 / 关平滑）每键一条通知，被 200ms 防抖合并，上限约 5 次/秒。**桥自己下发命令走 `DDCController.writeVCPOnly`、不经过 NativeLevel，天然不会回环**；本机键盘 / 百分比接口调光走 NativeLevel，同步到 HA 是期望行为。`stop()` 取消所有防抖任务并清去重缓存；重连时清缓存强制上报一次，避免家庭 App 停留旧值。亮度 0 只表示息屏，不覆盖唤醒记忆值 `lastBrightness`。
@@ -34,7 +33,7 @@
 ## 4. 可观测输出与验证
 
 - `/tmp/mactoolbox_media_status.txt`（每 2s）、`/tmp/media_assistant_hid_events.log`、`/tmp/mactoolbox_diag.log`（grep `MQTT` / `息屏`）。
-- 验证：`./build.sh --modules all` 0 error / 0 warning；外接屏上按键亮度渐变与音量跳档、关开关后按键放行系统、HomePod 掉线自动切回、HA broker 连上后出现 2 个 light 实体（亮度、音量）且 0 息屏 / 非零唤醒调光；**键盘改亮度后家庭 App 滑条在约 0.2~0.5 秒内跟上，按住连发时滑条不抖动**。单独打包 `01` / `02` 也要能编译。
+- 验证：`./build.sh --modules all` 0 error / 0 warning；外接屏上按键亮度渐变与音量跳档、关开关后按键放行系统、HA broker 连上后出现 2 个 light 实体（亮度、音量）且 0 息屏 / 非零唤醒调光；**键盘改亮度后家庭 App 滑条在约 0.2~0.5 秒内跟上，按住连发时滑条不抖动**。单独打包 `01` / `02` 也要能编译。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节。
 
 ## #02-4 解锁自动 Sidecar（SidecarAutoConnect.swift，2026-12-04）

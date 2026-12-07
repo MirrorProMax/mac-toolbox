@@ -32,7 +32,6 @@
 | `LevelKeyEngine.swift` | 按键手感：单击 ±1、连发节奏、按下瞬间锁定目标显示器、到顶停写 | #02-1 #02-2 |
 | `KeyMonitor.swift` | CGEventTap 捕获 Apple 键盘亮度/音量/静音键（keycode 144/145/160/161/158），`restart()` 供唤醒重建 | #02-1 #02-2 |
 | `HIDKeyMonitor.swift` | IOHIDManager 捕获 K380 等 Consumer Control 键（usage 0x6F/0x70/0xE9/0xEA/0xE2），`restart()` 供唤醒重建 | #02-1 #02-2 |
-| `AudioMonitor.swift` | HomePod「仅恢复型」状态机 + 唤醒/解锁延迟检查 | #02-2 |
 | `MediaLevelService.swift` | #02-1/#02-2 双通道统一运行时：`start(brightnessAvailable:volumeAvailable:)` / `reconfigure()` / 菜单动作 | #02-1 #02-2 + 宿主 |
 
 ## 3. Preferences：关键键与默认值（改前必读）
@@ -87,10 +86,9 @@
   - **状态回传只在落定时发一次**（`postLevelDidChange`）：平滑路径在 `next == target` 那一刻、瞬时路径在写完 DDC 后，用全局队列异步 `.post(.toolboxNativeLevelDidChange)`，userInfo 带 `channel` / `stableKey` / **实际 DDC 值按该显示器 max 换算的百分比**（不是 16 档档位）。**绝不**在每 20ms 的 tick 里 post，也**不要**在 Core 里同步等待订阅者——按住键连发时目标持续前移、chaser 不收敛，全程只产生一条通知。#02-3 的 HA 桥据此把本机调光同步到家庭 App。
 - `LevelKeyEngine`：单击立即 ±1，连发间隔 140ms→50ms 递减，`newPressGap=0.45s`、`releaseTimeout=1.5s`（K380 长按只发按下/抬起各一次），按下瞬间锁定目标显示器，到顶/到底停写。
 - `KeyMonitor` / `HIDKeyMonitor`：`enabledChannels` 是放行开关，未启用通道事件放行给系统（CGEvent 路径返回原 event，HID 路径直接 return）；音量键还需过 `DisplayAudioGate.isDisplayOutput` 双重门槛。
-- `AudioMonitor`：目标名硬编码 `"HomePod"`；`wasTarget`/`gone` 持久化；仅「曾为默认→掉线→重现」才自动切回，用户手动切走（目标仍在线）则放弃意图；唤醒/解锁延迟 2s 检查；`switchToTargetManually()` 不改状态机。
 
 ### MediaLevelService（多路隔离的唯一收口）
-- `start(brightnessAvailable:, volumeAvailable:)` 两个标志用 `||` 取并集；`reconfigure()` 算 `available && Preferences.xxxEnabled` → `enabledChannels` 同时赋给两个 monitor；`AudioMonitor` 只在音量通道启用时启动。
+- `start(brightnessAvailable:, volumeAvailable:)` 两个标志用 `||` 取并集；`reconfigure()` 算 `available && Preferences.xxxEnabled` → `enabledChannels` 同时赋给两个 monitor；（AudioMonitor 已随 HomePod 自动切回功能于 2026-12-07 整体移除。）
 - **唤醒 / 解锁后必须重建输入链路**：锁屏与睡眠会拆掉 CGEventTap 会话、关掉 IOHIDManager 设备句柄、让 IOAVService 失效。`observeSessionResume()` 同时监听 `NSWorkspace.didWakeNotification`、`screensDidWakeNotification`、`sessionDidBecomeActiveNotification` 与分布式 `com.apple.screenIsUnlocked`，合并后延迟 2s 执行 `DDCController.invalidate()` + `KeyMonitor.restart()` + `HIDKeyMonitor.restart()` + 重新 `syncFromDisplay`。**不要只依赖 tap 回调里的 `tapDisabledByTimeout` 重启用**：睡眠后 Mach port 可能已死，回调不会再来，`isRunning` 仍是 true。状态文件里的 `tapEnabled` / `hidRunning` 用于区分「已启动」与「实际可用」。
 - 合并后由 #02 模块一次登记两条通道，未启用的那一路键必须放行给系统。**不要**简化成忽略偏好开关的「媒体总开关」或无条件接管。
 
@@ -107,6 +105,6 @@
 ## 6. 修改指引与验证
 
 - 改公共偏好/类型 → 全局搜索该键的所有读写点，确认默认值、clamp、通知、持久化格式一致。
-- 改窗口/DDC/按键引擎 → 在真实硬件上验证：#01-2 平滑复位、#01-1 居中与震动、#02-1 亮度渐变、#02-2 的 HomePod 切回；看菜单信息行与 `/tmp/mactoolbox_media_status.txt`（每 2s 刷新）。
+- 改窗口/DDC/按键引擎 → 在真实硬件上验证：#01-2 平滑复位、#01-1 居中与震动、#02-1 亮度渐变、#02-2 音量跳档；看菜单信息行与 `/tmp/mactoolbox_media_status.txt`（每 2s 刷新）。
 - 编译验证：`./build.sh --modules all`，以及 `--modules 01`、`02`、`01,03`、`02,05` 等组合必须 0 error/0 warning（验证 Core 无 feature 交叉引用）。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节：禁止真实姓名、个人路径（`/Users/<用户名>/...`）、设备 UID、凭据入库。

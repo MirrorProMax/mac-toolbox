@@ -24,7 +24,7 @@ enum Preferences {
     static let portraitAdaptiveKey = "portraitAdaptive"
     /// 亮度控制（#02-1）开关：决定亮度键接管与亮度菜单项是否生效。
     static let brightnessEnabledKey = "brightnessEnabled"
-    /// 音量控制（#02-2）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
+    /// 音量控制（#02-2）开关：决定音量 / 静音键接管与音量菜单项是否生效。
     static let volumeEnabledKey = "volumeEnabled"
     /// 推出键锁屏（#06）开关：决定是否监听 K380 等外接键盘的推出键长按。
     static let ejectLockEnabledKey = "ejectLockEnabled"

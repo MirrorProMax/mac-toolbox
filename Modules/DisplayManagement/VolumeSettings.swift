@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// #02-2 的设置面板（含 HomePod 自动切回）。底层 DDC / 按键 / 音频监听在 Core。
+/// #02-2 的设置面板。底层 DDC / 按键在 Core。
 struct VolumeSettings: View {
     @AppStorage(Preferences.volumeEnabledKey) private var enabled = Preferences.volumeEnabledDefault
     @AppStorage(Preferences.volumeStepPercentKey) private var volumeStepPercent = Preferences.volumeStepPercentDefault
@@ -24,25 +24,6 @@ struct VolumeSettings: View {
                     NumberRow("每次调整幅度", value: $volumeStepPercent,
                               formatter: stepFormatter, unit: "%",
                               help: "音量键每按一次调整的 DDC 满量程百分比（DDC 最小单位为 1%），默认 3%。")
-                }.padding(8)
-            }
-
-            GroupBox("HomePod 自动切回") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(MediaLevelService.shared.audioStatusText)
-                        .font(.callout)
-                    HStack(spacing: 10) {
-                        Button("检查输出") { MediaLevelService.shared.checkNow() }
-                        Button("切回 HomePod") {
-                            if !MediaLevelService.shared.switchBack() {
-                                let alert = NSAlert()
-                                alert.messageText = "未找到 HomePod"
-                                alert.informativeText = "没有名称含「HomePod」的音频输出设备。"
-                                alert.addButton(withTitle: "关闭")
-                                alert.runModal()
-                            }
-                        }
-                    }
                 }.padding(8)
             }
 

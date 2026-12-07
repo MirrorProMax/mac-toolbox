@@ -22,7 +22,7 @@
     "LevelKeyEngine.swift",
     "KeyMonitor.swift",
     "HIDKeyMonitor.swift",
-    "AudioMonitor.swift",
+
     "SystemVolumeController.swift",
     "MediaLevelService.swift",
     "MQTTClient.swift",
