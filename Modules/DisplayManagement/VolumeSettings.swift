@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// #02-2 / #02-3 的设置面板。底层 DDC / 按键 / 音频监听在 Core。
+/// #02-2 的设置面板（含 HomePod 自动切回）。底层 DDC / 按键 / 音频监听在 Core。
 struct VolumeSettings: View {
     @AppStorage(Preferences.volumeEnabledKey) private var enabled = Preferences.volumeEnabledDefault
     @AppStorage(Preferences.volumeStepPercentKey) private var volumeStepPercent = Preferences.volumeStepPercentDefault

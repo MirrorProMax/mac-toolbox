@@ -12,7 +12,7 @@
   - `settingsSpec`：`EjectLockSettings()`。
   - `lifecycleSpec`：`start: EjectKeyLock.shared.start()`、`stop: .stop()`。
   - 三个 spec 均显式标注可选类型（`: MenuSpec?` 等），否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
-- **独立于 #02-1/#02-3**：本模块自带 IOHIDManager，不依赖 `MediaLevelService`、不占 `enabledChannels`；`--modules 09` 单独打包即可工作。
+- **独立于 #02-1/#02-2**：本模块自带 IOHIDManager，不依赖 `MediaLevelService`、不占 `enabledChannels`；`--modules 09` 单独打包即可工作。
 
 ## 2. 设置面板（`EjectLockModule.swift` 内私有 `EjectLockSettings`）
 
@@ -42,7 +42,7 @@
 ## 4. 关键约束与踩坑
 
 1. **推出键偏好必须走 `Preferences.setEjectLockEnabled`**：直接写 `@AppStorage` 不发通知，运行中的监听器不会即时启停。
-2. **不要复用 Core 的 `HIDKeyMonitor`**：它绑定 `MediaLevelService` 的 `enabledChannels`（#02-1/#02-3），且 usage 白名单不含 0xB8；单独打包 09 时那条链路不启动。
+2. **不要复用 Core 的 `HIDKeyMonitor`**：它绑定 `MediaLevelService` 的 `enabledChannels`（#02-1/#02-2），且 usage 白名单不含 0xB8；单独打包 09 时那条链路不启动。
 3. `SACLockScreenImmediate` 是私有 API：动态查找 + 缺失回退，不要改成静态链接；App Store 分发会因私有 API 被拒，本项目是开源自签名本地工具。
 4. 短按推出键（未达时长）松手不锁屏；推出键的默认系统行为（如推出磁盘）由系统处理，本模块只做被动监听、不吞事件。
 5. 时长改变在下次按下时生效；监听中改时长无需重启 App。

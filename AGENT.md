@@ -22,12 +22,12 @@
 - 当前模块：
   - `Modules/Core/` — 公共基础（配置、窗口操作、忽略列表、通知、设置 UI、菜单工厂、DDC/按键/音频共享引擎），始终编译
   - `Modules/WindowManagement/`（#01）— 窗口管理：#01-1 自适应居中 + #01-2 复位窗口 + #01-3 激活对齐，复合模块（独立图标由宿主按 `.statusItem` 能力统一管理）
-  - `Modules/DisplayManagement/`（#02）— 显示器管理：#02-1 亮度、#02-2 音量、#02-3 HomePod 恢复、#02-4 接入 Home Assistant（MQTT，含睡眠/唤醒）、#02-5 解锁自动 Sidecar（无外接屏时自动连 iPad，SidecarCore 私有框架动态调用）；#02-2 家庭灯跟随已移除，2026-12-07 编号紧凑重排（原 3/4/5/6 → 2/3/4/5）
+  - `Modules/DisplayManagement/`（#02）— 显示器管理：#02-1 亮度、#02-2 音量（含 HomePod 恢复）、#02-3 接入 Home Assistant（MQTT，含睡眠/唤醒）、#02-4 解锁自动 Sidecar（无外接屏时自动连 iPad，SidecarCore 私有框架动态调用）；#02-2 家庭灯跟随已移除。2026-12-07 两轮紧凑重排：原 3/4/5/6 → 2/3/4/5；页签连续化后 HomePod 并入 #02-2、HA/Sidecar 前移为 3/4（子编号与设置页页签一一对应）
   - `Modules/MacExitLock/`（#03）— 退出锁（拦截 ⌘Q）
   - `Modules/PDFWidthAligner/`（#04）— PDF 宽度对齐（原生 PDFKit，零外部依赖）
   - `Modules/SafariImageSaver/`（#05）— Safari Option+点击保存图片扩展
   - `Modules/EjectLock/`（#06）— 推出键锁屏（长按 K380 等外接键盘推出键锁屏，自带独立 HID 监听）
-  - ~~`Modules/HomePodConnect/`（#07）~~ 已移除（2026-12-04）：AirPlay 设备只在投音活跃时出现在 CoreAudio 列表，HomePod 空闲时程序化切换无解，与 #02-3「掉线自动切回」能力重叠。**编号不复用**
+  - ~~`Modules/HomePodConnect/`（#07）~~ 已移除（2026-12-04）：AirPlay 设备只在投音活跃时出现在 CoreAudio 列表，HomePod 空闲时程序化切换无解，与 #02-2 的 HomePod「掉线自动切回」能力重叠。**编号不复用**
 
 ## 2. 脱敏红线（必须遵守）
 

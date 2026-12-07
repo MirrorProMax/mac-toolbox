@@ -30,8 +30,8 @@ enum Preferences {
     static let ejectLockEnabledKey = "ejectLockEnabled"
     /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
     static let ejectLockHoldKey = "ejectLockHoldMs"
-    // MARK: 接入 Home Assistant（#02-4）
-    /// #02-4 接入 Home Assistant 总开关：决定 MQTT 桥、Discovery 注册与命令监听是否运行。
+    // MARK: 接入 Home Assistant（#02-3）
+    /// #02-3 接入 Home Assistant 总开关：决定 MQTT 桥、Discovery 注册与命令监听是否运行。
     static let haEnabledKey = "haDisplayEnabled"
     /// MQTT broker 地址 / 端口（默认 1883，范围 1~65535）。
     static let haHostKey = "haBrokerHost"
@@ -45,7 +45,7 @@ enum Preferences {
     static let haKeepAwakeKey = "haKeepMacAwake"
     /// 显示器名缓存（stableKey → 最近一次在线时的名字）：断开后设置列表仍显示该屏。
     static let haDisplayNamesKey = "haDisplayNames"
-    /// #02-5 解锁自动 Sidecar（默认开）：解锁 / 唤醒且无外接显示器时自动连 iPad。
+    /// #02-4 解锁自动 Sidecar（默认开）：解锁 / 唤醒且无外接显示器时自动连 iPad。
     static let sidecarAutoConnectEnabledKey = "sidecarAutoConnectEnabled"
     /// HA 里出现的设备名（MQTT Discovery device.name）；空/未设 = 默认「显示器」。
     static let haDeviceNameKey = "haDeviceName"
@@ -273,9 +273,9 @@ enum Preferences {
         NotificationCenter.default.post(name: .toolboxEjectLockDidChange, object: nil)
     }
 
-    // MARK: 接入 Home Assistant（#02-4）
+    // MARK: 接入 Home Assistant（#02-3）
 
-    /// #02-4 总开关（默认关闭）。
+    /// #02-3 总开关（默认关闭）。
     static var haEnabled: Bool {
         guard UserDefaults.standard.object(forKey: haEnabledKey) != nil else { return false }
         return UserDefaults.standard.bool(forKey: haEnabledKey)
@@ -378,7 +378,7 @@ enum Preferences {
         UserDefaults.standard.set(dict, forKey: haDisplayNamesKey)
     }
 
-    /// #02-5 解锁自动 Sidecar 开关（默认开；键未写入过按默认处理）。
+    /// #02-4 解锁自动 Sidecar 开关（默认开；键未写入过按默认处理）。
     static var sidecarAutoConnectEnabled: Bool {
         guard UserDefaults.standard.object(forKey: sidecarAutoConnectEnabledKey) != nil else { return true }
         return UserDefaults.standard.bool(forKey: sidecarAutoConnectEnabledKey)
@@ -412,7 +412,7 @@ enum Preferences {
         notifyHAConfigChanged()
     }
 
-    /// #02-4 任一配置变化统一走这里：写 UserDefaults + 发通知，桥据此重连 / 停止。
+    /// #02-3 任一配置变化统一走这里：写 UserDefaults + 发通知，桥据此重连 / 停止。
     static func notifyHAConfigChanged() {
         NotificationCenter.default.post(name: .toolboxHADisplayDidChange, object: nil)
     }

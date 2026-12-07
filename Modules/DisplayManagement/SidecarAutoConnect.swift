@@ -3,7 +3,7 @@ import SwiftUI
 import Darwin
 import ObjectiveC.runtime
 
-/// #02-5 解锁自动 Sidecar：解锁 / 唤醒后若没有任何外接显示器，
+/// #02-4 解锁自动 Sidecar：解锁 / 唤醒后若没有任何外接显示器，
 /// 自动把附近可用的 iPad 连为 Sidecar 扩展屏。
 ///
 /// Sidecar 没有公开 API，走 `SidecarCore` 私有框架 + ObjC runtime 动态调用
@@ -13,7 +13,7 @@ import ObjectiveC.runtime
 /// `connectToDevice:completion:` 回调无错误，system_profiler 出现 iPad 原生分辨率
 /// ——链路成立。**不要调 `-[SidecarDevice status]`**（非对象返回，NSLog %@ 即崩）。
 ///
-/// 触发条件（与 #02-3 / #02-4 的会话事件口径一致）：解锁 / 唤醒 + 按延迟重试
+/// 触发条件（与 #02-2 音量 / #02-3 Home Assistant 桥的会话事件口径一致）：解锁 / 唤醒 + 按延迟重试
 /// （Sidecar 设备发现在解锁后需要时间）+ 在线显示器里没有任何非内建屏
 /// （Mac mini 无内建屏：0 台也触发；MacBook Air：仅剩内建屏时触发）。
 final class SidecarAutoConnect {
@@ -176,7 +176,7 @@ final class SidecarAutoConnect {
     }
 }
 
-/// #02-5 设置面板。
+/// #02-4 设置面板。
 struct SidecarAutoConnectSettings: View {
     @AppStorage(Preferences.sidecarAutoConnectEnabledKey) private var enabled = true
 

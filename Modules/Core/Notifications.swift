@@ -16,7 +16,7 @@ extension Notification.Name {
     /// 推出键锁屏（#06）开关变化：监听器据此即时启停推出键长按检测。
     static let toolboxEjectLockDidChange = Notification.Name("ToolboxEjectLockDidChange")
 
-    /// 接入 Home Assistant（#02-4）配置变化（总开关 / broker / 目标显示器 / 阻止睡眠）：
+    /// 接入 Home Assistant（#02-3）配置变化（总开关 / broker / 目标显示器 / 阻止睡眠）：
     /// 桥据此即时重连或停止。
     static let toolboxHADisplayDidChange = Notification.Name("ToolboxHADisplayDidChange")
     /// NativeLevel 实际值落定（亮度平滑追上目标 / 音量瞬时写入完成）：HA 桥据此把本机

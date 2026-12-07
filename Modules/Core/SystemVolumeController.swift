@@ -2,7 +2,7 @@ import CoreAudio
 import Foundation
 
 /// 系统默认输出设备的音量读写与变化监听。
-/// #02-4 的 HA「显示器音量」实体控制目标 = Mac 当前输出源（扬声器 / HomePod / 耳机…）
+/// #02-3 的 HA「显示器音量」实体控制目标 = Mac 当前输出源（扬声器 / HomePod / 耳机…）
 /// 的系统音量，而不是某台显示器的 DDC 扬声器。
 /// 键盘 / 控制中心 / AirPlay 等任何来源的音量变化都会发 `.toolboxSystemVolumeDidChange`
 ///（userInfo: percent Int），供桥防抖后同步家庭 App 滑条。
