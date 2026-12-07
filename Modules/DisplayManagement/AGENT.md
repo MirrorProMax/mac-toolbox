@@ -19,7 +19,7 @@
 
 - #02-1 `Toggle("启用亮度控制")` 的 `onChange` **必须调 `Preferences.setBrightnessEnabled(value)`**——单改 `@AppStorage` 不发 `.toolboxBrightnessDidChange`，运行中的 service 不会重配置。
 - #02-2 开关必须调 `Preferences.setVolumeEnabled(value)` 发通知。（HomePod 切回 UI 已随功能移除。）
-- #02-2「显示音量 OSD」开关必须调 `Preferences.setVolumeOSDEnabled(value)`（默认开）：`Core/VolumeOSD.swift` 在音量落定时弹一个显示真实 DDC 百分比的浮层，每次显示现读该偏好，关掉即不弹。工具箱吞掉音量键后 macOS 原生 OSD 不会出现，别指望系统提示。
+- #02-2「显示音量 OSD」开关必须调 `Preferences.setVolumeOSDEnabled(value)`（默认开）：`Core/VolumeOSD.swift` 在音量落定时于目标屏幕顶部正中弹一个「灵动岛」风格深色胶囊浮层（喇叭 + 16 段音量格 + 真实 DDC 百分比，顶部滑入/淡出），每次显示现读该偏好，关掉即不弹。工具箱吞掉音量键后 macOS 原生 OSD 不会出现，别指望系统提示。
 - #02-3 任一配置变化统一走 `Preferences.notifyHAConfigChanged()`。端口填 **1883**（8123 是 HA 网页端口，设置页已有橙色警告）。
 
 ## 3. 核心算法（在 `Modules/Core/`，本模块只负责开关与 UI）

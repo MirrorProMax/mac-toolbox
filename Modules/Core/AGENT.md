@@ -29,7 +29,7 @@
 | `DisplayResolver.swift` | 光标所在显示器 → `CGDirectDisplayID` / 名称；`target()` **只认光标所在且支持 DDC 的屏**，光标在 iPad（Sidecar）/ 内建屏上时返回 nil，按键不落空到其它外接屏（无「退回第一台外接」回退，2026-12-03） | #02-1 #02-2 菜单与监听 |
 | `DisplayAudioGate.swift` | 判断默认音频输出是否为当前显示器（HDMI/DP 回传），纯函数 `matches` 可自测 | #02-2 |
 | `NativeLevel.swift` | 16 档逻辑模型、档位持久化、亮度逐整数步进渐变、静音恢复、按百分比直写、实际值落定通知 | #02-1 #02-2 #02-3 |
-| `VolumeOSD.swift` | 音量落定时在目标显示器显示短暂百分比浮层（工具箱吞掉音量键，系统原生 OSD 不会出现）；开关 `Preferences.volumeOSDEnabled` | #02-2 |
+| `VolumeOSD.swift` | 音量落定时在目标显示器顶部正中显示「灵动岛」风格胶囊浮层（深色药丸 + 喇叭 + 16 段音量格 + 百分比，顶部滑入/淡出；设计参考 MewNotch/boring.notch/Ledge），工具箱吞掉音量键系统原生 OSD 不出现；开关 `Preferences.volumeOSDEnabled` | #02-2 |
 | `LevelKeyEngine.swift` | 按键手感：单击 ±1、连发节奏、按下瞬间锁定目标显示器、到顶停写；看门狗支持 HID 硬件按住状态续期 | #02-1 #02-2 |
 | `KeyMonitor.swift` | CGEventTap 捕获 Apple 键盘亮度/音量/静音键（keycode 144/145/160/161/158），`restart()` 供唤醒重建 | #02-1 #02-2 |
 | `HIDKeyMonitor.swift` | IOHIDManager 捕获 K380 等 Consumer Control 键（usage 0x6F/0x70/0xE9/0xEA/0xE2），维护 `heldUsages` 硬件按下状态供引擎看门狗续期，`restart()` 供唤醒重建 | #02-1 #02-2 |
