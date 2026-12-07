@@ -217,17 +217,25 @@ private final class MenuBarDropTargetView: NSView {
 /// 全局拖拽会话监视：让「接收区域」在拖动文件的那一刻就出现在图标下方，
 /// 而不是要求用户把文件精确命中菜单栏小图标。
 ///
-/// 原理：macOS 拖拽会话使用独立的 drag pasteboard——会话开始时 `changeCount`
-/// 变为非 0 且类型含 fileURL，会话结束（文件落到任意位置 / 按 Esc 取消）后归 0。
-/// 低频轮询 `changeCount` 即可无侵入感知，无需私有 API，也不拦截任何事件。
+/// 原理（2026-12-07 实测修正）：macOS 拖拽会话使用独立的 drag pasteboard——
+/// 会话开始时 `changeCount` 递增且类型含 fileURL；**会话结束后 changeCount 不归零、
+/// 内容也不清空**（空闲实测 count=2 且残留上次拖拽的 fileURL 类型），所以「结束」
+/// 不能靠 count==0 判断。会话全程按着左键，改用 `NSEvent.pressedMouseButtons`
+/// 的左键硬件状态判会话起止（与 #01-1 自适应居中同一套判据）；changeCount 仅用于
+/// 发现新会话开始。低频轮询无侵入感知，不拦截任何事件。
 private final class DragSessionWatcher {
     private var timer: Timer?
     private var lastChangeCount = 0
+    /// 已确认处于文件拖拽会话中（count 变化 + 左键按着 + 类型含文件）。
+    private var sessionActive = false
     var onSessionStart: (() -> Void)?
     var onSessionEnd: (() -> Void)?
 
     func start() {
         guard timer == nil else { return }
+        // 启动时先记录基线：空闲时 changeCount 不为 0（残留上次拖拽），
+        // 不记录会导致启动首轮 tick 就误报一次会话开始。
+        lastChangeCount = NSPasteboard(name: .drag).changeCount
         // 必须加进 .common mode：文件拖拽期间主 RunLoop 处于 eventTracking mode，
         // 默认 mode 下的 timer 会停摆，恰好错过整个拖拽会话（本类的全部意义所在）。
         let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -245,16 +253,28 @@ private final class DragSessionWatcher {
     private func tick() {
         let pasteboard = NSPasteboard(name: .drag)
         let count = pasteboard.changeCount
-        if count != 0, count != lastChangeCount {
-            // 只对文件拖拽展开；拖文本 / 图片等不干扰。
-            let hasFile = pasteboard.types?.contains {
-                $0 == .fileURL || $0.rawValue == "NSFilenamesPboardType"
-            } ?? false
-            if hasFile { onSessionStart?() }
+        let buttonDown = (NSEvent.pressedMouseButtons & 1) != 0
+
+        if count != lastChangeCount {
+            lastChangeCount = count
+            if buttonDown {
+                // 只对文件拖拽展开；拖文本 / 图片等不干扰。
+                let hasFile = pasteboard.types?.contains {
+                    $0 == .fileURL || $0.rawValue == "NSFilenamesPboardType"
+                } ?? false
+                if hasFile {
+                    sessionActive = true
+                    onSessionStart?()
+                }
+            }
+            // count 变化但左键已松开：一次极快的拖拽在两次 tick 之间开始并结束，
+            // 不展开（面板此刻不该出现）；sessionActive 本来就是 false，无需处理。
         }
-        if count == 0, lastChangeCount != 0 {
+
+        // 松手 = 会话结束（落到任意位置 / Esc 取消 / 极快拖拽收尾）。
+        if sessionActive && !buttonDown {
+            sessionActive = false
             onSessionEnd?()
         }
-        lastChangeCount = count
     }
 }

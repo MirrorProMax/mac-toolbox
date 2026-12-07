@@ -161,8 +161,10 @@ final class DropCollectorPanel {
     }
 
     private func reappearWatchTick(rememberedFrame: NSRect) {
-        // 拖拽会话已结束：文件已被投走或拖拽取消，不再打扰。
-        guard NSPasteboard(name: .drag).changeCount != 0 else {
+        // 拖拽会话已结束（左键松开）：文件已被投走或拖拽取消，不再打扰。
+        // 实测（2026-12-07）：drag 剪贴板 changeCount 会话结束后不归零，
+        // 不能用它判断会话存活，改用左键硬件状态（与 DragSessionWatcher 同判据）。
+        guard (NSEvent.pressedMouseButtons & 1) != 0 else {
             reappearPollTimer?.invalidate()
             reappearPollTimer = nil
             return
