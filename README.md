@@ -116,7 +116,18 @@ cd mac-toolbox
 SIGN_IDENTITY="..." ./build.sh      # 指定 Developer ID 证书
 ```
 
-构建自动：解析清单 → 收集模块源码 → 生成注册表 → `swiftc` 编译 → 用固定证书签名 → 安装到「应用程序」（先退出旧实例再替换）→ 自动启动并确认进程存活。打包含 `#05` 时，脚本额外把 Safari 扩展编成 `.appex` 内嵌到 `Contents/PlugIns/`——**扩展随工具箱一起装，不再需要单独构建 OptionClickSaver.app**。扩展用 ad-hoc 签名，首次需在 Safari 开发者设置里勾「允许未签名扩展」。
+构建自动：解析清单 → 收集模块源码 → 生成注册表 → `swiftc` 编译 → 用固定证书签名 → 安装到「应用程序」（先退出旧实例再替换）→ 自动启动并确认进程存活。打包含 `#05` 时，脚本额外把 Safari 扩展编成 `.appex` 内嵌到 `Contents/PlugIns/`——**扩展随工具箱一起装，不再需要单独构建 OptionClickSaver.app**。扩展用 ad-hoc 签名，首次需在 Safari 开发者设置里勾「允许未签名扩展」。宿主图标随构建一起拷入 `Contents/Resources/AppIcon.icns`。
+
+### 应用图标
+
+图标源文件是矢量图 `Resources/AppIcon.svg`（蓝色圆角背板 + 工具箱造型）。改图后重新生成 `.icns` 再构建：
+
+```bash
+./scripts/make_icon.sh   # NSImage 矢量渲染 10 档尺寸 → iconutil 打包成 Resources/AppIcon.icns
+./build.sh               # 拷贝图标并写入 Info.plist 的 CFBundleIconFile
+```
+
+生成脚本只依赖 macOS 自带的 `swiftc` / `iconutil`，无第三方依赖；`AppIcon.icns` 入库，clone 后直接 `./build.sh` 就有图标。
 
 ### 分发定制版
 

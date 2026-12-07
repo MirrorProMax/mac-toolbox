@@ -1,0 +1,47 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <!-- Mac 工具箱 App 图标：macOS 风格圆角方形 + 工具箱造型 -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5FA0F5"/>
+      <stop offset="0.55" stop-color="#3B74E0"/>
+      <stop offset="1" stop-color="#2450BC"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="0.28" cy="0.12" r="0.9">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4EBF7"/>
+    </linearGradient>
+    <linearGradient id="lid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#DCE7F6"/>
+      <stop offset="1" stop-color="#C3D2EC"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 背板 -->
+  <rect x="0" y="0" width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1024" height="1024" rx="232" fill="url(#sheen)"/>
+
+  <!-- 提手 -->
+  <path d="M 396 448 L 396 352 A 116 116 0 0 1 628 352 L 628 448"
+        fill="none" stroke="#FFFFFF" stroke-width="52" stroke-linecap="round"/>
+
+  <!-- 箱体 -->
+  <rect x="238" y="408" width="548" height="352" rx="40" fill="url(#body)"/>
+  <!-- 箱盖 -->
+  <path d="M 238 448 a 40 40 0 0 1 40 -40 h 468 a 40 40 0 0 1 40 40 v 84 h -548 z" fill="url(#lid)"/>
+
+  <!-- 锁扣 -->
+  <rect x="474" y="466" width="76" height="66" rx="18" fill="#2450BC"/>
+  <rect x="494" y="486" width="36" height="26" rx="9" fill="#9DBCF0"/>
+
+  <!-- 抽屉缝 -->
+  <rect x="300" y="584" width="424" height="36" rx="18" fill="#2450BC" opacity="0.16"/>
+  <rect x="300" y="656" width="424" height="36" rx="18" fill="#2450BC" opacity="0.16"/>
+  <!-- 抽屉拉手 -->
+  <rect x="420" y="592" width="184" height="20" rx="10" fill="#2450BC" opacity="0.38"/>
+  <rect x="420" y="664" width="184" height="20" rx="10" fill="#2450BC" opacity="0.38"/>
+</svg>

@@ -74,6 +74,7 @@
   3. 必要的 `.gitignore`
   4. 不依赖本机绝对路径的构建脚本
 - 整合层已落地在 `App/`（宿主外壳、能力契约、注册表驱动的总设置界面）；模块源码按 manifest 参与编译，不为整合而复制第二份。新增功能只加模块目录，不改 `App/`。
+- **应用图标**：矢量源图 `Resources/AppIcon.svg`，改图后跑 `./scripts/make_icon.sh` 生成 `Resources/AppIcon.icns`（入库）；`build.sh` 把它拷进 `Contents/Resources/`，`App/Info.plist` 用 `CFBundleIconFile` 声明。生成脚本只依赖系统自带 `swiftc` / `iconutil`。
 - **签名身份必须稳定**：`build.sh` 优先用本机固定自签名证书 `MacToolbox Local Signing`（由 `scripts/setup-signing.sh` 生成，私钥只进钥匙串、禁止入库），找不到时回退到改名前的 `MacToolkit Local Signing` 以保留已授予的 TCC 授权，最后才 ad-hoc。禁止把 ad-hoc 当默认发布方式——其 cdhash 每次构建都变，会让辅助功能等 TCC 授权静默失效、反复弹框；且 ad-hoc 构建过一次就可能让固定证书的旧授权失效，需要用户重新授权一次。CI / 发布时用 `SIGN_IDENTITY` 指定 Developer ID 证书。
 - **安装位置固定**：`build.sh` 构建后自动安装到 `/Applications/Mac 工具箱.app` 并替换旧实例。TCC 授权同时绑定签名身份与 App 路径，禁止让用户从 `build/` 等临时目录运行正式 App，否则路径变化会导致授权再次失效。
 - **重建后必定自动拉起**：`build.sh` 会先按**安装目录内的可执行路径前缀**（`/Applications/Mac 工具箱.app/Contents/MacOS/`）识别并 `pkill` 旧实例，安装后**无条件** `open -a` 重新拉起，并轮询 4 秒确认进程真的活着（`open` 返回 0 不代表没崩），失败则重试一次并提示看 `~/Library/Logs/DiagnosticReports`。需要静默构建时加 `--no-launch`。**不要改回按可执行文件名匹配**：改名后旧实例（如 `MacToolkit`）不会被新名字 `MacToolbox` 匹配到，会出现「新版本已安装、旧进程仍在跑」的假生效。**也不要改回「构建前在跑才启动」**：菜单栏 App 没有 Dock 图标，一旦某次 `open` 没成功，状态就会一路传递，之后每次构建都不再启动，用户只看到图标凭空消失。

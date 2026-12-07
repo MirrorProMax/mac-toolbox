@@ -129,6 +129,11 @@ sed -e 's/$(EXECUTABLE_NAME)/'"$EXEC"'/g' \
     -e 's/$(MACOSX_DEPLOYMENT_TARGET)/'"$MIN_OS"'/g' \
     "$APP_SRC/Info.plist" > "$CONTENTS/Info.plist"
 
+# 应用图标（Resources/AppIcon.icns 由 scripts/make_icon.sh 从 SVG 生成）
+if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
+  cp "$ROOT/Resources/AppIcon.icns" "$RESOURCES/AppIcon.icns"
+fi
+
 # 拷贝各模块声明的资源
 while IFS=$'\t' read -r src name; do
   [ -n "$src" ] && cp "$src" "$RESOURCES/$name"
