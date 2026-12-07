@@ -19,6 +19,7 @@
     "DisplayResolver.swift",
     "DisplayAudioGate.swift",
     "NativeLevel.swift",
+    "VolumeOSD.swift",
     "LevelKeyEngine.swift",
     "KeyMonitor.swift",
     "HIDKeyMonitor.swift",

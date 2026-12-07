@@ -26,6 +26,8 @@ enum Preferences {
     static let brightnessEnabledKey = "brightnessEnabled"
     /// 音量控制（#02-2）开关：决定音量 / 静音键接管与音量菜单项是否生效。
     static let volumeEnabledKey = "volumeEnabled"
+    /// 音量 OSD（#02-2）：调节音量时在目标显示器上短暂显示百分比浮层，默认开启。
+    static let volumeOSDEnabledKey = "volumeOSDEnabled"
     /// 推出键锁屏（#06）开关：决定是否监听 K380 等外接键盘的推出键长按。
     static let ejectLockEnabledKey = "ejectLockEnabled"
     /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
@@ -237,6 +239,21 @@ enum Preferences {
     static func setVolumeEnabled(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: volumeEnabledKey)
         NotificationCenter.default.post(name: .toolboxVolumeDidChange, object: nil)
+    }
+
+    /// 音量 OSD 默认开启。键未写入过时按默认处理；用户显式关掉后保持关闭。
+    static let volumeOSDEnabledDefault = true
+
+    static var volumeOSDEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: volumeOSDEnabledKey) != nil else {
+            return volumeOSDEnabledDefault
+        }
+        return UserDefaults.standard.bool(forKey: volumeOSDEnabledKey)
+    }
+
+    /// 设置面板共用的写入口。OSD 每次显示时现读偏好，无需通知运行中组件。
+    static func setVolumeOSDEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: volumeOSDEnabledKey)
     }
 
     /// 音量键每次按下调整的 DDC 值（满量程百分比，1~50）。默认 1%。

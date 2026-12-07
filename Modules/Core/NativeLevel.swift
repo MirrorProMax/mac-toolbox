@@ -66,6 +66,7 @@ final class NativeLevel {
     /// 用全局队列投递，绝不阻塞 DDC 追赶队列；空闲时不产生任何开销。
     private func postLevelDidChange(key: String) {
         guard let value = actualValues[key] else { return }
+        let displayID = displayIDs[key]
         let maxValue = maxima[key] ?? 100
         guard maxValue > 0 else { return }
         let percent = min(100, Swift.max(0, Int(round(Double(value) * 100.0 / Double(maxValue)))))
@@ -81,6 +82,10 @@ final class NativeLevel {
                     NativeLevelNotification.stableKey: stableKey,
                     NativeLevelNotification.percent: percent,
                 ])
+        }
+        // 音量落定时弹 OSD（在目标屏上显示真实 DDC 百分比）。切主线程由 VolumeOSD 自己做。
+        if channel == .volume {
+            VolumeOSD.shared.show(percent: percent, displayID: displayID)
         }
     }
 
