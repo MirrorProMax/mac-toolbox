@@ -314,36 +314,25 @@ final class HADisplayBridge {
         d.stableKey.hasPrefix(virtualKeyPrefix) || d.stableKey.hasPrefix(builtinKeyPrefix)
     }
 
-    /// 家庭 App 百分比 → 该屏目标 DDC 百分比。
-    /// 下限 ≥ 0：线性插值 `lo + p·(hi-lo)/100`（家庭 0 → lo，家庭 100 → hi）。
-    /// 下限 < 0：`输出 = (p+lo)·hi/(100+lo)` 夹紧 0~hi——负下限把整条曲线沿滑条下移，
-    /// 家庭 0~|lo| 全落 0（滑下来提前降到 0），家庭 100 仍精确对应上限 hi。
-    /// 例：lo=-10 时家庭 10 → 0、家庭 5 → 0、家庭 50 → ≈44、家庭 100 → hi。
+    /// 家庭 App 百分比 → 该屏目标 DDC 百分比（2026-12-07 用户定稿）：
+    /// 一条线性等比映射 `lo + p·(hi-lo)/100`——最低/最高即「家庭 0 / 100 对应的显示器亮度」，
+    /// 中间等比变化；结果夹紧 0~hi（DDC 不接受负值，最低为负时底部直接落 0）。
+    /// 例：lo=-10、hi=100 时家庭 0 → 0、家庭 5 → 0、家庭 10 → 1、家庭 100 → 100。
     static func ddcPercent(fromHAPercent p: Int, minLevel m: Int, maxLevel M: Int) -> Int {
         let lo = min(m, M), hi = max(m, M)
         let clampedP = Double(min(100, max(0, p)))
-        let v: Double
-        if lo < 0 {
-            v = (clampedP + Double(lo)) * Double(hi) / Double(100 + lo)
-        } else {
-            v = Double(lo) + clampedP * Double(hi - lo) / 100.0
-        }
+        let v = Double(lo) + clampedP * Double(hi - lo) / 100.0
         return Int(round(min(Double(hi), max(0, v))))
     }
 
     /// 该屏 DDC 百分比 → 家庭 App 百分比（反算，用于状态上报）。
-    /// 与 ddcPercent(fromHAPercent:) 互逆：下限 < 0 时 DDC 0~|lo| 段正向都落 0，
-    /// 反算取该段上边界（DDC 0 → 家庭 |lo|）。
+    /// 与 ddcPercent(fromHAPercent:) 互逆：同一条线性映射反解 `p = (dd-lo)·100/(hi-lo)`；
+    /// 最低为负时 DDC 0 反算出家庭 |lo|·100/(hi-lo)（正向该段都落 0，取反解值）。
     static func haPercent(fromDDCPercent d: Int, minLevel m: Int, maxLevel M: Int) -> Int {
         let lo = min(m, M), hi = max(m, M)
         guard hi > lo else { return d >= hi ? 100 : 0 }
         let dd = Double(min(hi, max(0, d)))
-        let v: Double
-        if lo < 0 {
-            v = dd * Double(100 + lo) / Double(hi) - Double(lo)
-        } else {
-            v = (dd - Double(lo)) * 100.0 / Double(hi - lo)
-        }
+        let v = (dd - Double(lo)) * 100.0 / Double(hi - lo)
         return min(100, max(0, Int(round(v))))
     }
 
