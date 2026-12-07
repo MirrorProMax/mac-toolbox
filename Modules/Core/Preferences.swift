@@ -304,9 +304,9 @@ enum Preferences {
 
     /// 各显示器亮度映射下限（家庭 App 滑条 0 对应的实际亮度百分比）。
     /// JSON dict：stableKey → -100~100。默认 0（家庭 0 → 该屏亮度 0）。
-    /// 负数 = 滑条底部的「低于 0」缓冲：如 -10 表示家庭滑条调到 10 才是真正的 0，
-    /// 0~10 全部落 0；滑条 100 仍对应最高亮度。0 以上照旧：家庭 0 → 该值。
-    /// 例：mi monitor 设 0、iPad 扩展屏设 20 —— 家庭调到 0 时 mi 到 0、iPad 到 20。
+    /// 正数 = 家庭 0 时的亮度底座（家庭 0 → 该值），如 iPad 扩展屏设 20。
+    /// 负数 = 提前降亮度（2026-12-07 用户澄清）：家庭 0~|下限| 都输出 0、
+    /// 家庭 100 仍精确对应最高亮度——例：-10 时家庭 10 → 0、家庭 5 → 0、家庭 100 → 上限。
     static let haBrightnessMinKey = "haBrightnessMinLevels"
 
     static func haBrightnessMin(for stableKey: String) -> Int {

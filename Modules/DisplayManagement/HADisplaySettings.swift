@@ -166,7 +166,7 @@ struct HADisplaySettings: View {
 
                 GroupBox("亮度映射") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("勾选的显示器跟随家庭 App 亮度。最低亮度可为负：负数是滑条底部的缓冲，如 -10 表示滑条调到 10 才是真正的 0。")
+                        Text("勾选的显示器跟随家庭 App 亮度。最低亮度可为负：负数 = 提前降亮度，家庭 0~|下限| 都输出 0、家庭 100 仍对应最高亮度，如 -10 时家庭 10 就已降到 0。")
                             .font(.caption).foregroundStyle(.secondary)
                         ForEach(state.rows, id: \.stableKey) { row in
                             HStack(spacing: 8) {
@@ -186,7 +186,7 @@ struct HADisplaySettings: View {
                                     set: { state.setMin($0, for: row.stableKey) }),
                                           formatter: minLevelFormatter,
                                           unit: "%",
-                                          help: "家庭滑条 0 时的亮度；负数 = 滑条底部的缓冲。iPad 扩展屏建议 20 起。",
+                                          help: "家庭滑条 0 时的亮度；负数 = 提前降亮度（家庭 100 仍对应最高亮度）。iPad 扩展屏建议 20 起。",
                                           fieldWidth: 55)
                                     .disabled(!(state.follows[row.stableKey] ?? true))
                                     .opacity((state.follows[row.stableKey] ?? true) ? 1 : 0.4)

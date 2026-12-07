@@ -314,12 +314,11 @@ final class HADisplayBridge {
         d.stableKey.hasPrefix(virtualKeyPrefix) || d.stableKey.hasPrefix(builtinKeyPrefix)
     }
 
-    /// 家庭 App 百分比 → 该屏目标 DDC 百分比：`min + p·(max-min)/100`。
-    /// 家庭 0 → min（最低亮度）；家庭 100 → max（最高亮度）。
-    /// 家庭百分比 → 该屏 DDC 百分比，结果夹紧 0~hi（DDC 不接受负值）。
-    /// 下限 ≥ 0：线性插值 `lo + p·(hi-lo)/100`（家庭 0 → lo）。
-    /// 下限 < 0：负数段是「低于 0」的缓冲，滑条先走完缓冲才落到真正的 0——
-    /// `(p+lo)·hi/(100+lo)`。例：lo=-10 时家庭 10 恰好 → 0，家庭 100 → hi 不变。
+    /// 家庭 App 百分比 → 该屏目标 DDC 百分比。
+    /// 下限 ≥ 0：线性插值 `lo + p·(hi-lo)/100`（家庭 0 → lo，家庭 100 → hi）。
+    /// 下限 < 0：`输出 = (p+lo)·hi/(100+lo)` 夹紧 0~hi——负下限把整条曲线沿滑条下移，
+    /// 家庭 0~|lo| 全落 0（滑下来提前降到 0），家庭 100 仍精确对应上限 hi。
+    /// 例：lo=-10 时家庭 10 → 0、家庭 5 → 0、家庭 50 → ≈44、家庭 100 → hi。
     static func ddcPercent(fromHAPercent p: Int, minLevel m: Int, maxLevel M: Int) -> Int {
         let lo = min(m, M), hi = max(m, M)
         let clampedP = Double(min(100, max(0, p)))
@@ -333,7 +332,8 @@ final class HADisplayBridge {
     }
 
     /// 该屏 DDC 百分比 → 家庭 App 百分比（反算，用于状态上报）。
-    /// 与 ddcPercent(fromHAPercent:) 互逆：下限 < 0 时 DDC 0 反算出滑条 |下限| 位置。
+    /// 与 ddcPercent(fromHAPercent:) 互逆：下限 < 0 时 DDC 0~|lo| 段正向都落 0，
+    /// 反算取该段上边界（DDC 0 → 家庭 |lo|）。
     static func haPercent(fromDDCPercent d: Int, minLevel m: Int, maxLevel M: Int) -> Int {
         let lo = min(m, M), hi = max(m, M)
         guard hi > lo else { return d >= hi ? 100 : 0 }
