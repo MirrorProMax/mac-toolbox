@@ -1,9 +1,11 @@
 import SwiftUI
 import AppKit
 
-/// #01-2 设置页底部的「App 模式记录」列表：呈现所有已记录窗口模式的 App。
-/// - 枚举只有「窄 / 宽」两值；未记录的 App 一律按默认宽模式处理（无缺省值）。
-/// - 行内 Picker 可直接改写模式；行尾减号删除记录（删除即回落宽模式）。
+/// #01-2 设置页底部的「App 模式记录」列表：统一管理所有已记录的 App 状态。
+/// - 三态枚举：宽 / 窄 / 忽略（2026-12-07，吸收原「例外 App」列表的 skipReset）；
+///   未记录的 App 一律按默认宽模式处理（无缺省值）。
+/// - 行内 Picker 可直接改写三态；行尾减号删除记录（删除即回落宽模式）。
+/// - 忽略态 = 复位（#01-2）与激活对齐（#01-3）都不介入。
 /// - 手动添加走「添加 App」菜单（运行中的常规 App）或「选择 App…」（NSOpenPanel），
 ///   新记录默认宽模式。模式记忆本身由复位按钮自动维护，手动增删是低频兜底。
 struct AppModeListSection: View {
@@ -31,7 +33,7 @@ final class AppModeListModel: ObservableObject {
     static let shared = AppModeListModel()
     struct Entry {
         let bundleID: String
-        let mode: WindowMode
+        let record: AppModeRecord
     }
     @Published private(set) var entries: [Entry] = []
     private var observer: NSObjectProtocol?
@@ -50,22 +52,22 @@ final class AppModeListModel: ObservableObject {
 
     func refresh() {
         entries = Preferences.allWindowModes().map {
-            Entry(bundleID: $0.bundleID, mode: $0.mode)
+            Entry(bundleID: $0.bundleID, record: $0.record)
         }
     }
 }
 
 // MARK: - 单行
 
-/// 一条模式记录：图标 + 名称 + 模式 Picker（宽/窄）+ 删除。
+/// 一条模式记录：图标 + 名称 + 三态 Picker（宽/窄/忽略）+ 删除。
 /// 每行独立 View，Picker 直接读写 `Preferences`，无需经过列表模型。
 private struct AppModeRow: View {
     let bundleID: String
 
-    private var mode: Binding<WindowMode> {
+    private var record: Binding<AppModeRecord> {
         Binding(
-            get: { Preferences.windowMode(for: bundleID) },
-            set: { Preferences.setWindowMode($0, for: bundleID) })
+            get: { Preferences.appModeRecord(for: bundleID) },
+            set: { Preferences.setAppModeRecord($0, for: bundleID) })
     }
 
     /// App 显示名与图标：按 bundleID 反查；查不到（已卸载）时退化为 bundleID 本身。
@@ -90,9 +92,10 @@ private struct AppModeRow: View {
                 .lineLimit(1).truncationMode(.tail)
                 .help(bundleID)
             Spacer(minLength: 12)
-            Picker("", selection: mode) {
-                Text("宽").tag(WindowMode.wide)
-                Text("窄").tag(WindowMode.narrow)
+            Picker("", selection: record) {
+                Text("宽").tag(AppModeRecord.wide)
+                Text("窄").tag(AppModeRecord.narrow)
+                Text("忽略").tag(AppModeRecord.ignored)
             }
             .labelsHidden()
             .pickerStyle(.segmented)
@@ -140,7 +143,7 @@ private struct AppModeAddMenu: View {
         } label: {
             Label("添加 App（默认宽模式）", systemImage: "plus")
         }
-        .help("手动补一条模式记录；一般不需要，复位按钮会自动记忆")
+        .help("手动补一条记录；要忽略某个 App 就在行内切「忽略」。一般不需要，复位按钮会自动记忆")
     }
 
     private func add(bundleID: String) {

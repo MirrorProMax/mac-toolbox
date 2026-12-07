@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// #02-5 接入 Home Assistant 的设置面板。MQTT 桥在 HADisplayBridge。
+/// #02-4 接入 Home Assistant 的设置面板。MQTT 桥在 HADisplayBridge。
 /// 命令行 swiftc 下 `@State` 宏插件不可用，统一用 ObservableObject。
 private final class HADisplaySettingsState: ObservableObject {
     /// 映射列表行：在线显示器 + 配置过但当前不在线的显示器（名字取缓存）。

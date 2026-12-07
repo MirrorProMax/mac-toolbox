@@ -59,4 +59,10 @@ final class IgnoredAppsStore: ObservableObject {
     private func persist() {
         Preferences.setIgnoredApps(apps)
     }
+
+    /// 整表替换（迁移等批量操作用），显式写盘并通知列表视图。
+    func replaceAll(_ newApps: [IgnoredApp]) {
+        apps = newApps
+        persist()
+    }
 }

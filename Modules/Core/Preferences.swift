@@ -24,14 +24,14 @@ enum Preferences {
     static let portraitAdaptiveKey = "portraitAdaptive"
     /// 亮度控制（#02-1）开关：决定亮度键接管与亮度菜单项是否生效。
     static let brightnessEnabledKey = "brightnessEnabled"
-    /// 音量控制（#02-3）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
+    /// 音量控制（#02-2）开关：决定音量 / 静音键接管、HomePod 恢复与音量菜单项是否生效。
     static let volumeEnabledKey = "volumeEnabled"
     /// 推出键锁屏（#06）开关：决定是否监听 K380 等外接键盘的推出键长按。
     static let ejectLockEnabledKey = "ejectLockEnabled"
     /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
     static let ejectLockHoldKey = "ejectLockHoldMs"
-    // MARK: 接入 Home Assistant（#02-5）
-    /// #02-5 接入 Home Assistant 总开关：决定 MQTT 桥、Discovery 注册与命令监听是否运行。
+    // MARK: 接入 Home Assistant（#02-4）
+    /// #02-4 接入 Home Assistant 总开关：决定 MQTT 桥、Discovery 注册与命令监听是否运行。
     static let haEnabledKey = "haDisplayEnabled"
     /// MQTT broker 地址 / 端口（默认 1883，范围 1~65535）。
     static let haHostKey = "haBrokerHost"
@@ -45,7 +45,7 @@ enum Preferences {
     static let haKeepAwakeKey = "haKeepMacAwake"
     /// 显示器名缓存（stableKey → 最近一次在线时的名字）：断开后设置列表仍显示该屏。
     static let haDisplayNamesKey = "haDisplayNames"
-    /// #02-6 解锁自动 Sidecar（默认开）：解锁 / 唤醒且无外接显示器时自动连 iPad。
+    /// #02-5 解锁自动 Sidecar（默认开）：解锁 / 唤醒且无外接显示器时自动连 iPad。
     static let sidecarAutoConnectEnabledKey = "sidecarAutoConnectEnabled"
     /// HA 里出现的设备名（MQTT Discovery device.name）；空/未设 = 默认「显示器」。
     static let haDeviceNameKey = "haDeviceName"
@@ -273,9 +273,9 @@ enum Preferences {
         NotificationCenter.default.post(name: .toolboxEjectLockDidChange, object: nil)
     }
 
-    // MARK: 接入 Home Assistant（#02-5）
+    // MARK: 接入 Home Assistant（#02-4）
 
-    /// #02-5 总开关（默认关闭）。
+    /// #02-4 总开关（默认关闭）。
     static var haEnabled: Bool {
         guard UserDefaults.standard.object(forKey: haEnabledKey) != nil else { return false }
         return UserDefaults.standard.bool(forKey: haEnabledKey)
@@ -378,7 +378,7 @@ enum Preferences {
         UserDefaults.standard.set(dict, forKey: haDisplayNamesKey)
     }
 
-    /// #02-6 解锁自动 Sidecar 开关（默认开；键未写入过按默认处理）。
+    /// #02-5 解锁自动 Sidecar 开关（默认开；键未写入过按默认处理）。
     static var sidecarAutoConnectEnabled: Bool {
         guard UserDefaults.standard.object(forKey: sidecarAutoConnectEnabledKey) != nil else { return true }
         return UserDefaults.standard.bool(forKey: sidecarAutoConnectEnabledKey)
@@ -412,7 +412,7 @@ enum Preferences {
         notifyHAConfigChanged()
     }
 
-    /// #02-5 任一配置变化统一走这里：写 UserDefaults + 发通知，桥据此重连 / 停止。
+    /// #02-4 任一配置变化统一走这里：写 UserDefaults + 发通知，桥据此重连 / 停止。
     static func notifyHAConfigChanged() {
         NotificationCenter.default.post(name: .toolboxHADisplayDidChange, object: nil)
     }
@@ -621,6 +621,16 @@ enum WindowMode: Int {
     case narrow = 1
 }
 
+/// App 模式记录的三态（#01-2 设置页「App 模式记录」列表，2026-12-07）。
+/// 存储沿用 `windowMode.<bundleID>` 键：0/1 与旧 WindowMode 值完全兼容，2 = 忽略。
+/// 忽略态 = 复位（#01-2）与激活对齐（#01-3）都不介入；例外列表的 skipReset 已迁移至此。
+/// - Note: rawValue 已有持久化值，不可改动。
+enum AppModeRecord: Int {
+    case wide = 0
+    case narrow = 1
+    case ignored = 2
+}
+
 /// 触控板反馈的「强度」档位。
 /// - Note: Apple 的 `NSHapticFeedbackManager` **没有强度参数**，`perform(_:performanceTime:)`
 ///   只有 3 种 `FeedbackPattern`（`generic` / `alignment` / `levelChange`），实际力度由系统
@@ -663,15 +673,33 @@ extension Preferences {
         NotificationCenter.default.post(name: .toolboxWindowModeDidChange, object: nil)
     }
 
-    /// 所有已记录窗口模式的 App（设置页列表用），按 bundleID 排序。
+    /// 读取某 App 的三态模式记录；未记录时返回 nil（调用方回落宽模式 / 面积规则）。
+    /// 判定语义：有记录 → 记录说了算（忽略态跳过，宽 / 窄态豁免面积规则）；无记录 → 面积规则。
+    static func appModeRecordIfPresent(for bundleID: String) -> AppModeRecord? {
+        guard UserDefaults.standard.object(forKey: modeKey(for: bundleID)) != nil else { return nil }
+        return AppModeRecord(rawValue: UserDefaults.standard.integer(forKey: modeKey(for: bundleID)))
+    }
+
+    /// 读取某 App 的三态模式记录（无记录按宽，无缺省值）。
+    static func appModeRecord(for bundleID: String) -> AppModeRecord {
+        appModeRecordIfPresent(for: bundleID) ?? .wide
+    }
+
+    /// 写入某 App 的三态模式记录（设置页列表用）。
+    static func setAppModeRecord(_ record: AppModeRecord, for bundleID: String) {
+        UserDefaults.standard.set(record.rawValue, forKey: modeKey(for: bundleID))
+        NotificationCenter.default.post(name: .toolboxWindowModeDidChange, object: nil)
+    }
+
+    /// 所有已记录模式 / 忽略状态的 App（设置页列表用），按 bundleID 排序。
     /// 只有显式写过的键才出现；未记录的 App 一律按默认宽模式处理（无缺省值）。
-    static func allWindowModes() -> [(bundleID: String, mode: WindowMode)] {
+    static func allWindowModes() -> [(bundleID: String, record: AppModeRecord)] {
         let prefix = "windowMode."
-        var out: [(bundleID: String, mode: WindowMode)] = []
+        var out: [(bundleID: String, record: AppModeRecord)] = []
         for (key, value) in UserDefaults.standard.dictionaryRepresentation()
         where key.hasPrefix(prefix) {
-            guard let raw = value as? Int, let mode = WindowMode(rawValue: raw) else { continue }
-            out.append((String(key.dropFirst(prefix.count)), mode))
+            guard let raw = value as? Int, let record = AppModeRecord(rawValue: raw) else { continue }
+            out.append((String(key.dropFirst(prefix.count)), record))
         }
         return out.sorted { $0.bundleID < $1.bundleID }
     }
@@ -680,6 +708,23 @@ extension Preferences {
     static func removeWindowMode(for bundleID: String) {
         UserDefaults.standard.removeObject(forKey: modeKey(for: bundleID))
         NotificationCenter.default.post(name: .toolboxWindowModeDidChange, object: nil)
+    }
+
+    /// 一次性迁移（2026-12-07）：旧「例外 App」列表里勾了「复位」的条目并入三态模式记录
+    /// （忽略态），并清掉条目的 skipReset——例外列表从此只服务 #01-1 自适应居中，
+    /// 复位的忽略统一由「App 模式记录」管理。仅执行一次（键 appModeRecordMigrationDone）。
+    static func migrateSkipResetToAppModeRecords() {
+        guard UserDefaults.standard.object(forKey: "appModeRecordMigrationDone") == nil else { return }
+        var apps = IgnoredAppsStore.shared.apps
+        for app in apps where app.skipReset {
+            setAppModeRecord(.ignored, for: app.bundleID)
+        }
+        apps = apps.map { a -> IgnoredApp in
+            var copy = a; copy.skipReset = false; return copy
+        }
+        apps.removeAll { !$0.skipAdaptiveCenter && !$0.skipReset }
+        IgnoredAppsStore.shared.replaceAll(apps)
+        UserDefaults.standard.set(true, forKey: "appModeRecordMigrationDone")
     }
 
     // MARK: - 各 App 在指定模式下「系统实际呈现」的有效布局

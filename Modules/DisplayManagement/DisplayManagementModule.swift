@@ -3,10 +3,10 @@ import SwiftUI
 
 /// #02 显示器管理：合并原「亮度控制」(#03)、「音量控制」(#04)、「接入 Home Assistant」(#05)。
 /// 能力：菜单 + 设置 + 生命周期。
-/// 子功能编号只在源码 / 文档里区分：#02-1 亮度控制、#02-3 音量控制、
-/// #02-4 HomePod 自动切回、#02-5 接入 Home Assistant、#02-6 解锁自动 Sidecar；
+/// 子功能编号只在源码 / 文档里区分：#02-1 亮度控制、#02-2 音量控制、
+/// #02-3 HomePod 自动切回、#02-4 接入 Home Assistant、#02-5 解锁自动 Sidecar；
 /// UI 不显示子编号。
-/// （#02-2 家庭灯亮度跟随已移除，编号不复用，避免历史引用错位。）
+/// （2026-12-07 编号紧凑重排：#02-2 家庭灯亮度跟随移除后，原 3/4/5/6 顺次前移为 2/3/4/5。）
 final class DisplayManagementModule: ToolboxModule {
     let code = "02"
     let name = "显示器管理"
@@ -95,11 +95,11 @@ private struct DisplayManagementSettings: View {
             BrightnessSettings()
                 .tabItem { Label("1. 亮度", systemImage: "sun.max") }.tag(0)
             VolumeSettings()
-                .tabItem { Label("3. 音量", systemImage: "speaker.wave.2") }.tag(1)
+                .tabItem { Label("2. 音量", systemImage: "speaker.wave.2") }.tag(1)
             HADisplaySettings()
-                .tabItem { Label("5. 接入 Home Assistant", systemImage: "house") }.tag(2)
+                .tabItem { Label("4. 接入 Home Assistant", systemImage: "house") }.tag(2)
             SidecarAutoConnectSettings()
-                .tabItem { Label("6. Sidecar", systemImage: "ipad.and.arrow.forward") }.tag(3)
+                .tabItem { Label("5. Sidecar", systemImage: "ipad.and.arrow.forward") }.tag(3)
         }
         .frame(minHeight: 560)
     }

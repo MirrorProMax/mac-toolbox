@@ -31,6 +31,9 @@ final class WindowManagementModule: ToolboxModule {
 
     let lifecycleSpec: LifecycleSpec? = LifecycleSpec(
         start: {
+            // 旧例外列表的 skipReset 迁移为三态记录的忽略态（仅一次），必须在任何
+            // 门禁读取记录之前完成。
+            Preferences.migrateSkipResetToAppModeRecords()
             AdaptiveCenterManager.shared.setEnabled(Preferences.adaptiveCenter)
             ReopenRealignment.shared.setEnabled(Preferences.reopenRealign)
         },

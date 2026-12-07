@@ -38,7 +38,8 @@ struct WindowResetSettings: View {
                 NumberRow("忽略复位的窗口面积", value: $ignoreResetArea,
                           formatter: areaFormatter, unit: "pt²",
                           help: "小于此面积的窗口不复位。0 = 不限制。" + settingsUnitNote)
-                IgnoredAppsSection(feature: .reset)
+                // 忽略某个 App 不再在这里勾选：统一在下方「App 模式记录」里选「忽略」
+                //（2026-12-07 三态化，旧例外列表的 skipReset 已迁移）。
             } header: {
                 Text("复位规则")
             }

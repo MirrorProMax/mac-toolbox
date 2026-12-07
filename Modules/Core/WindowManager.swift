@@ -57,11 +57,11 @@ struct WindowManager {
         AXUIElementGetPid(window, &pid)
         let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
 
-        // 「例外 App」优先：在复位例外列表里的 App 不参与复位，不再叠加面积规则。
-        // 未列出的 App 才看面积：宽×高不超过「忽略复位的窗口面积」的窗口不复位，
-        // 位置由用户自己摆，点菜单栏图标也不该把它拉成大窗口或切换宽 / 窄模式。
-        if let rule = Preferences.ignoredApp(for: bundleID) {
-            guard !rule.skipReset else { return }
+        // 三态模式记录统一管理（2026-12-07 起替代旧例外列表的 skipReset）：
+        // 有记录 → 记录说了算（忽略态直接跳过；宽 / 窄态豁免面积规则）；
+        // 无记录 → 面积规则照旧。
+        if let record = Preferences.appModeRecordIfPresent(for: bundleID) {
+            guard record != .ignored else { return }
         } else {
             guard !isIgnoredByArea(frame, for: .reset) else { return }
         }

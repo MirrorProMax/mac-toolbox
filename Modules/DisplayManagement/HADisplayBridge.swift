@@ -3,7 +3,7 @@ import Foundation
 import AppKit
 import Darwin
 
-/// #02-5 接入 Home Assistant：Home Assistant ↔ 工具箱的 MQTT 桥。
+/// #02-4 接入 Home Assistant：Home Assistant ↔ 工具箱的 MQTT 桥。
 ///
 /// 链路：Siri(HomePod) → Apple 家庭 App → HA（HomeKit Bridge 集成）→ MQTT broker → 本桥 → 本机执行。
 /// HomePod 不需要直接连显示器：命令始终落在 Mac 上，显示器跟着 Mac 联动。

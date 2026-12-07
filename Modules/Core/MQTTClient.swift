@@ -2,7 +2,7 @@ import Foundation
 import Network
 
 /// 轻量 MQTT 3.1.1 客户端（仅 QoS 0），基于 Network.framework，零第三方依赖。
-/// 为 #02-5 接入 Home Assistant 设计：局域网单 broker、明文 TCP、
+/// 为 #02-4 接入 Home Assistant 设计：局域网单 broker、明文 TCP、
 /// 自动重连（指数退避至多 60s）、keepalive 心跳。
 ///
 /// 不实现 QoS 1/2、TLS、通配符解析——HA 桥只需要「发布状态 + 订阅命令」，

@@ -22,7 +22,7 @@ App/                  宿主层（稳定，新增功能时无需改动）
 Modules/              功能模块，每个目录自带 manifest.json
   Core/                公共基础（配置、窗口操作、忽略列表、通知、设置公共 UI、DDC/按键/音频/MQTT 共享引擎），始终编译
   WindowManagement/    #01 窗口管理（#01-1 自适应居中 + #01-2 复位窗口，含独立复位图标）
-  DisplayManagement/   #02 显示器管理（#02-1 亮度 + #02-3 音量 + #02-4 HomePod 恢复 + #02-5 接入 Home Assistant）
+  DisplayManagement/   #02 显示器管理（#02-1 亮度 + #02-2 音量 + #02-3 HomePod 恢复 + #02-4 接入 Home Assistant）
   MacExitLock/         #03 退出锁
   PDFWidthAligner/     #04 PDF 宽度对齐
   SafariImageSaver/    #05 Safari 图片保存
@@ -34,7 +34,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 - **打包时选模块**：`./build.sh --modules 01,03` 就得到只含窗口管理与退出锁的 App。
 - **新增功能 = 加模块**：建一个 `Modules/<名字>/`，写 `manifest.json`，让模块类声明能力与实现入口，App 层代码零改动。
-- **共用代码放 Core**：配置、忽略列表、窗口操作工具、以及 DDC/CI 显示控制、按键引擎、音频监听、MQTT 客户端都在 `Modules/Core/`，任何编号组合都能独立编译。#02-1 与 #02-3 共用这套引擎，但各自有独立开关、菜单和设置，未启用的那一路按键放行给系统。
+- **共用代码放 Core**：配置、忽略列表、窗口操作工具、以及 DDC/CI 显示控制、按键引擎、音频监听、MQTT 客户端都在 `Modules/Core/`，任何编号组合都能独立编译。#02-1 与 #02-2 共用这套引擎，但各自有独立开关、菜单和设置，未启用的那一路按键放行给系统。
 
 ## 能力体系：模块如何参与 App
 
@@ -78,23 +78,23 @@ Modules/              功能模块，每个目录自带 manifest.json
 | #01-1 | 自适应居中 | `Modules/WindowManagement` |
 | #01-2 | 复位窗口 | `Modules/WindowManagement` |
 | #02-1 | 亮度控制 | `Modules/DisplayManagement` |
-| #02-3 | 音量控制 | `Modules/DisplayManagement` |
-| #02-4 | HomePod 自动切回 | `Modules/DisplayManagement` |
-| #02-5 | 接入 Home Assistant | `Modules/DisplayManagement` |
+| #02-2 | 音量控制 | `Modules/DisplayManagement` |
+| #02-3 | HomePod 自动切回 | `Modules/DisplayManagement` |
+| #02-4 | 接入 Home Assistant | `Modules/DisplayManagement` |
 
 新增子功能时沿用同一规则：主编号是模块，子编号从 1 起按顺序排，菜单里各自成段、设置面板里作为带编号的 GroupBox 或标签页。
 
 #01 菜单里「自适应居中」「复位窗口」各带独立开关：复位窗口的开关控制菜单栏上那个独立的复位按钮是否显示——复位动作本身就在菜单栏上完成，菜单里不重复放按钮；自适应居中开关只控制后台监听。两处开关与设置标签页里的 Toggle 同步。
 
-#02 四个子功能共用同一个模块编号：#02-1 管亮度键接管与平滑渐变，#02-3 管音量 / 静音键与 HomePod 自动切回，#02-5 是 MQTT 桥总开关。关掉其中一个不影响另一个；未启用的按键通道放行给系统。设置窗口用三个标签页分别呈现亮度、音量（含 #02-4）和接入 Home Assistant。（原 #02-2 家庭灯亮度跟随已移除，编号不复用。）
+#02 四个子功能共用同一个模块编号：#02-1 管亮度键接管与平滑渐变，#02-2 管音量 / 静音键与 HomePod 自动切回，#02-4 是 MQTT 桥总开关。关掉其中一个不影响另一个；未启用的按键通道放行给系统。设置窗口用三个标签页分别呈现亮度、音量（含 #02-3）和接入 Home Assistant。（原「家庭灯亮度跟随」已移除，2026-12-07 子编号紧凑重排：原 3/4/5/6 → 2/3/4/5。）
 
-**#02-5 接入 Home Assistant**：通过 MQTT 把当前外接显示器接入 Home Assistant，经 HA 的「HomeKit Bridge」集成进入 Apple 家庭 App / Siri。MQTT Discovery 自动注册两个实体：亮度（DDC 0x10）与音量（DDC 0x62），家庭 App 里均为滑条。HA 的 number 域进不了 HomeKit 桥，light 亮度滑条是唯一滑条形态。**睡眠/唤醒并入亮度滑条**：调到 0 = 显示器息屏，从 0 调到 1~100 = 唤醒一次（向 Mac 注入用户活动，显示器跟着点亮）并写入亮度，非零之间调整 = 只调光。DDC 电源码 0xD6 不可靠（息屏后停止应答），不作唤醒通道。桥运行时可挂「阻止 Mac 睡眠」断言，息屏期间命令仍能送达。MQTT 客户端为自研实现（QoS 0、自动重连、keepalive），保持零第三方依赖。设置里填 **MQTT broker 地址与端口 1883**（8123 是 HA 网页端口）+ broker 账号，HA 侧装 Mosquitto broker + HomeKit Bridge（勾选 light 域）即可用。
+**#02-4 接入 Home Assistant**：通过 MQTT 把当前外接显示器接入 Home Assistant，经 HA 的「HomeKit Bridge」集成进入 Apple 家庭 App / Siri。MQTT Discovery 自动注册两个实体：亮度（DDC 0x10）与音量（DDC 0x62），家庭 App 里均为滑条。HA 的 number 域进不了 HomeKit 桥，light 亮度滑条是唯一滑条形态。**睡眠/唤醒并入亮度滑条**：调到 0 = 显示器息屏，从 0 调到 1~100 = 唤醒一次（向 Mac 注入用户活动，显示器跟着点亮）并写入亮度，非零之间调整 = 只调光。DDC 电源码 0xD6 不可靠（息屏后停止应答），不作唤醒通道。桥运行时可挂「阻止 Mac 睡眠」断言，息屏期间命令仍能送达。MQTT 客户端为自研实现（QoS 0、自动重连、keepalive），保持零第三方依赖。设置里填 **MQTT broker 地址与端口 1883**（8123 是 HA 网页端口）+ broker 账号，HA 侧装 Mosquitto broker + HomeKit Bridge（勾选 light 域）即可用。
 
 **双向同步**：不仅家庭 App 能控制显示器，用键盘改显示器亮度 / 音量时也会回传到 HA，家庭 App 的滑条跟着变。上报用实际 DDC 值换算的百分比（不是 16 档档位），只在亮度平滑收敛后发一次、200ms 防抖 + 值去重，空闲零开销、按住键连发不刷屏。
 
 #06 推出键锁屏：长按罗技 K380 等外接键盘的推出 / Eject 键（默认 1 秒）即锁屏，时长可在设置里调整（200~10000 毫秒），按住不放只锁一次、短按不锁。自带独立 HID 监听，`--modules 06` 单独打包即可使用。锁屏优先调用 `login.framework` 的 `SACLockScreenImmediate`（动态查找，缺失回退 ⌘⌃Q，回退需辅助功能）。
 
-#07 解锁连 HomePod：系统解锁或唤醒后自动把默认音频输出切到选定的 HomePod（1~5 秒内重试，等 AirPlay 设备出现在设备列表；菜单与设置可从当前可见的 HomePod 中选目标，默认任意。另可配置触发 App 列表：前台切到列表里的 App（如「音乐」）时自动切到目标输出，按 Bundle ID 匹配）。与 #02-4 的「掉线自动切回」语义不同——解锁时无条件接管，其余时刻仍由 #02-4 按恢复语义处理。复用 Core 的 `AudioMonitor` 切换实现，不需要任何额外权限。
+#07 解锁连 HomePod：系统解锁或唤醒后自动把默认音频输出切到选定的 HomePod（1~5 秒内重试，等 AirPlay 设备出现在设备列表；菜单与设置可从当前可见的 HomePod 中选目标，默认任意。另可配置触发 App 列表：前台切到列表里的 App（如「音乐」）时自动切到目标输出，按 Bundle ID 匹配）。与 #02-3 的「掉线自动切回」语义不同——解锁时无条件接管，其余时刻仍由 #02-3 按恢复语义处理。复用 Core 的 `AudioMonitor` 切换实现，不需要任何额外权限。
 
 **设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 #01~#06 的面板只放各自模块的「是否启用」开关与业务参数（#01 / #02 内部用标签页再分子功能）。新增模块时，App 层设置无需新增任何项目。
 
@@ -138,9 +138,9 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 
 ## 权限与隐私
 
-- 需要辅助功能权限：#01-1 自适应居中、#01-2 复位、#02-1 亮度控制（亮度键）、#02-3 音量控制（音量键）、#03 退出锁（拦截 ⌘Q）。#06 推出键锁屏的监听不需要辅助功能；仅当系统锁屏 API 不可用、回退到 ⌘⌃Q 时才需要。#07 解锁连 HomePod 走 CoreAudio，不需要辅助功能。
+- 需要辅助功能权限：#01-1 自适应居中、#01-2 复位、#02-1 亮度控制（亮度键）、#02-2 音量控制（音量键）、#03 退出锁（拦截 ⌘Q）。#06 推出键锁屏的监听不需要辅助功能；仅当系统锁屏 API 不可用、回退到 ⌘⌃Q 时才需要。#07 解锁连 HomePod 走 CoreAudio，不需要辅助功能。
 - #05 Safari 扩展已内嵌在工具箱里，需在 Safari 设置中启用一次（首次勾「允许未签名扩展」）；#04 PDF 宽度对齐用原生 PDFKit 实现，已编译进 App，**无需 Python / PyMuPDF 等任何外部依赖**。
-- 除 #02-5 会连接局域网内用户自配的 MQTT broker 外，其余模块默认不联网、不上传数据；偏好只存本机 `UserDefaults`。各模块隐私说明见其 README。
+- 除 #02-4 会连接局域网内用户自配的 MQTT broker 外，其余模块默认不联网、不上传数据；偏好只存本机 `UserDefaults`。各模块隐私说明见其 README。
 
 ## 开源前须知
 

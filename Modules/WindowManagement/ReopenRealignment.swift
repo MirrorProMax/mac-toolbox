@@ -128,10 +128,11 @@ final class ReopenRealignment {
             return
         }
 
-        // 与 #01-2 点击复位同一套门禁：例外 App（skipReset）直接跳过；
-        // 未列入列表的 App 才看面积阈值。指针按住（用户正在操作）不插手。
-        if let rule = Preferences.ignoredApp(for: bundleID) {
-            guard !rule.skipReset else { return }
+        // 三态模式记录统一管理（2026-12-07 起替代旧例外列表的 skipReset）：
+        // 有记录 → 记录说了算（忽略态直接跳过；宽 / 窄态豁免面积规则）；
+        // 无记录 → 面积规则照旧。指针按住（用户正在操作）不插手。
+        if let record = Preferences.appModeRecordIfPresent(for: bundleID) {
+            guard record != .ignored else { return }
         } else {
             guard !WindowManager.isIgnoredByArea(frame, for: .reset) else { return }
         }

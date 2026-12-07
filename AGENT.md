@@ -13,21 +13,21 @@
 - **⚠️ 多能力查询**：`OptionSet.contains([.a, .b])` 要求「同时具备 a 和 b」，不是「任一」。`ModuleRegistry.modules(with:)` 内部统一用交集非空判断，单值和多值传入都正确；不要在别处直接用 `contains` 传多值。
 - **⚠️ 未授权时禁止轮询 Accessibility（硬性红线）**：macOS 15 对「未授权却访问其他 App 窗口」的反应是弹「设备控制和数据访问」对话框。任何高频（按帧 / 100ms 级）调用 `AXUIElement*` 的运行时，必须在 `AXIsProcessTrusted()` 为 false 时**完全不碰 AX API**，只保留一个 ≤1s 的 `AXIsProcessTrusted()` 状态探测，授权后再启动真正的轮询。启动与轮询过程中一律不调 `AXIsProcessTrustedWithOptions(prompt: true)`，授权框只由用户显式点击（设置里的「去授权」按钮 / 打开功能开关）触发并节流。违反这条会出现「点拒绝 → 一个轮询周期后再次弹窗」的无限刷屏。
 - **新增功能 = 加模块**：建目录 + `manifest.json` + 实现 `ToolboxModule` 的类（声明 `capabilities` 并提供对应 spec）。禁止为新增功能修改 `App/` 宿主代码；禁止在宿主里硬编码功能编号或类名。新增能力时先在 `ModuleCapabilities` 加一项，再在宿主侧补 consumer。
-- **功能编号**写在模块的 `manifest.json` 和模块类的 `code` 属性里（纯数字，如 `01`）；菜单与设置统一显示协议给出的 `displayCode`（带 # 前缀，如 `#01`）。#01–#06 已分配（#02-2、#07 已移除，编号不复用），新增从 #08 顺延。模块内并列的独立功能用**子功能编号**（`#01-1`、`#02-3` 等），只在源码与文档里区分，UI 不显示子编号（菜单 / 设置只显示主编号 `#01` / `#02`），不影响 `code` / 排序 / 偏好键。
+- **功能编号**写在模块的 `manifest.json` 和模块类的 `code` 属性里（纯数字，如 `01`）；菜单与设置统一显示协议给出的 `displayCode`（带 # 前缀，如 `#01`）。#01–#06 已分配（#07 已移除，主编号不复用），新增从 #08 顺延。模块内并列的独立功能用**子功能编号**（`#01-1`、`#02-2` 等），只在源码与文档里区分，UI 不显示子编号（菜单 / 设置只显示主编号 `#01` / `#02`），不影响 `code` / 排序 / 偏好键。子功能移除后**编号紧凑重排**（2026-12-07 用户决定，推翻此前「子编号不复用」约定）。
 - 文件类功能实现 `App/FileFeature.swift` 的 `FileFeature` 协议，在所属模块的 `FileHandlingSpec` 中提供，拖放容器自动列出。
 - **Safari 扩展内嵌**：`#05` 的 `.appex` 由 `build.sh` 编译后塞进 `Contents/PlugIns/`，工具箱自身即容器 App。签名分层：扩展 ad-hoc（Safari「允许未签名扩展」识别），容器用固定自签名证书。**容器绝对不能带 `com.apple.developer.web-extension` entitlement**——那是受限 entitlement，自签名带上会被系统拒绝启动（Launch failed 163）；本地开发靠 Safari 开发者设置里的「允许未签名扩展」开关，无需 Apple 开发者账号。选择性打包不含 `05` 时不内嵌。
 - **跨模块共用代码必须放 `Modules/Core/`**（如窗口操作 `WindowManager`、配置 `Preferences`、设置面板公共 UI `SettingsUI.swift`、菜单项工厂 `MenuItemFactory.swift`、DDC/按键/音频引擎 `DDCController` / `KeyMonitor` / `NativeLevel` / `AudioMonitor` / `MediaLevelService`）。禁止在 feature 模块间直接互相引用，否则选择性打包会编译失败。新增设置面板前先看 `SettingsUI.swift` 是否已有可复用组件（`NumberRow` / `PermissionStatusView` / `integerFormatter` / `settingsUnitNote`）。
-- **多路功能共用一套引擎时，用 Core 的运行时服务按偏好开关隔离**：`MediaLevelService` 让 #02-1 亮度与 #02-3 音量共用 DDC/按键引擎；#02 模块一次 `start(brightnessAvailable: true, volumeAvailable: true)` 登记两条通道，再由各自 Preferences 开关决定是否接管对应键。未启用的通道放行给系统。新增同类拆分功能照此模式。
+- **多路功能共用一套引擎时，用 Core 的运行时服务按偏好开关隔离**：`MediaLevelService` 让 #02-1 亮度与 #02-2 音量共用 DDC/按键引擎；#02 模块一次 `start(brightnessAvailable: true, volumeAvailable: true)` 登记两条通道，再由各自 Preferences 开关决定是否接管对应键。未启用的通道放行给系统。新增同类拆分功能照此模式。
 - **每个模块目录都有自己的 `AGENT.md`**：进入某个模块前必须先读它，里面写清了该模块的编号、能力/spec、源文件职责、偏好键、核心算法、踩坑与验证方式。本文件只讲跨模块通用约定，模块细节以各自的 `AGENT.md` 为准。
 - 当前模块：
   - `Modules/Core/` — 公共基础（配置、窗口操作、忽略列表、通知、设置 UI、菜单工厂、DDC/按键/音频共享引擎），始终编译
   - `Modules/WindowManagement/`（#01）— 窗口管理：#01-1 自适应居中 + #01-2 复位窗口 + #01-3 激活对齐，复合模块（独立图标由宿主按 `.statusItem` 能力统一管理）
-  - `Modules/DisplayManagement/`（#02）— 显示器管理：#02-1 亮度、#02-3 音量、#02-4 HomePod 恢复、#02-5 接入 Home Assistant（MQTT，含睡眠/唤醒）、#02-6 解锁自动 Sidecar（无外接屏时自动连 iPad，SidecarCore 私有框架动态调用）；#02-2 家庭灯跟随已移除，编号不复用
+  - `Modules/DisplayManagement/`（#02）— 显示器管理：#02-1 亮度、#02-2 音量、#02-3 HomePod 恢复、#02-4 接入 Home Assistant（MQTT，含睡眠/唤醒）、#02-5 解锁自动 Sidecar（无外接屏时自动连 iPad，SidecarCore 私有框架动态调用）；#02-2 家庭灯跟随已移除，2026-12-07 编号紧凑重排（原 3/4/5/6 → 2/3/4/5）
   - `Modules/MacExitLock/`（#03）— 退出锁（拦截 ⌘Q）
   - `Modules/PDFWidthAligner/`（#04）— PDF 宽度对齐（原生 PDFKit，零外部依赖）
   - `Modules/SafariImageSaver/`（#05）— Safari Option+点击保存图片扩展
   - `Modules/EjectLock/`（#06）— 推出键锁屏（长按 K380 等外接键盘推出键锁屏，自带独立 HID 监听）
-  - ~~`Modules/HomePodConnect/`（#07）~~ 已移除（2026-12-04）：AirPlay 设备只在投音活跃时出现在 CoreAudio 列表，HomePod 空闲时程序化切换无解，与 #02-4「掉线自动切回」能力重叠。**编号不复用**
+  - ~~`Modules/HomePodConnect/`（#07）~~ 已移除（2026-12-04）：AirPlay 设备只在投音活跃时出现在 CoreAudio 列表，HomePod 空闲时程序化切换无解，与 #02-3「掉线自动切回」能力重叠。**编号不复用**
 
 ## 2. 脱敏红线（必须遵守）
 
