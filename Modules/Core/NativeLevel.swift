@@ -96,6 +96,16 @@ final class NativeLevel {
         }
     }
 
+    /// 当前实际 DDC 值（优先实际值缓存，无缓存从档位反推）。
+    /// 音量按键引擎用「DDC 值是否变化」判断连发是否继续——16 档档位对 3% 步进太粗，
+    /// 连续两步常落在同一档位区间，档位不变会被误判为「到顶」而取消连发。
+    func currentDDC(for display: DisplayDevice) -> Int {
+        let key = defaultsKey(for: display)
+        return queue.sync {
+            self.actualValues[key] ?? Self.ddcValue(for: self.level(for: display), max: self.maxima[key] ?? 100)
+        }
+    }
+
     /// 启动时用显示器当前 DDC 值反推档位并缓存其最大值。
     func syncFromDisplay(_ display: DisplayDevice) {
         queue.sync {

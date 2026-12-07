@@ -115,10 +115,16 @@ final class LevelKeyEngine {
     @discardableResult
     private func fireStep(_ direction: Int, on display: DisplayDevice? = nil) -> Bool {
         guard let display = display ?? targetDisplay else { return false }
-        let before = levelController.level(for: display)
+        // 音量走百分比步进后，16 档档位对 3% 步长太粗（一步常跨不过档位取整边界），
+        // 用档位判断「有没有变」会把正常连发误判成到顶。音量改比 DDC 实际值；
+        // 亮度仍是 16 档模型，维持档位比较。
+        let isVolume = channel == .volume
+        let before = isVolume ? levelController.currentDDC(for: display)
+                              : levelController.level(for: display)
         let level = levelController.step(direction, on: display)
-        Diag.log("媒体键：\(channel.rawValue) \(direction > 0 ? "+" : "-")1 → \(before)→\(level)（display=\(display.id)）")
-        guard level != before else {
+        let after = isVolume ? levelController.currentDDC(for: display) : level
+        Diag.log("媒体键：\(channel.rawValue) \(direction > 0 ? "+" : "-") → \(before)→\(after)（display=\(display.id)）")
+        guard after != before else {
             cancelRepeat()
             return false
         }
