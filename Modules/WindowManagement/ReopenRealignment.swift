@@ -160,7 +160,11 @@ final class ReopenRealignment {
         //（换屏 / 分辨率变了）才重算模式目标。
         let visible = screen.visibleFrame
         let target: CGRect
-        if effective.width <= visible.width + 2, effective.height <= visible.height + 2 {
+        // 记忆帧必须是「当前屏幕里合理摆放的帧」才能直接当拉回目标。
+        // 脏帧（日志实录照片的 (322,-89)，y 落在可见区底部之外）照搬会把窗口拉歪——
+        // 「切换过去窗口挪歪」就是它。此时退回居中的模式目标（只认宽度/高度的语义）。
+        if effective.width <= visible.width + 2, effective.height <= visible.height + 2,
+           isFrameWithinScreens(effective) {
             target = effective
         } else {
             target = WindowManager.targetFrame(for: mode, frame: frame, visible: visible,
@@ -212,10 +216,13 @@ final class ReopenRealignment {
                 // 宽度连续两轮一致（稳定）：只有用户手动的变化才更新记忆，
                 // App 自己回缩（照片类）不更新，留给下次激活拉回。
                 changeInProgress = false
-                if changeUserDriven, abs(width - effective.width) > 2 {
+                if changeUserDriven, abs(width - effective.width) > 2,
+                   isFrameWithinScreens(frame) {
                     Preferences.setEffectiveFrame(frame, mode: mode, for: bundleID)
                     Diag.log("activateAlign memorize app=\(bundleID) mode=\(mode.rawValue) "
                         + "frame=\(frame)（用户手动调整，更新记忆）")
+                } else if changeUserDriven, !isFrameWithinScreens(frame) {
+                    Diag.log("activateAlign memorize skip: 帧不完整落在任一屏可见区内(\(frame))，拒绝污染记忆")
                 }
                 changeUserDriven = false
             }
@@ -230,5 +237,22 @@ final class ReopenRealignment {
         lastSample = nil
         changeInProgress = false
         changeUserDriven = false
+    }
+
+    /// 帧是否完整落在任一屏的「可见区」内（3pt 容差）。
+    /// 记忆帧与拉回目标都必须是真实可呈现的布局：动画中间帧 / 跨屏拖动残帧
+    /// （照片 (322,-89,1710,959) 实录，底边跑到屏幕下沿之外）会被这里挡掉，
+    /// 既不写进记忆，也不会被照搬成拉回目标——否则切换 App 时窗口就「挪歪」。
+    /// 遍历所有屏：副屏里的合法窗口（如 x=2012）照常通过。
+    private func isFrameWithinScreens(_ frame: CGRect) -> Bool {
+        guard frame.width > 0, frame.height > 0 else { return false }
+        let tol: CGFloat = 3
+        return NSScreen.screens.contains { screen in
+            let v = screen.visibleFrame
+            return frame.origin.x >= v.minX - tol
+                && frame.origin.y >= v.minY - tol
+                && frame.maxX <= v.maxX + tol
+                && frame.maxY <= v.maxY + tol
+        }
     }
 }

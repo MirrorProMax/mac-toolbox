@@ -78,6 +78,7 @@
 - **门禁（不介入清单）**：无有效布局帧记忆的 App（从未点过复位图标）连 AX 都不碰；例外 App（skipReset）跳过；面积阈值内小窗跳过（列表优先于面积，同 #01-2）；**与屏幕等大的窗口（Finder 桌面视图等）跳过**——AX 不可见小浮窗（Steam 拖动安装器 2026-12-07 实录）前台时 AX 焦点窗口会落到桌面窗口，采样会把桌面误记为用户布局、拉回会把桌面拖走，`adjustCurrentWindow` / `alignIfNeeded` / `sample()` 三处都有等大守卫；竖屏自适应跳过；`chaserState() != nil`（#01-2 动画中）、`isCentering`（#01-1 居中动画中）、指针按住时不插手；自己 App 的窗口跳过。
 - **权限**：观察定时器与激活检查都在 `AXIsProcessTrusted()` 门禁内，未授权只空转，绝不弹授权框；授权由 #01-1 / #01-2 的显式动作承担。
 - 开关真相是 `Preferences.reopenRealign`（键 `reopenRealign`，默认开）；设置面板在「复位窗口」标签页的「开关」组，Toggle setter 里三件事：写偏好、`ReopenRealignment.shared.setEnabled`、更新 `@AppStorage`。
+- **记忆帧 / 拉回目标必须落在某屏可见区内（2026-12-08 新增，不可回退）**：`ReopenRealignment.isFrameWithinScreens()`（3pt 容差，遍历所有屏）在两处设卡——`sample()` 记忆用户布局时、`alignIfNeeded()` 照搬记忆帧当拉回目标时。起因：照片跨屏拖动后 `sample()` 把动画中间残帧 `(322,-89,1710,959)`（底边 y=-89 在屏幕下方）记成有效布局，之后每次激活照搬该帧 → 窗口被「挪歪」。现在离屏帧既不写入记忆、也不当拉回目标（退回居中 `targetFrame`）。
 - **已知取舍**（方案 3 的边界）：App 在前台期间自己回缩不追（等下次激活）；纯键盘调整窗口尺寸会被误判为 App 回缩不记忆（下次激活拉回）；台前调度活跃时未做专门豁免，靠「宽度偏离记忆帧」门禁兜底。
 
 ## 5.8 固定尺寸窗口探测（`WindowManager.canResize`，2026-12-07 新增，不可回退）
