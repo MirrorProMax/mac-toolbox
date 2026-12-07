@@ -114,10 +114,31 @@ final class NativeLevel {
     }
 
     /// 跳一档，返回调整后的档位。
+    /// 音量通道（2026-12-07）：按「每次按下调整的 DDC 百分比」（`Preferences.volumeStepPercent`，
+    /// 默认 4%）直接在 DDC 值域上加减，不再走 16 档中点映射；档位缓存仍按 16 档反推供状态显示。
     @discardableResult
     func step(_ direction: Int, on display: DisplayDevice) -> Int {
+        if channel == .volume { return stepVolume(direction, on: display) }
         let current = level(for: display)
         return setLevel(current + (direction >= 0 ? 1 : -1), on: display)
+    }
+
+    /// 音量按 DDC 百分比步进：`next = current ± max(1, round(max × stepPercent / 100))`，
+    /// clamp 到 0...max。当前值优先用实际值缓存（syncFromDisplay / 上次写入落定值），
+    /// 没有缓存才从档位反推 DDC 值。
+    @discardableResult
+    private func stepVolume(_ direction: Int, on display: DisplayDevice) -> Int {
+        let key = defaultsKey(for: display)
+        let maxValue: Int = queue.sync { maxima[key] ?? 100 }
+        let delta = Swift.max(1, Int((Double(maxValue) * Double(Preferences.volumeStepPercent) / 100.0).rounded()))
+        let current: Int = queue.sync {
+            self.actualValues[key] ?? Self.ddcValue(for: self.level(for: display), max: maxValue)
+        }
+        let next = Swift.min(maxValue, Swift.max(0, current + (direction >= 0 ? delta : -delta)))
+        let mapped = min(Self.levelCount, Swift.max(0, Int(round(Double(next) * Double(Self.levelCount) / Double(maxValue)))))
+        queue.sync { self.levels[key] = mapped }
+        writeValue(next, key: key, display: display)
+        return mapped
     }
 
     /// 直接设置档位（静音恢复用），会 clamp 到 0...16。

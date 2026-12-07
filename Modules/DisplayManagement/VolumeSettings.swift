@@ -4,6 +4,8 @@ import AppKit
 /// #02-3 / #02-4 的设置面板。底层 DDC / 按键 / 音频监听在 Core。
 struct VolumeSettings: View {
     @AppStorage(Preferences.volumeEnabledKey) private var enabled = Preferences.volumeEnabledDefault
+    @AppStorage(Preferences.volumeStepPercentKey) private var volumeStepPercent = Preferences.volumeStepPercentDefault
+    private let stepFormatter = integerFormatter(min: 1, max: 50)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -18,6 +20,10 @@ struct VolumeSettings: View {
                         Button("调低一档") { MediaLevelService.shared.volumeDown() }
                         Button("静音 / 恢复") { MediaLevelService.shared.toggleMute() }
                     }
+
+                    NumberRow("每次调整幅度", value: $volumeStepPercent,
+                              formatter: stepFormatter, unit: "%",
+                              help: "音量键每按一次调整的 DDC 满量程百分比（DDC 最小单位为 1%），默认 4%。")
                 }.padding(8)
             }
 
