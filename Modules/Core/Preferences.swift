@@ -660,6 +660,26 @@ extension Preferences {
     /// 记忆某 App 的窗口模式（持久化到 UserDefaults）。
     static func setWindowMode(_ mode: WindowMode, for bundleID: String) {
         UserDefaults.standard.set(mode.rawValue, forKey: modeKey(for: bundleID))
+        NotificationCenter.default.post(name: .toolboxWindowModeDidChange, object: nil)
+    }
+
+    /// 所有已记录窗口模式的 App（设置页列表用），按 bundleID 排序。
+    /// 只有显式写过的键才出现；未记录的 App 一律按默认宽模式处理（无缺省值）。
+    static func allWindowModes() -> [(bundleID: String, mode: WindowMode)] {
+        let prefix = "windowMode."
+        var out: [(bundleID: String, mode: WindowMode)] = []
+        for (key, value) in UserDefaults.standard.dictionaryRepresentation()
+        where key.hasPrefix(prefix) {
+            guard let raw = value as? Int, let mode = WindowMode(rawValue: raw) else { continue }
+            out.append((String(key.dropFirst(prefix.count)), mode))
+        }
+        return out.sorted { $0.bundleID < $1.bundleID }
+    }
+
+    /// 删除某 App 的模式记录（设置页手动删除用）；删除后回落到默认宽模式。
+    static func removeWindowMode(for bundleID: String) {
+        UserDefaults.standard.removeObject(forKey: modeKey(for: bundleID))
+        NotificationCenter.default.post(name: .toolboxWindowModeDidChange, object: nil)
     }
 
     // MARK: - 各 App 在指定模式下「系统实际呈现」的有效布局

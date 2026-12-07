@@ -69,6 +69,12 @@ struct WindowResetSettings: View {
                               unit: "px", help: "每条边缘每帧移动多少逻辑像素（速度上限）。默认 100，范围 0~100；0 = 不做过渡（瞬移）。")
                 }
             }
+
+            // 每个已复位过 / 手动添加过的 App 的模式记录（宽 / 窄，无缺省值）。
+            // 复位按钮在「已摆正」时自动翻转这里的值，此处只是可视化 + 低频手动兜底。
+            Section("App 模式记录") {
+                AppModeListSection()
+            }
         }
         .formStyle(.grouped)
     }

@@ -7,6 +7,7 @@
   "sources": [
     "AdaptiveCenterManager.swift",
     "AdaptiveCenterSettings.swift",
+    "AppModeListSection.swift",
     "ReopenRealignment.swift",
     "WindowResetSettings.swift",
     "WindowManagementModule.swift"

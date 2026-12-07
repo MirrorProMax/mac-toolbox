@@ -7,6 +7,8 @@ extension Notification.Name {
     static let toolboxAccessibilityDidChange = Notification.Name("ToolboxAccessibilityDidChange")
     /// 复位窗口开关变化：宿据此即时增删菜单栏独立复位按钮。
     static let toolboxWindowResetDidChange = Notification.Name("ToolboxWindowResetDidChange")
+    /// 某 App 的窗口模式记录变化（复位切换 / 设置页增删改）：#01-2 的模式列表据此刷新。
+    static let toolboxWindowModeDidChange = Notification.Name("ToolboxWindowModeDidChange")
     /// 亮度控制（#02-1）开关变化：媒体运行时据此即时启停亮度键接管。
     static let toolboxBrightnessDidChange = Notification.Name("ToolboxBrightnessDidChange")
     /// 音量控制（#02-3）开关变化：媒体运行时据此即时启停音量键与 HomePod 恢复。
