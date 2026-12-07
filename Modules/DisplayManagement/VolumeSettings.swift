@@ -15,12 +15,6 @@ struct VolumeSettings: View {
                         .onChange(of: enabled) { _, value in Preferences.setVolumeEnabled(value) }
                         .help("开启后用音量键调节外接显示器。")
 
-                    HStack(spacing: 10) {
-                        Button("调高一档") { MediaLevelService.shared.volumeUp() }
-                        Button("调低一档") { MediaLevelService.shared.volumeDown() }
-                        Button("静音 / 恢复") { MediaLevelService.shared.toggleMute() }
-                    }
-
                     NumberRow("每次调整幅度", value: $volumeStepPercent,
                               formatter: stepFormatter, unit: "%",
                               help: "音量键每按一次调整的 DDC 满量程百分比（DDC 最小单位为 1%），默认 1%。")
