@@ -96,6 +96,10 @@ private struct DisplayManagementSettings: View {
             SidecarAutoConnectSettings()
                 .tabItem { Label("4. Sidecar", systemImage: "ipad.and.arrow.forward") }.tag(3)
         }
-        .frame(minHeight: 560)
+        // 贴合详情区可用高度，不设 minHeight：早先的 minHeight:560 会把整个设置窗口
+        // 根视图撑到超过窗口默认高度，内容向上溢出，顶部大标题（#02 显示器管理）被
+        // titlebar 裁掉（2026-12-07 用户实录）。改 maxHeight:.infinity 让 TabView 吃掉
+        // VStack 剩余空间即可，切换页签也不跳高。
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
