@@ -38,10 +38,9 @@ final class MenuBarController: NSObject {
         }
         dragWatcher.onSessionEnd = { [weak self] in
             guard let self else { return }
-            // 文件已落入面板（正在选功能）则保持展开；否则视为拖到了别处 / 取消，收起。
-            if self.dropState.files.isEmpty && !self.dropState.isTargeted {
-                self.collector.hide()
-            }
+            // 鼠标已松开（文件落到任意位置或拖拽取消）：投放区一律收起。
+            // 已收集的文件不清空，下次展开面板仍可继续选功能。
+            self.collector.hide()
         }
         dragWatcher.start()
     }
@@ -90,7 +89,8 @@ final class MenuBarController: NSObject {
         view.onDrop = { [weak self] urls in
             guard let self else { return }
             self.dropState.add(urls)
-            self.collector.show(anchor: button)
+            // 松手投放后立即收起，不再停留在展开列表等待选功能。
+            self.collector.hide()
         }
         button.addSubview(view)
         dropView = view
