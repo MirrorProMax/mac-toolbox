@@ -239,10 +239,10 @@ enum Preferences {
         NotificationCenter.default.post(name: .toolboxVolumeDidChange, object: nil)
     }
 
-    /// 音量键每次按下调整的 DDC 值（满量程百分比，1~50）。默认 4%。
+    /// 音量键每次按下调整的 DDC 值（满量程百分比，1~50）。默认 3%。
     /// DDC 硬件最小单位是满量程 1/max（通常 1/100 = 1%）；此值决定每次按键跨多少个单位。
     static let volumeStepPercentKey = "volumeStepPercent"
-    static let volumeStepPercentDefault = 4
+    static let volumeStepPercentDefault = 3
     static var volumeStepPercent: Int {
         guard UserDefaults.standard.object(forKey: volumeStepPercentKey) != nil else {
             return volumeStepPercentDefault
