@@ -18,6 +18,11 @@ final class HIDKeyMonitor {
     /// 本次构建 + 用户开关实际启用的通道；未启用的键一律放行给系统。
     var enabledChannels: Set<LevelChannel> = []
 
+    /// 硬件按键的当前按下状态。K380 长按只发一次 down，系统不会替我们续期，
+    /// 引擎看门狗通过这个状态判断「键还按着」，避免 1.5s 后连发中途停住。
+    private let heldLock = NSLock()
+    private var heldUsages: Set<UInt32> = []
+
     private init() {}
 
     deinit { stop() }
@@ -62,6 +67,7 @@ final class HIDKeyMonitor {
         }
         manager = nil
         isRunning = false
+        heldLock.lock(); heldUsages.removeAll(); heldLock.unlock()
     }
 
     /// 睡眠 / 锁屏后 IOHIDManager 的设备会话可能失效（回调不再触发）。
@@ -69,6 +75,18 @@ final class HIDKeyMonitor {
     func restart() {
         stop()
         start()
+    }
+
+    private func setHeld(_ usage: UInt32, _ held: Bool) {
+        heldLock.lock()
+        if held { heldUsages.insert(usage) } else { heldUsages.remove(usage) }
+        heldLock.unlock()
+    }
+
+    private func isHeld(_ usage: UInt32) -> Bool {
+        heldLock.lock()
+        defer { heldLock.unlock() }
+        return heldUsages.contains(usage)
     }
 
     private func handle(usage: UInt32, value: Int) {
@@ -82,23 +100,29 @@ final class HIDKeyMonitor {
 
         if value == 1 {
             guard let display = DisplayResolver.target() else { return }
+            // 把「硬件仍按住」的查询交给引擎：HID 长按没有系统连发 down 事件，
+            // 引擎看门狗靠它续期，连发才能一路走到顶/到底而不是 1.5s 后卡住。
+            let stillHeld: () -> Bool = { [weak self] in self?.isHeld(usage) ?? false }
             switch usage {
-            case 0x6F: LevelKeyEngine.brightness.keyDown(1, on: display)
-            case 0x70: LevelKeyEngine.brightness.keyDown(-1, on: display)
+            case 0x6F, 0x70:
+                setHeld(usage, true)
+                LevelKeyEngine.brightness.keyDown(usage == 0x6F ? 1 : -1, on: display, holdCheck: stillHeld)
             case 0xE9, 0xEA, 0xE2:
                 // 仅当默认音频输出就是这台显示器时才接管；否则放行给系统调真实输出设备。
                 guard DisplayAudioGate.isDisplayOutput(display) else {
                     DebugLog.line("VOLUME PASS (audio output is not display)")
                     return
                 }
+                setHeld(usage, true)
                 switch usage {
-                case 0xE9: LevelKeyEngine.volume.keyDown(1, on: display)
-                case 0xEA: LevelKeyEngine.volume.keyDown(-1, on: display)
+                case 0xE9, 0xEA:
+                    LevelKeyEngine.volume.keyDown(usage == 0xE9 ? 1 : -1, on: display, holdCheck: stillHeld)
                 default: NativeLevel.volume.toggleMute(on: display)
                 }
             default: break
             }
         } else if value == 0 {
+            setHeld(usage, false)
             switch usage {
             case 0x6F, 0x70: LevelKeyEngine.brightness.keyUp(usage == 0x6F ? 1 : -1)
             case 0xE9, 0xEA: LevelKeyEngine.volume.keyUp(usage == 0xE9 ? 1 : -1)
