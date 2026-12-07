@@ -564,6 +564,9 @@ struct WindowManager {
     /// internal：#01-3 激活对齐（`ReopenRealignment`）复用同一条写入链路（平滑 / 瞬移 + 收尾居中 + 记忆更新）。
     static func applyFrame(_ window: AXUIElement, from: CGRect, to: CGRect,
                                    mode: WindowMode? = nil, bundleID: String? = nil) {
+        // 固定尺寸窗口（对话框、安装器等）探测不可拉伸时整体跳过：拉大写不进去，
+        // 拽到目标位置（宽模式目标在屏幕左上角）纯属无意义动作（2026-12-07 用户要求）。
+        guard canResize(window, frame: from) else { return }
         let rememberEffective: (CGRect) -> Void = { actual in
             guard let mode, let bundleID else { return }
             logEffectiveComparison(window, axStable: actual)
@@ -580,6 +583,44 @@ struct WindowManager {
             recenterToActual(window: window, actual: settled, target: to)
             rememberEffective(settled)
         }
+    }
+
+    /// 探测窗口是否可拉伸（2026-12-07，用户要求）：向 AX 写一个宽、高各 +1pt 的微调
+    /// 尺寸（只写 kAXSize，不动位置），轮询回读判断是否生效。固定尺寸窗口（对话框、
+    /// 迅雷新建任务、Steam 安装器等）写入会被拒绝或原样夹回，探测失败则调用方整体
+    /// 跳过复位 / 拉回，不再把窗口拽向目标位置。探测成功后立即写回原尺寸，+1 的
+    /// 残留不会影响后续动画起点（随后 applyFrame 会写入目标帧）。
+    /// - 局限：窗口恰好停在自身最小 / 最大尺寸时 +1 会被夹断而误判为不可拉伸——
+    ///   目标帧通常更大、复位场景影响有限；如遇漏网再扩展为「+1 失败后再试 +8」两级探测。
+    /// - 窗口已在动画中（chaser 推进）时回读会持续变化，探测照样判「可拉伸」放行，
+    ///   不抢动画（调用方 applyFrame 之前已 finishActiveChaser 收尾）。
+    private static func canResize(_ window: AXUIElement, frame: CGRect) -> Bool {
+        var probed = CGSize(width: frame.width + 1, height: frame.height + 1)
+        guard let probeVal = AXValueCreate(.cgSize, &probed) else { return true }
+        guard AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, probeVal) == .success else {
+            Diag.log("resize probe: AXSize 写入被拒绝(\(frame))，视为固定尺寸，跳过")
+            return false
+        }
+        // 回读轮询：部分 App 处理 AX 写入有延迟，120ms 内宽或高变大即视为可拉伸。
+        var resizable = false
+        let deadline = Date().addingTimeInterval(0.12)
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+            if let current = getFrame(window),
+               current.width >= probed.width - 0.5 || current.height >= probed.height - 0.5 {
+                resizable = true
+                break
+            }
+        }
+        // 无论结果都写回原尺寸：可拉伸时清掉 +1 探测残留；不可拉伸时写入本就被夹回，无副作用。
+        var original = flipY(frame).size
+        if let origVal = AXValueCreate(.cgSize, &original) {
+            AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, origVal)
+        }
+        if !resizable {
+            Diag.log("resize probe: +1pt 微调未生效(\(frame))，视为固定尺寸，跳过")
+        }
+        return resizable
     }
 
     /// 若上一次变换尚未结束，立即把「实际」跳到「目标」并停掉 chaser。
