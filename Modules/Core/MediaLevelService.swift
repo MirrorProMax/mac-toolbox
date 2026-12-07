@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// 亮度 / 音量两条通道的统一运行时（放在 Core，供 #02-1 与 #02-3 共用）。
+/// 亮度 / 音量两条通道的统一运行时（放在 Core，供 #02-1 与 #02-2 共用）。
 ///
 /// 模块只声明「我这条通道是否可用」：构建里包含该模块 + 用户开关打开，通道才生效。
 /// 本服务据此决定：
@@ -250,7 +250,7 @@ final class MediaLevelService {
     private func writeStatusFile() {
         let target = targetDisplay()
         var lines: [String] = []
-        lines.append("app=Mac 工具箱 / 亮度控制(#02-1) + 音量控制(#02-3)")
+        lines.append("app=Mac 工具箱 / 亮度控制(#02-1) + 音量控制(#02-2)")
         lines.append("accessibility=\(KeyMonitor.shared.isAuthorized)")
         lines.append("eventTap=\(KeyMonitor.shared.isRunning)")
         lines.append("tapEnabled=\(KeyMonitor.shared.isTapEnabled)")
