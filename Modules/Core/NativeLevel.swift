@@ -164,12 +164,10 @@ final class NativeLevel {
         return next
     }
 
-    /// 按 0~100 百分比直接设置亮度（连续百分比控制用，不量化到 16 档）。
-    /// 与 setLevel 共用同一套平滑动画与 DDC 写入路径，但不量化成 16 档，
-    /// 让灯亮度连续变化时显示器也能连续跟随。
+    /// 按 0~100 百分比直接设置（连续百分比控制用，不量化到 16 档）。
+    /// 亮度与音量共用：音量为瞬时写（writeValue 的瞬时路径），亮度按开关走平滑。
     @discardableResult
     func setPercent(_ percent: Int, on display: DisplayDevice) -> Int {
-        guard channel == .brightness else { return percent }
         let p = min(100, Swift.max(0, percent))
         let key = defaultsKey(for: display)
         let maxValue = maxima[key] ?? 100

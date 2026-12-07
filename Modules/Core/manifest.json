@@ -23,7 +23,6 @@
     "KeyMonitor.swift",
     "HIDKeyMonitor.swift",
 
-    "SystemVolumeController.swift",
     "MediaLevelService.swift",
     "MQTTClient.swift",
     "DisplayWake.swift"
