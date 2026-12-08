@@ -258,10 +258,10 @@ enum Preferences {
         UserDefaults.standard.set(enabled, forKey: volumeOSDEnabledKey)
     }
 
-    /// 音量键每次按下调整的 DDC 值（满量程百分比，1~50）。默认 1%。
+    /// 音量键每次按下调整的 DDC 值（满量程百分比，1~50）。**默认 2%**（2026-12-09 用户要求，原 1%）。
     /// DDC 硬件最小单位是满量程 1/max（通常 1/100 = 1%）；此值决定每次按键跨多少个单位。
     static let volumeStepPercentKey = "volumeStepPercent"
-    static let volumeStepPercentDefault = 1
+    static let volumeStepPercentDefault = 2
     static var volumeStepPercent: Int {
         guard UserDefaults.standard.object(forKey: volumeStepPercentKey) != nil else {
             return volumeStepPercentDefault
