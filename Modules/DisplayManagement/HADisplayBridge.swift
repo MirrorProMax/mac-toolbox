@@ -8,12 +8,13 @@ import Darwin
 /// 链路：Siri(HomePod) → Apple 家庭 App → HA（HomeKit Bridge 集成）→ MQTT broker → 本桥 → 本机执行。
 /// HomePod 不需要直接连显示器：命令始终落在 Mac 上，显示器跟着 Mac 联动。
 /// 同一台设备（MQTT Discovery 的 device 一致）自动注册三个控制点：
-/// - `light.显示器亮度`（brightness 滑条 → 全部显示器）：**亮度联动所有显示器**，
-///   家庭 App 0~100 直接对应每台显示器的映射下限~100（下限按显示器单独配置，
-///   如 mi monitor 0、iPad 扩展屏 20 —— 家庭调到 0 时 mi 到 0、iPad 到 20）。
+/// - `light.显示器亮度`（brightness 滑条 → **归 #02 管辖的显示器**）：家庭 App 0~100
+///   对应每台屏的映射下限~100（下限按显示器单独配置，如 mi monitor 0、另一台 20）。
+///   **管辖范围 = 外接 + 非 Apple + 有 DDC**：内建屏、iPad Sidecar、Apple 外接屏由
+///   macOS 原生接管，本桥不伸进去改（2026-12-09 用户明确 #02 只管理非 Apple 显示器）。
 ///   **只写目标值**：桥把每台屏的 HA 百分比按映射换算后交给 `NativeLevel` 统一追赶，
-///   本桥不直接写 DDC / 软件亮度——键盘与家庭 App 都在目标值层互动，实际值的写入
-///   （含 DDC 与虚拟屏软件调光）只有 NativeLevel 一条链路，不存在两个追赶器抢总线。
+///   本桥不直接写 DDC——键盘与家庭 App 都在目标值层互动，实际值的写入只有
+///   NativeLevel 一条链路，不存在两个追赶器抢总线。
 ///   **HA 滑条绑定目标亮度**：目标值立即上报，实际亮度不上报（本机静默向目标对齐）。
 ///   0 = 各屏最暗（不再息屏；息屏由菜单「手动息屏」承担）；
 ///   从 0 调到 1~100 = 唤醒一次后写亮度。
@@ -250,44 +251,17 @@ final class HADisplayBridge {
 
     // MARK: - 亮度目标显示器与映射
 
-    /// 无 DDC 的软件调光屏 stableKey 前缀：虚拟外接屏（iPad Sidecar / AirPlay 扩展）
-    /// 与内建屏。这些屏没有 DDC/CI，亮度走 CoreDisplay 用户亮度（不是背光硬件值）。
-    private static let virtualKeyPrefix = "V-"
-    private static let builtinKeyPrefix = "B-"
-
-    /// 亮度联动目标 = 全部显示器：DDC 外接屏 + 无 DDC 的软件调光屏
-    /// （iPad Sidecar 等虚拟外接屏 + Mac 内建屏）。都在映射列表里，可逐屏配上下限。
+    /// 亮度联动目标 = 归 #02 管辖的显示器（外接 + 非 Apple + 有 DDC）。
+    ///
+    /// 内建屏、iPad Sidecar（随航 / 连续互通）、Apple 外接屏（Studio Display 等）**不在此列**：
+    /// 2026-12-09 用户明确 #02 只管理「非 Apple 的显示器」，那些屏由 macOS 原生接管，
+    /// 家庭 App 不该伸进去改，本机也不再为它们做软件调光。
     static func brightnessTargets() -> [DisplayDevice] {
-        var targets = ddcDisplays()
-        let knownIDs = Set(targets.map { $0.id })
-        var online: [CGDirectDisplayID] = []
-        var count: UInt32 = 0
-        CGGetOnlineDisplayList(32, &online, &count)
-        for id in online.prefix(Int(count)) where knownIDs.contains(id) == false {
-            let isBuiltin = CGDisplayIsBuiltin(id) != 0
-            let vendor = CGDisplayVendorNumber(id)
-            let serial = CGDisplaySerialNumber(id)
-            let name = NSScreen.screens.first(where: {
-                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id
-            })?.localizedName ?? "Display \(id)"
-            targets.append(DisplayDevice(
-                id: id,
-                name: name,
-                vendor: vendor,
-                serial: serial,
-                stableKey: String(format: "\(isBuiltin ? builtinKeyPrefix : virtualKeyPrefix)%04X-%08X", vendor, serial),
-                avService: NSNull() as CFTypeRef,
-                chip: 0))
-        }
-        return targets
+        ddcDisplays()
     }
 
     private static func ddcDisplays() -> [DisplayDevice] {
         DDCController.shared.externalDisplays()
-    }
-
-    static func isVirtualDisplay(_ d: DisplayDevice) -> Bool {
-        d.stableKey.hasPrefix(virtualKeyPrefix) || d.stableKey.hasPrefix(builtinKeyPrefix)
     }
 
     /// 家庭 App 百分比 → 该屏目标 DDC 百分比（2026-12-07 用户定稿）：
@@ -312,12 +286,12 @@ final class HADisplayBridge {
         return min(100, max(0, Int(round(v))))
     }
 
-    /// 状态上报 / 本机调光同步用的参考屏：第一台**跟随联动**的 DDC 屏
-    /// （未勾选联动的屏不参与亮度状态口径）；一台都没有时退回第一台任意屏。
+    /// 状态上报 / 本机调光同步用的参考屏：第一台**跟随联动**的屏
+    /// （未勾选联动的屏不参与亮度状态口径）；一台都没勾选时退回第一台。
     private static func referenceDisplay() -> DisplayDevice? {
         let targets = brightnessTargets()
         let following = targets.filter { Preferences.haBrightnessFollow(for: $0.stableKey) }
-        return following.first(where: { !isVirtualDisplay($0) }) ?? following.first ?? targets.first
+        return following.first ?? targets.first
     }
 
     private func publishDiscovery() {
@@ -372,7 +346,7 @@ final class HADisplayBridge {
         if isAsleep {
             // 息屏时 DDC 停止应答，不读亮度；上报 0，保留上次非零值用于唤醒恢复。
             publishBrightnessState(0)
-        } else if let ref = Self.referenceDisplay(), !Self.isVirtualDisplay(ref),
+        } else if let ref = Self.referenceDisplay(),
                   case .success(let v) = DDCController.shared.readVCP(VCPCode.luminance, on: ref.id),
                   v.max > 0 {
             let ddcPct = v.max > 0 ? Int(round(Double(v.current) * 100.0 / Double(v.max))) : 0

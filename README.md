@@ -90,7 +90,9 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 **双向同步**：不仅家庭 App 能控制显示器，用键盘改显示器亮度 / 音量时也会回传到 HA，家庭 App 的滑条跟着变。上报用实际 DDC 值换算的百分比（不是 16 档档位），只在亮度平滑收敛后发一次、200ms 防抖 + 值去重，空闲零开销、按住键连发不刷屏。
 
-**统一目标值层**：家庭 App 与键盘都在**目标值层**互动——桥只把 HA 百分比按映射换算后交给 `NativeLevel` 写目标，实际值的 DDC / 软件调光写入只有 `NativeLevel` 一个追赶器一条链路。所以不存在「两套追赶器抢 DDC」，也**不需要任何优先权 / 保护机制**：谁后写谁生效，迟到的写入覆盖先写的一律接受。桥原先自建的 `BrightnessChaser` 与配套的 `adoptExternalWrite`、用户接管通知已全部删除。
+**统一目标值层**：家庭 App 与键盘都在**目标值层**互动——桥只把 HA 百分比按映射换算后交给 `NativeLevel` 写目标，实际值的 DDC 写入只有 `NativeLevel` 一个追赶器一条链路。所以不存在「两套追赶器抢 DDC」，也**不需要任何优先权 / 保护机制**：谁后写谁生效，迟到的写入覆盖先写的一律接受。桥原先自建的 `BrightnessChaser` 与配套的 `adoptExternalWrite`、用户接管通知已全部删除。
+
+**#02 只管非 Apple 的外接显示器**：内建屏、iPad Sidecar（随航 / 连续互通）、Apple 外接屏（Studio Display 等）由 macOS 原生接管——判定集中在 `DisplayDevice.isManagedByToolbox`（外接 + EDID 厂商号 ≠ `0x0610`）。光标落在这些屏上时按键直接放行给系统（系统自己调亮度、自己出 OSD），家庭 App 也伸不进去；CoreDisplay 软件调光后端已随这条边界一起删除。
 
 #06 推出键锁屏：长按罗技 K380 等外接键盘的推出 / Eject 键（默认 1 秒）即锁屏，时长可在设置里调整（200~10000 毫秒），按住不放只锁一次、短按不锁。自带独立 HID 监听，`--modules 06` 单独打包即可使用。锁屏优先调用 `login.framework` 的 `SACLockScreenImmediate`（动态查找，缺失回退 ⌘⌃Q，回退需辅助功能）。
 

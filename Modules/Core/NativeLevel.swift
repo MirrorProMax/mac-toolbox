@@ -27,7 +27,9 @@ enum LevelChannel: String {
 ///   （Preferences.chaseStepIntervalMs，默认 30ms）；音量仍是瞬时写入。
 /// - 步进以**目标值**为基准累加，不是实际值：平滑追赶下实际值滞后，若基于实际值，
 ///   连发会退化成「按住匀速滑动」，「每按一次走一个步幅」的语义丢失。
-/// 仍走纯硬件 DDC/CI，不做软件调光/软件音量。
+/// **只写 DDC/CI 硬件**（VCP 0x10 / 0x62）：没有任何软件调光 / 软件音量后端。
+/// #02 只管非 Apple 的外接显示器，Apple 屏（内建 / Studio Display / Sidecar）由 macOS
+/// 原生接管，按键在 `KeyMonitor` 层就放行给系统了，不会走到这里。
 final class NativeLevel {
     static let brightness = NativeLevel(channel: .brightness)
     static let volume = NativeLevel(channel: .volume)
@@ -47,8 +49,6 @@ final class NativeLevel {
     private var actualValues: [String: Int] = [:]
     /// key → 显示器 ID：追赶循环每 tick 需要知道往哪台显示器写。
     private var displayIDs: [String: CGDirectDisplayID] = [:]
-    /// 无 DDC 的软件调光屏 ID：追赶循环据此决定写 CoreDisplay 还是 I2C。
-    private var softwareDisplayIDs: Set<CGDirectDisplayID> = []
     /// 匀速追赶循环。`nil` = 未在跑；全部显示器追上各自目标后置 nil 停止。
     /// 全实例只有一个循环，每 tick 遍历所有「实际 ≠ 目标」的显示器并行推进。
     private var chaserTimer: DispatchSourceTimer?
@@ -252,19 +252,15 @@ final class NativeLevel {
         writeValue(target, key: key, display: display)
     }
 
-    /// 把值写到底层显示器——**唯一的亮度/音量写入出口**。
-    /// 按显示器能力分流：DDC 外接屏走 I2C VCP，虚拟屏/内建屏走 CoreDisplay 软件调光。
-    /// 键盘与家庭 App 都只写目标值，最终都汇到这里，不存在第二条写 DDC 的链路。
-    /// - value / max：DDC 屏是绝对 VCP 值与真实 max；软件屏 max 固定 100、value 即百分比。
-    /// - 返回值仅为是否观测到写入动作（DDC 看 IOReturn、软件看符号是否可用），
-    ///   追赶循环不依赖它判定收敛——improved 一致性靠绝对方向逼近而非读回。
+    /// 把值写到底层显示器——**唯一的亮度/音量写入出口**，只写 DDC，不碰 Apple 屏。
+    ///
+    /// #02 只管理非 Apple 的外接显示器（内建屏 / iPad Sidecar / Studio Display 由 macOS
+    /// 原生接管，2026-12-09 用户明确），所以这里没有第二条「软件调光」后端：
+    /// 上层拿到的 `DisplayDevice` 必定已通过 `isManagedByToolbox` 过滤。
+    /// - 返回值仅为是否观测到写入动作（看 IOReturn），追赶循环不依赖它判定收敛——
+    ///   improved 一致性靠绝对方向逼近而非读回。
     @discardableResult
-    private func writeToDisplay(_ value: Int, id: CGDirectDisplayID, softwareOnly: Bool) -> Bool {
-        if softwareOnly {
-            // 软件屏只有亮度通道；音量在软件屏上无意义（音量始终走 DDC 目标屏）。
-            guard channel == .brightness else { return false }
-            return SoftwareBrightness.set(percent: value, on: id)
-        }
+    private func writeToDisplay(_ value: Int, id: CGDirectDisplayID) -> Bool {
         if case .success = DDCController.shared.writeVCPOnly(channel.vcpCode, value: value, on: id) {
             return true
         }
@@ -277,14 +273,10 @@ final class NativeLevel {
         queue.async {
             // 瞬时路径（音量 / 平滑关闭）：直接写，目标与实际同步落定。
             guard self.channel == .brightness, Preferences.smoothAnimation else {
-                self.writeToDisplay(value, id: display.id, softwareOnly: display.isSoftwareOnly)
+                self.writeToDisplay(value, id: display.id)
                 self.targetValues[key] = value
                 self.actualValues[key] = value
                 self.displayIDs[key] = display.id
-                if display.isSoftwareOnly {
-                    self.maxima[key] = 100
-                    self.softwareDisplayIDs.insert(display.id)
-                }
                 self.postLevelDidChange(key: key)
                 return
             }
@@ -292,11 +284,6 @@ final class NativeLevel {
             // 追赶速度不变 —— 这正是「按键控制目标、实际匀速跟随」的设计。
             self.targetValues[key] = value
             self.displayIDs[key] = display.id
-            // 软件屏没有 DDC，max 恒为 100；登记后追赶与百分比换算才有正确满量程。
-            if display.isSoftwareOnly {
-                self.maxima[key] = 100
-                self.softwareDisplayIDs.insert(display.id)
-            }
             // 没有实际值缓存（启动后首次读取 DDC 失败）时以目标为起点，保证一定会收敛。
             if self.actualValues[key] == nil { self.actualValues[key] = value }
             self.startChaserIfNeeded()
@@ -332,8 +319,7 @@ final class NativeLevel {
                 let next = target > actual
                     ? Swift.min(target, actual + stepSize)
                     : Swift.max(target, actual - stepSize)
-                if self.writeToDisplay(next, id: displayID,
-                                       softwareOnly: self.softwareDisplayIDs.contains(displayID)) {
+                if self.writeToDisplay(next, id: displayID) {
                     // 只把真正写成功的值记为实际值；偶发丢包则下一步继续按绝对方向逼近。
                     self.actualValues[key] = next
                     if next == target { convergedKeys.append(key) }

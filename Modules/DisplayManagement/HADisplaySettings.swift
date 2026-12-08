@@ -71,7 +71,11 @@ private final class HADisplaySettingsState: ObservableObject {
         }
         var rows = list.map { DisplayRow(stableKey: $0.stableKey, name: $0.name, online: true) }
         let online = Set(list.map(\.stableKey))
+        // 离线行 = 配置过但当前不在线的屏。历史遗留的 `V-`（虚拟外接）/ `B-`（内建）
+        // 键要滤掉：2026-12-09 起 #02 不再管理这些屏（只管理非 Apple 的外接显示器），
+        // 旧配置留在存储里但不该再出现在界面上。
         let offlineRows = Preferences.haBrightnessConfiguredKeys().subtracting(online)
+            .filter { !DisplayDevice.isLegacyUnmanagedKey($0) }
             .sorted()
             .filter { key in !rows.contains(where: { $0.stableKey == key }) }
             .map { DisplayRow(stableKey: $0, name: Preferences.haDisplayName(for: $0), online: false) }

@@ -38,7 +38,12 @@ struct DDCValue {
     let max: Int
 }
 
-/// 一台可控制的显示器：真正的 DDC 外接屏走 I2C，虚拟屏 / 内建屏走 CoreDisplay 软件调光。
+/// 一台由 #02 管理的显示器：**非 Apple 品牌**、支持 DDC/CI 的外接屏，走 I2C 写 VCP。
+///
+/// #02 的管辖边界（2026-12-09 用户明确）：只管理「非 Apple 的显示器」。
+/// 内建屏、iPad Sidecar（随航 / 连续互通）、以及 Apple 自家外接屏（Studio Display 等）
+/// 一律不进本工具的管辖范围——它们的亮度 / 音量由 macOS 原生接管，本工具既不拦键
+/// 也不写值。判定集中在 `isManagedByToolbox`，不要在调用处各写一份前缀判断。
 struct DisplayDevice {
     let id: CGDirectDisplayID
     let name: String
@@ -49,38 +54,27 @@ struct DisplayDevice {
     let avService: CFTypeRef
     let chip: UInt32
 
-    /// 是否无 DDC/CI、只能软件调光（iPad Sidecar 虚拟屏前缀 `V-`、内建屏前缀 `B-`）。
-    /// 判定下沉到 Core，让写入后端（NativeLevel）自己决定走 DDC 还是软件，
-    /// 不必依赖 #02-3 桥的私有前缀常量。
-    var isSoftwareOnly: Bool {
-        stableKey.hasPrefix("V-") || stableKey.hasPrefix("B-")
+    /// Apple 的 EDID 厂商号恒为 `0x0610`（"APP"）。
+    static let appleVendorID: UInt32 = 0x0610
+
+    /// 是否归 #02 管：外接 + 非 Apple 品牌 + 支持 DDC/CI（能走到这里的都是 DDC 屏）。
+    ///
+    /// 只有这一类屏才接受亮度 / 音量写入，也只有光标落在这一类屏上时按键才被接管；
+    /// 其余屏（内建 / Sidecar / Apple 外接）按键一律放行给系统，由 macOS 原生调。
+    var isManagedByToolbox: Bool {
+        CGDisplayIsBuiltin(id) == 0 && vendor != Self.appleVendorID
+    }
+
+    /// 历史遗留的「非 DDC 屏」stableKey 前缀（`V-` 虚拟外接 / `B-` 内建）。
+    ///
+    /// 2026-12-09 之前 #02 曾把这内屏也纳入亮度联动，给它们存过 min/max/follow。
+    /// 现在不再管理这些屏，旧键只用于**从界面上滤掉**（存储不动，避免无谓迁移）。
+    static func isLegacyUnmanagedKey(_ key: String) -> Bool {
+        key.hasPrefix("V-") || key.hasPrefix("B-")
     }
 }
 
-// MARK: - CoreDisplay 软件调光（私有符号，dlopen 动态解析，缺失则静默跳过）
-
-/// iPad Sidecar / 内建屏没有 DDC/CI，亮度走 CoreDisplay 的用户亮度接口（0...1）。
-/// 与 DDC 写入并列为「显示写入后端」的两种实现，由 NativeLevel 按 `DisplayDevice`
-/// 统一选择——这样键盘与家庭 App 都只写目标值，实际值的写入只有一条链路。
-enum SoftwareBrightness {
-    private static let coreDisplayLib: UnsafeMutableRawPointer? =
-        dlopen("/System/Library/PrivateFrameworks/CoreDisplay.framework/CoreDisplay", RTLD_LAZY)
-
-    private static let setFn: (@convention(c) (CGDirectDisplayID, Float) -> Int32)? = {
-        guard let lib = coreDisplayLib,
-              let sym = dlsym(lib, "CoreDisplay_DisplaySetUserBrightness") else { return nil }
-        return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, Float) -> Int32).self)
-    }()
-
-    /// 写入 0...100 百分比；返回是否找到并调用了私有符号。
-    @discardableResult
-    static func set(percent: Int, on id: CGDirectDisplayID) -> Bool {
-        guard let fn = setFn else { return false }
-        let clamped = min(100, max(0, percent))
-        _ = fn(id, Float(clamped) / 100.0)
-        return true
-    }
-}
+// MARK: - DDC 错误
 
 enum DDCError: Error, LocalizedError {
     case serviceUnavailable
@@ -227,9 +221,15 @@ final class DDCController {
 
     private func deviceLocked(for id: CGDirectDisplayID) throws -> DisplayDevice {
         refreshDevicesLocked()
-        if let d = devices[id] { return d }
+        if let d = devices[id] {
+            // 写入的唯一闸口：不属于 #02 管辖的屏（内建 / Apple 外接）一律视为「没有 DDC 服务」，
+            // 上层因此拿不到目标、按键放行给系统，绝不会误写 Apple 屏。
+            guard d.isManagedByToolbox else { throw DDCError.displayNotFound(id) }
+            return d
+        }
         refreshDevicesLocked(force: true)
         guard let d = devices[id] else { throw DDCError.displayNotFound(id) }
+        guard d.isManagedByToolbox else { throw DDCError.displayNotFound(id) }
         return d
     }
 
@@ -259,10 +259,12 @@ final class DDCController {
 
     // MARK: - 公开 API：显示器枚举
 
+    /// #02 管得着的显示器：外接 + 非 Apple 品牌 + 有 DDC/CI。
+    /// 内建屏 / iPad Sidecar / Apple 外接屏不在列表里——它们归 macOS 原生。
     func externalDisplays() -> [DisplayDevice] {
         queue.sync {
             refreshDevicesLocked()
-            return devices.values.sorted { $0.id < $1.id }
+            return devices.values.filter { $0.isManagedByToolbox }.sorted { $0.id < $1.id }
         }
     }
 
@@ -271,14 +273,15 @@ final class DDCController {
         queue.sync { devices.removeAll() }
     }
 
-    /// 目标显示器：只认光标所在且支持 DDC 的那一台。
-    /// 光标在 iPad（Sidecar）/ 内建屏等无 DDC 的屏上时返回 nil——
-    /// 按键就地失效，**不回退到其它外接显示器**（2026-12-03：光标不在 X 上时不得调 X）。
+    /// 目标显示器：只认光标所在、且归 #02 管辖（外接非 Apple + 有 DDC）的那一台。
+    /// 光标在 iPad（Sidecar）/ 内建屏 / Apple 外接屏上时返回 nil——
+    /// 按键放行给系统由 macOS 原生调，且**不回退到其它外接显示器**
+    /// （2026-12-03：光标不在 X 上时不得调 X）。
     func ddcDisplay(for displayID: CGDirectDisplayID?) -> DisplayDevice? {
         queue.sync {
             refreshDevicesLocked()
-            guard let id = displayID else { return nil }
-            return devices[id]
+            guard let id = displayID, let d = devices[id], d.isManagedByToolbox else { return nil }
+            return d
         }
     }
 

@@ -204,7 +204,7 @@ final class MediaLevelService {
     /// 不显示 16 档档位：亮度按 5% 百分比步进，一步常常跨不过 1/16 的取整边界，
     /// 显示档位会出现「按了却没变化」的错觉。
     func brightnessSummary() -> String {
-        guard let d = targetDisplay() else { return "亮度 光标不在 DDC 显示器上" }
+        guard let d = targetDisplay() else { return "亮度 光标不在外接显示器上（系统屏由 macOS 管）" }
         return "亮度 \(NativeLevel.brightness.percent(for: d))%"
     }
 
