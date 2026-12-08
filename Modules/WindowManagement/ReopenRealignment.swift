@@ -182,7 +182,12 @@ final class ReopenRealignment {
         Diag.log("activateAlign app=\(bundleID) mode=\(mode.rawValue) frame=\(frame) "
             + "effective=\(effective.map { "\($0)" } ?? "nil") modeTarget=\(modeTarget) "
             + "target=\(target) → 拉回")
-        WindowManager.applyFrame(window, from: frame, to: target, mode: mode, bundleID: bundleID)
+        // applyFrame 会在「帧还没落定」时主动放弃（冷启动开窗动画期间探测会误判可拉伸，
+        // 把固定宽度的窗口横向拽偏 —— 设置 App 曾经就这样「打开时往左跳一下」）。
+        // 这时按「窗口还没就绪」处理，交给重试窗口再看一次。
+        if !WindowManager.applyFrame(window, from: frame, to: target, mode: mode, bundleID: bundleID) {
+            retryCheck(hintBundleID)
+        }
     }
 
     // MARK: - 用户手动布局的记忆（0.5s 低频采样）

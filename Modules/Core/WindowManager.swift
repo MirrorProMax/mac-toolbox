@@ -562,8 +562,21 @@ struct WindowManager {
     ///     记忆为该 App 在该模式下的有效布局，供下一次「已摆正」判定兜底
     ///     （App 夹断尺寸时目标帧永远不可达）。
     /// internal：#01-3 激活对齐（`ReopenRealignment`）复用同一条写入链路（平滑 / 瞬移 + 收尾居中 + 记忆更新）。
+    /// - Returns: `false` = 因为「帧还在动」主动放弃了这次写入（调用方应稍后重试）；
+    ///   `true` = 已处理（含「本来就已到位、无需写入」的情况）。
+    @discardableResult
     static func applyFrame(_ window: AXUIElement, from: CGRect, to: CGRect,
-                                   mode: WindowMode? = nil, bundleID: String? = nil) {
+                                   mode: WindowMode? = nil, bundleID: String? = nil) -> Bool {
+        // 门禁（2026-12-08 修正）：**帧没落定就完全不做探测**。
+        // 冷启动 / 从 Dock 打开 App 时窗口还在系统开窗动画里（实测「设置」741×960 →
+        // 740×959），而下面的 ±1pt 探测只能在 0.12s 内回读尺寸：动画自己走到 ±1pt 的
+        // 那一刻，探测会把它当成「App 接受了 ±1pt 拉伸」→ 误判该轴可拉伸 → 把固定宽度
+        // 的窗口按目标 x 拽过去再被 recenterToActual 弹回，肉眼就是「打开时往左跳一下」。
+        // 帧不稳定时直接返回 false，交给调用方下一次重试（#01-3 有 8 次重试窗口）。
+        guard isFrameSettled(window, expected: from) else {
+            Diag.log("applyFrame skip: 帧仍在变化(\(from))，等落定后重试")
+            return false
+        }
         // 按轴独立探测（2026-12-08 用户要求）：横向 / 纵向分别判断能否拉伸。
         // 某轴拉不动（如「设置」类 App 宽度固定）就把该轴的「尺寸 + 位置」都写回
         // from 的当前值——既不拉伸、也不平移，避免把固定宽窗口拽到目标 x 造成挪位；
@@ -571,7 +584,7 @@ struct WindowManager {
         // 裁剪目标帧后透传给下游：setFrame / setTarget / recenterToActual 都基于它，
         // 固定轴的收尾居中自然以 from 为锚，不会再被挪走。
         let axes = resizableAxes(window, frame: from)
-        guard axes.horizontal || axes.vertical else { return }
+        guard axes.horizontal || axes.vertical else { return true }
         var resolvedTo = to
         if !axes.horizontal {
             resolvedTo.origin.x = from.origin.x
@@ -583,10 +596,17 @@ struct WindowManager {
         }
         Diag.log("resize axes app=\(mode.map { "\($0.rawValue)" } ?? "-") "
             + "h=\(axes.horizontal) v=\(axes.vertical) from=\(from) target=\(to) resolved=\(resolvedTo)")
+        // 裁剪后与当前帧已无实质差别（< 2pt）就不写：固定宽度窗口每次激活都会走到这里，
+        // 白白起一次 chaser 只会带来无意义的写入抖动。
+        if isSameLayout(resolvedTo, from, tolerance: 2) {
+            Diag.log("applyFrame no-op: 裁剪后已与当前帧一致(\(resolvedTo))")
+            return true
+        }
         let rememberEffective: (CGRect) -> Void = { actual in
+            let settled = restoreHorizontalIfRefused(window, from: from, target: resolvedTo, actual: actual)
             guard let mode, let bundleID else { return }
-            logEffectiveComparison(window, axStable: actual)
-            Preferences.setEffectiveFrame(refinedEffectiveFrame(window, axFrame: actual),
+            logEffectiveComparison(window, axStable: settled)
+            Preferences.setEffectiveFrame(refinedEffectiveFrame(window, axFrame: settled),
                                           mode: mode, for: bundleID)
         }
         if Preferences.smoothAnimation {
@@ -596,9 +616,54 @@ struct WindowManager {
         } else {
             setFrame(window, resolvedTo)
             let settled = readStableFrame(window) ?? resolvedTo
-            recenterToActual(window: window, actual: settled, target: resolvedTo)
-            rememberEffective(settled)
+            let fixed = restoreHorizontalIfRefused(window, from: from, target: resolvedTo, actual: settled)
+            recenterToActual(window: window, actual: fixed, target: resolvedTo)
+            rememberEffective(fixed)
         }
+        return true
+    }
+
+    /// 帧是否已落定：连续两次读数（间隔 60ms）四项几何都在 0.5pt 内。
+    /// 只为「探测 / 写入」这类显式动作做前置校验，不进轮询；最坏多花 60ms。
+    private static func isFrameSettled(_ window: AXUIElement, expected: CGRect) -> Bool {
+        guard let a = getFrame(window) else { return false }
+        Thread.sleep(forTimeInterval: 0.06)
+        guard let b = getFrame(window) else { return false }
+        let stableAgainstEachOther = abs(a.origin.x - b.origin.x) <= 0.5
+            && abs(a.origin.y - b.origin.y) <= 0.5
+            && abs(a.width - b.width) <= 0.5
+            && abs(a.height - b.height) <= 0.5
+        // 还要与调用方拿到的帧一致，防止「刚被别的链路改过」时用旧帧当基准。
+        let stableAgainstExpected = abs(a.origin.x - expected.origin.x) <= 1
+            && abs(a.origin.y - expected.origin.y) <= 1
+            && abs(a.width - expected.width) <= 1
+            && abs(a.height - expected.height) <= 1
+        return stableAgainstEachOther && stableAgainstExpected
+    }
+
+    /// 两个布局是否已无实质差别（尺寸与位置都在 tolerance 内）。
+    private static func isSameLayout(_ a: CGRect, _ b: CGRect, tolerance: CGFloat) -> Bool {
+        abs(a.origin.x - b.origin.x) <= tolerance
+            && abs(a.origin.y - b.origin.y) <= tolerance
+            && abs(a.width - b.width) <= tolerance
+            && abs(a.height - b.height) <= tolerance
+    }
+
+    /// 兜底：目标明确要求横向变化、App 实际却一点没变宽 ⇒ 它根本没接受横向拉伸。
+    /// 此时绝不能把窗口留在「按目标宽度算出来的 x」上（那正是固定宽度窗口被拽偏的成因）。
+    /// 把 x 还原成 from 的 x，尺寸 / y 保持系统实际给出的值（纵向可能已正常铺满）。
+    /// 探测误判（App 的 AX 写入动画 > 120ms、或窗口自己还在动）时由这一步收拾残局。
+    private static func restoreHorizontalIfRefused(_ window: AXUIElement, from: CGRect,
+                                                   target: CGRect, actual: CGRect) -> CGRect {
+        guard abs(target.width - from.width) > 4,      // 本来就要横向变化
+              abs(actual.width - from.width) <= 2,      // 实际宽度几乎没动
+              abs(actual.origin.x - from.origin.x) > 2  // 但 x 被拽走了
+        else { return actual }
+        let restored = CGRect(x: from.origin.x, y: actual.origin.y,
+                              width: actual.width, height: actual.height)
+        setPosition(window, restored)
+        Diag.log("applyFrame 横向被拒 → x 还原 \(from.origin.x)（actual=\(actual) target=\(target)）")
+        return restored
     }
 
     /// 两轴各自的可拉伸性（2026-12-08 用户要求：横向纵向分别识别）。
@@ -614,9 +679,10 @@ struct WindowManager {
     /// 纵向判可拉伸，applyFrame 就只做纵向铺满、横向原样，不再把它横向挪位。
     /// 每轴探测后都写回该轴原尺寸，±1 残留不影响后续动画起点。
     /// - 极端局限：某轴恰好停在最小或最大尺寸且 App 拒绝该轴两个方向的写入时会误判
-    ///   为不可拉伸（只保守地不动该轴，不会拉歪）；App 处理 AX 写入动画超 120ms 也会误判。
-    /// - 窗口已在动画中（chaser 推进）时回读会持续变化，探测照样判「可拉伸」放行，
-    ///   不抢动画（调用方 applyFrame 之前已 finishActiveChaser 收尾）。
+    ///   为不可拉伸（只保守地不动该轴，不会拉歪）；App 处理 AX 写入动画超 120ms 也会误判
+    ///   （此时由 applyFrame 的「横向被拒就还原 x」兜底）。
+    /// - 窗口还在系统开窗动画里时，动画自己走到 ±1pt 会被误当成「接受拉伸」——所以
+    ///   调用方 applyFrame 会先用 `isFrameSettled` 挡住不稳定帧，绝不带着动画探测。
     private static func resizableAxes(_ window: AXUIElement, frame: CGRect) -> ResizableAxes {
         ResizableAxes(horizontal: probeAxis(window, frame: frame, axis: .horizontal),
                       vertical: probeAxis(window, frame: frame, axis: .vertical))
