@@ -13,26 +13,48 @@ final class VolumeOSD {
     private var panel: NSPanel?
     private var hideWork: DispatchWorkItem?
     private let visibleFor: TimeInterval = 1.4
+    /// 浮层当前是否在屏幕上（含淡出动画期间）。连续调节时据此跳过入场动画。
+    private var isVisible = false
+    /// 每次 show 自增，用来作废上一次淡出的 completion，避免淡出中途被新按键误关。
+    private var generation: UInt64 = 0
 
     private init() {}
 
     /// 由 `NativeLevel.postLevelDidChange` 在音量百分比落定时调用（可在任意队列）。
+    /// 音量是瞬时写入，连发时每 50~140ms 就会调一次：**只有首次显示才播放入场动画**，
+    /// 之后就地刷新数字并续期。若每次都重播 0.22s 的滑入淡入，会被更快的连发反复
+    /// 拽回起点，视觉上就是剧烈闪烁。
     func show(percent: Int, displayID: CGDirectDisplayID?) {
         guard Preferences.volumeOSDEnabled else { return }
         let value = min(100, Swift.max(0, percent))
         DispatchQueue.main.async { [self] in
             self.hideWork?.cancel()
+            self.generation &+= 1
+            let gen = self.generation
             let panel = self.ensurePanel()
             (panel.contentView as? VolumeOSDView)?.percent = value
             panel.contentView?.needsDisplay = true
-            self.place(panel, on: displayID)
-            panel.alphaValue = 1
-            panel.orderFrontRegardless()
-            self.animateIn(panel)
+            let final = self.finalFrame(on: displayID)
+
+            if self.isVisible {
+                // 已在屏幕上：只把可能正在进行的淡出动画覆盖回「满不透明 + 最终位置」，
+                // 绝不重播入场动画。位置本来就在 final，setFrame 是 no-op，不会闪。
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.12
+                    panel.animator().setFrame(final, display: true)
+                    panel.animator().alphaValue = 1
+                }
+            } else {
+                self.isVisible = true
+                panel.setFrame(final, display: false)
+                panel.alphaValue = 1
+                panel.orderFrontRegardless()
+                self.animateIn(panel, final: final)
+            }
 
             let work = DispatchWorkItem { [weak self, weak panel] in
                 guard let panel, let self else { return }
-                self.animateOut(panel)
+                self.animateOut(panel, gen: gen)
             }
             self.hideWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + self.visibleFor, execute: work)
@@ -57,25 +79,27 @@ final class VolumeOSD {
     }
 
     /// 浮层显示在音量真正被改动的那台屏幕顶部正中；找不到对应屏幕时回落到主屏。
-    private func place(_ panel: NSPanel, on displayID: CGDirectDisplayID?) {
+    /// 只算目标帧、不直接设置——首次显示与连续更新都要用同一个 final。
+    private func finalFrame(on displayID: CGDirectDisplayID?) -> NSRect {
         let screen = NSScreen.screens.first { screen in
             guard let id = displayID,
                   let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
             else { return false }
             return CGDirectDisplayID(truncating: number) == id
         } ?? NSScreen.main ?? NSScreen.screens.first
-        guard let screen else { return }
+        let size = NSSize(width: 300, height: 62)
+        guard let screen else {
+            return NSRect(x: 0, y: 0, width: size.width, height: size.height)
+        }
         let frame = screen.visibleFrame
-        let size = panel.frame.size
         // visibleFrame 已扣掉菜单栏，顶边即菜单栏下沿；再留 6pt 让胶囊不与菜单栏贴死。
         let x = frame.midX - size.width / 2
         let y = frame.maxY - size.height - 6
-        panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
+        return NSRect(x: x, y: y, width: size.width, height: size.height)
     }
 
-    /// 从顶部略微下移 + 淡入，模拟灵动岛「落下」。
-    private func animateIn(_ panel: NSPanel) {
-        let final = panel.frame
+    /// 从顶部略微下移 + 淡入，模拟灵动岛「落下」。仅首次显示调用。
+    private func animateIn(_ panel: NSPanel, final: NSRect) {
         panel.setFrame(NSRect(x: final.minX, y: final.minY + 14,
                               width: final.width, height: final.height), display: false)
         panel.alphaValue = 0
@@ -87,8 +111,9 @@ final class VolumeOSD {
         }
     }
 
-    /// 向上收回 + 淡出。
-    private func animateOut(_ panel: NSPanel) {
+    /// 向上收回 + 淡出。completion 用 generation 守卫：淡出期间若又有按键（generation
+    /// 已变），那一轮 show 会重新显示并续期，这里就不能再把面板关掉。
+    private func animateOut(_ panel: NSPanel, gen: UInt64) {
         let current = panel.frame
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.2
@@ -97,8 +122,10 @@ final class VolumeOSD {
                                              width: current.width, height: current.height),
                                       display: true)
             panel.animator().alphaValue = 0
-        }) {
+        }) { [weak self] in
+            guard let self, self.generation == gen else { return }
             panel.orderOut(nil)
+            self.isVisible = false
         }
     }
 }
