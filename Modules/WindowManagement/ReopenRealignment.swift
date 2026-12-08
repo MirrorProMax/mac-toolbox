@@ -15,8 +15,9 @@ import ApplicationServices
 /// - 用户手动调整过的新布局会被记忆为新的有效布局帧，之后激活不再拉回。
 ///   「手动」的判定：尺寸变化期间 1.5s 内有指针按下/抬起（拖拽缩放、双击标题栏、绿色按钮），
 ///   或采样瞬间指针按住。App 自己回缩（无指针参与）不更新记忆。
-/// - 从未点过复位图标的 App（无有效布局帧记忆）完全不介入；例外 App（skipReset）、
-///   面积阈值内的小窗、竖屏自适应、台前调度活跃时也不介入。
+/// - 没有有效布局帧记忆的 App 也介入：`windowMode(for:)` 默认 .wide，按宽模式目标顶到头
+///   （2026-12-08，解决关掉台前调度后切换窗口不顶头）；例外 App（skipReset）、
+///   面积阈值内的小窗、竖屏自适应、与屏幕等大的窗口等守卫仍不介入。
 final class ReopenRealignment {
     static let shared = ReopenRealignment()
     private init() {}
@@ -101,7 +102,7 @@ final class ReopenRealignment {
     }
 
     private func alignIfNeeded(_ hintBundleID: String) {
-        // 廉价检查在前，AX 调用最后（未授权绝不碰 AX；无记忆的 App 连 AX 都不碰）。
+        // 廉价检查在前，AX 调用最后（未授权绝不碰 AX）。
         guard enabled, AXIsProcessTrusted() else { return }
         guard WindowManager.chaserState() == nil else { return }  // #01-2 动画中不插手
         guard let front = NSWorkspace.shared.frontmostApplication,
@@ -109,7 +110,10 @@ final class ReopenRealignment {
               bundleID == hintBundleID,
               bundleID != Bundle.main.bundleIdentifier else { return }
         let mode = Preferences.windowMode(for: bundleID)
-        guard let effective = Preferences.effectiveFrame(mode: mode, for: bundleID) else { return }
+        // 没有记忆帧的 App 也介入：windowMode(for:) 默认 .wide，照样能算出「顶到头」的
+        // 模式目标（2026-12-08）。此前 `guard let effective else return` 会让这类 App
+        // 切换时维持台前调度下的窄宽度，关掉台前调度后不顶头。
+        let effective = Preferences.effectiveFrame(mode: mode, for: bundleID)
 
         let axApp = AXUIElementCreateApplication(front.processIdentifier)
         var winRef: CFTypeRef?
@@ -149,29 +153,35 @@ final class ReopenRealignment {
            abs(frame.height - screen.frame.height) <= 2 { return }
         // 竖屏自适应：统一全宽布局由那条链路接管，这里不介入。
         guard !(Preferences.portraitAdaptive && screen.frame.height > screen.frame.width) else { return }
-        // 核心门禁（方案 3）：只对「宽度偏离记忆帧」的窗口拉一次；一致则无事可做。
-        // 方向限制（2026-12-07）：**只拉大、不拉小**。功能初衷是治「App 重开/内部时机回缩」，
-        // 窗口比记忆帧小才拉回；窗口比记忆大时绝不缩小——否则对话框尺寸一旦污染了按 App
-        // 记忆的帧（日志实录：迅雷新建任务 596×422 污染 com.xunlei.Thunder 记忆），
-        // 激活主窗口就会被缩小成对话框尺寸。小窗口（对话框等）另有面积阈值挡住不会被拉大。
-        guard frame.width < effective.width - 2 else { return }
 
-        // 目标优先用记忆帧（用户最后一次确认的布局，含手动调整）；记忆帧放不进当前屏幕
-        //（换屏 / 分辨率变了）才重算模式目标。
         let visible = screen.visibleFrame
+        // 当前台前调度状态下的模式目标：台前调度关闭 → margin=0 → 宽模式顶到头(x=0)。
+        let modeTarget = WindowManager.targetFrame(for: mode, frame: frame, visible: visible,
+                                                   screen: screen, margin: Preferences.effectiveMargin)
+        // 目标选择（2026-12-08）：记忆帧是「当时台前调度状态」下的绝对宽度，关掉台前调度后
+        // 就过时了。当前模式目标比记忆帧更宽（环境变宽松：台前调度关闭 / 换了更大的屏）时
+        // 以模式目标为准，窗口应顶到头；没有记忆帧时也直接用模式目标（默认宽模式 = 顶到头）。
+        // 只有记忆帧「存在、合理、且不比模式目标窄」时才沿用（治 App 回缩、尊重手动布局）；
+        // 脏帧如 (322,-89) 会被 isFrameWithinScreens 挡掉，退回模式目标。
         let target: CGRect
-        // 记忆帧必须是「当前屏幕里合理摆放的帧」才能直接当拉回目标。
-        // 脏帧（日志实录照片的 (322,-89)，y 落在可见区底部之外）照搬会把窗口拉歪——
-        // 「切换过去窗口挪歪」就是它。此时退回居中的模式目标（只认宽度/高度的语义）。
-        if effective.width <= visible.width + 2, effective.height <= visible.height + 2,
+        if let effective,
+           modeTarget.width <= effective.width + 2,
+           effective.width <= visible.width + 2, effective.height <= visible.height + 2,
            isFrameWithinScreens(effective) {
             target = effective
         } else {
-            target = WindowManager.targetFrame(for: mode, frame: frame, visible: visible,
-                                               screen: screen, margin: Preferences.effectiveMargin)
+            target = modeTarget
         }
+        // 核心门禁（方案 3）：只对「宽度偏离目标」的窗口拉一次；一致则无事可做。
+        // 方向限制（2026-12-07）：**只拉大、不拉小**。功能初衷是治「App 重开/内部时机回缩」，
+        // 窗口比目标小才拉回；窗口比目标大时绝不缩小——否则对话框尺寸一旦污染了按 App
+        // 记忆的帧（日志实录：迅雷新建任务 596×422 污染 com.xunlei.Thunder 记忆），
+        // 激活主窗口就会被缩小成对话框尺寸。小窗口（对话框等）另有面积阈值挡住不会被拉大。
+        guard frame.width < target.width - 2 else { return }
+
         Diag.log("activateAlign app=\(bundleID) mode=\(mode.rawValue) frame=\(frame) "
-            + "effective=\(effective) target=\(target) → 拉回")
+            + "effective=\(effective.map { "\($0)" } ?? "nil") modeTarget=\(modeTarget) "
+            + "target=\(target) → 拉回")
         WindowManager.applyFrame(window, from: frame, to: target, mode: mode, bundleID: bundleID)
     }
 
