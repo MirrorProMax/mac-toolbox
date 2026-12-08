@@ -21,11 +21,8 @@ extension Notification.Name {
     static let toolboxHADisplayDidChange = Notification.Name("ToolboxHADisplayDidChange")
     /// NativeLevel 实际值落定（亮度平滑追上目标 / 音量瞬时写入完成）：HA 桥据此把本机
     /// 调光同步到家庭 App。只在落定时发一次，不在每 20ms 的追赶循环里发。
+    /// 桥自己下发的写入会在 NativeLevel 侧标记抑制，落定不回传，避免无意义的环。
     static let toolboxNativeLevelDidChange = Notification.Name("ToolboxNativeLevelDidChange")
-    /// 本机用户**开始**调光（按键 / 菜单改变目标的那一刻）。与落定通知是一对：
-    /// 落定要等整段追赶收敛才发，外部追赶器在那之前可能已经把用户的操作覆盖掉。
-    /// #02-3 家庭 App 桥收到后立刻取消该屏的亮度追赶，把控制权交还用户。
-    static let toolboxNativeLevelWillChange = Notification.Name("ToolboxNativeLevelWillChange")
 }
 
 /// `.toolboxNativeLevelDidChange` 的 userInfo 键。放 Core 供各模块共用，避免 feature 互相引用。

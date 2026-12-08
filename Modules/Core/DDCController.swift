@@ -38,7 +38,7 @@ struct DDCValue {
     let max: Int
 }
 
-/// 一台可通过 DDC/CI 控制的外接显示器。
+/// 一台可控制的显示器：真正的 DDC 外接屏走 I2C，虚拟屏 / 内建屏走 CoreDisplay 软件调光。
 struct DisplayDevice {
     let id: CGDirectDisplayID
     let name: String
@@ -48,6 +48,38 @@ struct DisplayDevice {
     let stableKey: String
     let avService: CFTypeRef
     let chip: UInt32
+
+    /// 是否无 DDC/CI、只能软件调光（iPad Sidecar 虚拟屏前缀 `V-`、内建屏前缀 `B-`）。
+    /// 判定下沉到 Core，让写入后端（NativeLevel）自己决定走 DDC 还是软件，
+    /// 不必依赖 #02-3 桥的私有前缀常量。
+    var isSoftwareOnly: Bool {
+        stableKey.hasPrefix("V-") || stableKey.hasPrefix("B-")
+    }
+}
+
+// MARK: - CoreDisplay 软件调光（私有符号，dlopen 动态解析，缺失则静默跳过）
+
+/// iPad Sidecar / 内建屏没有 DDC/CI，亮度走 CoreDisplay 的用户亮度接口（0...1）。
+/// 与 DDC 写入并列为「显示写入后端」的两种实现，由 NativeLevel 按 `DisplayDevice`
+/// 统一选择——这样键盘与家庭 App 都只写目标值，实际值的写入只有一条链路。
+enum SoftwareBrightness {
+    private static let coreDisplayLib: UnsafeMutableRawPointer? =
+        dlopen("/System/Library/PrivateFrameworks/CoreDisplay.framework/CoreDisplay", RTLD_LAZY)
+
+    private static let setFn: (@convention(c) (CGDirectDisplayID, Float) -> Int32)? = {
+        guard let lib = coreDisplayLib,
+              let sym = dlsym(lib, "CoreDisplay_DisplaySetUserBrightness") else { return nil }
+        return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, Float) -> Int32).self)
+    }()
+
+    /// 写入 0...100 百分比；返回是否找到并调用了私有符号。
+    @discardableResult
+    static func set(percent: Int, on id: CGDirectDisplayID) -> Bool {
+        guard let fn = setFn else { return false }
+        let clamped = min(100, max(0, percent))
+        _ = fn(id, Float(clamped) / 100.0)
+        return true
+    }
 }
 
 enum DDCError: Error, LocalizedError {

@@ -47,6 +47,8 @@ final class NativeLevel {
     private var actualValues: [String: Int] = [:]
     /// key → 显示器 ID：追赶循环每 tick 需要知道往哪台显示器写。
     private var displayIDs: [String: CGDirectDisplayID] = [:]
+    /// 无 DDC 的软件调光屏 ID：追赶循环据此决定写 CoreDisplay 还是 I2C。
+    private var softwareDisplayIDs: Set<CGDirectDisplayID> = []
     /// 匀速追赶循环。`nil` = 未在跑；全部显示器追上各自目标后置 nil 停止。
     /// 全实例只有一个循环，每 tick 遍历所有「实际 ≠ 目标」的显示器并行推进。
     private var chaserTimer: DispatchSourceTimer?
@@ -196,10 +198,6 @@ final class NativeLevel {
             self.levels[key] = mapped
             UserDefaults.standard.set(mapped, forKey: key)
         }
-        // 按键一改目标就立刻通知 #02-3「用户接管」（桥只处理 brightness 通道）：
-        // 家庭 App 刚把亮度拖到某处、用户马上按键时，桥的追赶器必须立刻停手，
-        // 否则那段还在跑的追赶会覆盖用户刚调出来的亮度。
-        postUserTakeover(key: key)
         writeValue(next, key: key, display: display)
         return mapped
     }
@@ -213,63 +211,8 @@ final class NativeLevel {
             self.levels[key] = next
             UserDefaults.standard.set(next, forKey: key)
         }
-        postUserTakeover(key: key)
         apply(next, on: display)
         return next
-    }
-
-    /// 告诉外部（#02-3 家庭 App 桥）「用户开始调光了，立刻停手」。
-    ///
-    /// 落定通知 `.toolboxNativeLevelDidChange` 要等整段追赶收敛才发，太晚：家庭 App
-    /// 刚把亮度拖到 0，用户马上按 +，桥的追赶器仍在每 120ms 写一帧 0，会把用户刚调亮的
-    /// 结果吃掉。所以按键/菜单一改目标就发这条。连发期间每 140ms 一条，订阅方只做
-    /// 「取消该屏追赶」（幂等），成本可忽略。
-    private func postUserTakeover(key: String) {
-        let prefix = "NativeLevel.\(channel.rawValue)."
-        let stableKey = key.hasPrefix(prefix) ? String(key.dropFirst(prefix.count)) : key
-        let channelRaw = channel.rawValue
-        NotificationCenter.default.post(
-            name: .toolboxNativeLevelWillChange,
-            object: nil,
-            userInfo: [
-                NativeLevelNotification.channel: channelRaw,
-                NativeLevelNotification.stableKey: stableKey,
-            ])
-    }
-
-    /// 外部组件（#02-3 家庭 App 桥）绕过本类直接写了 DDC 之后，把真实写入登记回缓存。
-    ///
-    /// 不同步就会出现「家庭 App 把亮度从 100 调到 0，键盘按 + 没反应、按 − 突然变亮到 91」
-    /// （2026-12-08 用户实测）：桥只写了硬件，本类的档位仍是 16（=100%）、实际值仍是 100。
-    /// 按 + 时目标 = 16 档 = 100，又等于缓存的实际值 → 追赶循环判定「已到位」，一个字节
-    /// 都不写（看起来没反应）；按 − 时目标算成 15 档 = 91，从缓存的实际值 100 往下追 →
-    /// 亮度从 0 猛跳到 91。
-    ///
-    /// - 只更新内存缓存与档位持久化，**不写 DDC、不发任何通知**——通知会让 #02-3 把值
-    ///   再发回家庭 App，形成回环。
-    /// - 本类自己的追赶仍在跑（用户正按着键，目标 ≠ 实际）时直接放弃登记：用户的动作
-    ///   优先，外部追赶器会由 `.toolboxNativeLevelWillChange` 取消，不用它来纠正缓存。
-    func adoptExternalWrite(ddcValue: Int, max maxValue: Int, on display: DisplayDevice) {
-        guard maxValue > 0 else { return }
-        let key = defaultsKey(for: display)
-        let clamped = min(maxValue, Swift.max(0, ddcValue))
-        let level = min(Self.levelCount,
-                        Swift.max(0, Int(round(Double(clamped) * Double(Self.levelCount) / Double(maxValue)))))
-        queue.async {
-            if let target = self.targetValues[key], let actual = self.actualValues[key], target != actual {
-                return
-            }
-            let levelChanged = self.levels[key] != level
-            self.levels[key] = level
-            self.maxima[key] = maxValue
-            self.targetValues[key] = clamped
-            self.actualValues[key] = clamped
-            self.displayIDs[key] = display.id
-            UserDefaults.standard.set(level, forKey: key)
-            if levelChanged {
-                Diag.log("外部写入登记：\(self.channel.rawValue) ddc=\(clamped)/\(maxValue) → level=\(level)")
-            }
-        }
     }
 
     /// 按 0~100 百分比直接设置（连续百分比控制用，不量化到 16 档）。
@@ -285,6 +228,7 @@ final class NativeLevel {
             self.levels[key] = level
             UserDefaults.standard.set(level, forKey: key)
         }
+        Diag.log("百分比设目标：\(channel.rawValue) display=\(display.id) \(p)% → ddc=\(value)/\(maxValue)")
         writeValue(value, key: key, display: display)
         return p
     }
@@ -308,15 +252,39 @@ final class NativeLevel {
         writeValue(target, key: key, display: display)
     }
 
+    /// 把值写到底层显示器——**唯一的亮度/音量写入出口**。
+    /// 按显示器能力分流：DDC 外接屏走 I2C VCP，虚拟屏/内建屏走 CoreDisplay 软件调光。
+    /// 键盘与家庭 App 都只写目标值，最终都汇到这里，不存在第二条写 DDC 的链路。
+    /// - value / max：DDC 屏是绝对 VCP 值与真实 max；软件屏 max 固定 100、value 即百分比。
+    /// - 返回值仅为是否观测到写入动作（DDC 看 IOReturn、软件看符号是否可用），
+    ///   追赶循环不依赖它判定收敛——improved 一致性靠绝对方向逼近而非读回。
+    @discardableResult
+    private func writeToDisplay(_ value: Int, id: CGDirectDisplayID, softwareOnly: Bool) -> Bool {
+        if softwareOnly {
+            // 软件屏只有亮度通道；音量在软件屏上无意义（音量始终走 DDC 目标屏）。
+            guard channel == .brightness else { return false }
+            return SoftwareBrightness.set(percent: value, on: id)
+        }
+        if case .success = DDCController.shared.writeVCPOnly(channel.vcpCode, value: value, on: id) {
+            return true
+        }
+        return false
+    }
+
     /// 把 DDC 值写到显示器；音量为瞬时写入，亮度在「平滑变化」开启时匀速逼近。
     /// setLevel（16 档）与 setPercent（连续百分比）共用此路径，避免两套逻辑互相覆盖。
     private func writeValue(_ value: Int, key: String, display: DisplayDevice) {
         queue.async {
             // 瞬时路径（音量 / 平滑关闭）：直接写，目标与实际同步落定。
             guard self.channel == .brightness, Preferences.smoothAnimation else {
-                _ = DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: value, on: display.id)
+                self.writeToDisplay(value, id: display.id, softwareOnly: display.isSoftwareOnly)
                 self.targetValues[key] = value
                 self.actualValues[key] = value
+                self.displayIDs[key] = display.id
+                if display.isSoftwareOnly {
+                    self.maxima[key] = 100
+                    self.softwareDisplayIDs.insert(display.id)
+                }
                 self.postLevelDidChange(key: key)
                 return
             }
@@ -324,6 +292,11 @@ final class NativeLevel {
             // 追赶速度不变 —— 这正是「按键控制目标、实际匀速跟随」的设计。
             self.targetValues[key] = value
             self.displayIDs[key] = display.id
+            // 软件屏没有 DDC，max 恒为 100；登记后追赶与百分比换算才有正确满量程。
+            if display.isSoftwareOnly {
+                self.maxima[key] = 100
+                self.softwareDisplayIDs.insert(display.id)
+            }
             // 没有实际值缓存（启动后首次读取 DDC 失败）时以目标为起点，保证一定会收敛。
             if self.actualValues[key] == nil { self.actualValues[key] = value }
             self.startChaserIfNeeded()
@@ -359,13 +332,11 @@ final class NativeLevel {
                 let next = target > actual
                     ? Swift.min(target, actual + stepSize)
                     : Swift.max(target, actual - stepSize)
-                switch DDCController.shared.writeVCPOnly(self.channel.vcpCode, value: next, on: displayID) {
-                case .success:
+                if self.writeToDisplay(next, id: displayID,
+                                       softwareOnly: self.softwareDisplayIDs.contains(displayID)) {
                     // 只把真正写成功的值记为实际值；偶发丢包则下一步继续按绝对方向逼近。
                     self.actualValues[key] = next
                     if next == target { convergedKeys.append(key) }
-                case .failure:
-                    break
                 }
             }
             // 只在真正追上目标的那一刻发一次：连发期间目标不断前移，chaser 不收敛，
