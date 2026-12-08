@@ -45,7 +45,11 @@
 
 1. **首次激活居中**：每窗口一份 `WindowRecord`，`userPositioned=false` 才居中；用户手动挪离中心后不再因激活居中，拖回中心/吸附后恢复；窗口销毁重新打开视为新的首次。记录用 `CFEqual` 匹配 AX 元素（同一窗口每次取到的实例可能不同）。
 2. **跨屏**：拖动中一律不写位置，挂起 `pendingCrossScreen`；**等光标松开 + 稳定期后**才用最终帧居中；拖回原屏则尊重用户摆位。
-3. **锁定居中式拉伸**：变化前已居中的窗口拉伸时补偿中心；水平每轮补偿，**垂直每 6 轮（≈360ms）一次**，且某端贴边时该轮不写 y（用户体验与系统动画的取舍）。
+3. **拖边拉伸「对边联动」**：用户按住鼠标拖窗口四条边时，对边同步反向移动（等价 Option 拉伸）。锚点两态——**居中窗口锁屏幕可见区中心**（旧行为不变）；**不在中心的窗口锁「鼠标按下那一刻的窗口自身中心」**（`resizeAnchor`，整段拉伸只捕获一次）。
+   - ⚠️ 旧版门禁是 `wasCentered`（上一轮必须位于屏幕正中心 ±2pt）。被 #01-2 忽略的 App 不会被复位到正中心，窗口常年停在偏侧 → 门禁不成立 → 退化成普通拉伸（只有被拖那条边动）。**这正是「#01-2 加忽略后对边不联动」的根因**，2026-12-08 已修。
+   - 门禁现为 `wasCentered || userEdgeResizing`（`isPointerHeld && (isResizing || sizeChanged)`）；自动拉伸（系统双击边缘顶到头、App 自己改尺寸）没有鼠标按住，仍只在居中时补偿。
+   - 锚点**必须一次捕获**，不能逐轮用 `lastFrame` 重算：垂直补偿每 6 轮才写一次 y，未写的那几轮高度在变、帧中心跟着漂，逐轮重锚会把漂移固化，中心一路上跑。
+   - 水平每轮补偿，**垂直每 6 轮（≈360ms）一次**，且某端贴边时该轮不写 y（体验与系统动画的取舍）。
 4. **磁吸震动**：拖动窗口**穿越**磁吸边界（进/出都触发一次），与是否居中/锁定/用户定位无关；拉伸窗口（`updateSnapZone` 里尺寸变了）不触发；模糊系统浮层与过小窗口不触发。
 5. **系统浮层完全排除**：控制中心/通知中心/Spotlight/Siri/菜单栏菜单等——三层识别（显式名单 `excludedBundleIDs`/`excludedAppNames` + 系统自带非 Dock 常驻进程 + `AXSystemDialog` 子角色），并在**取窗口之前**判系统级 AX 焦点（`isExcludedFocusedApp`），否则浮层切换瞬间读不到窗口会绕过排除、把原窗口误判为首次激活。
 6. **松手判定**：全局鼠标事件（down/dragged/up）为主 + `NSEvent.pressedMouseButtons` 硬件左键状态兜底（`isPointerHeld`），避免系统级拖移丢失 down/up 时提前居中。
@@ -64,7 +68,7 @@
 
 - **两类居中动作严格区分**：
   - **离散居中**（首次激活 / 跨屏松手 / 磁吸吸附，4 处调用点）→ `smoothMoveToCenter`：瞬间设定目标（保持尺寸、中心对齐锚点），由 `WindowManager.smoothCenter` 的 **PositionChaser** 按「每帧步长」把窗口对齐过去，追上即停、后台归零。步长独立参数 `adaptiveCenterStepPxKey`（默认 **100px**，范围 0~1000，**0 = 瞬移**），**与 #01-2 的 `animationStepPx`（默认 100px）完全无关**。「居中动画」独立开关 `adaptiveCenterAnimationKey`（默认开）：关闭后离散居中直接瞬移（`smoothMoveToCenter` 内 setPosition 后返回目标帧，不启动 chaser），#01-1 其余功能不受影响。
-  - **拖动/拉伸的跟手补偿**（锁定居中式拉伸）→ 仍走瞬移版 `moveToCenter`（每 60ms 轮询直接写位置）。平滑会让窗口滞后鼠标，禁止改成 chaser。
+  - **拖动/拉伸的跟手补偿**（对边联动式拉伸，锚点 `lockCenter` / `resizeAnchor`）→ 仍走瞬移版 `moveToCenter`（每 60ms 轮询直接写位置）。平滑会让窗口滞后鼠标，禁止改成 chaser。
 - **PositionChaser 与 #01-2 FrameChaser 是两套独立实例**（`activePositionChaser` vs `activeChaser`）：互不 finish、互不干扰。共享的只有 `makeLowTimeoutWriter`（20ms 低超时写元素）和 `advance` 缓出步进函数（远端全速、近端按剩余距离 1/4 比例减速，剩余 ≤1px 吸附）。PositionChaser 只写位置、绝不写尺寸。
 - **poll 协调**：chaser 活跃期间（`WindowManager.isCentering(window)`）poll 对这扇窗口整轮 return——读到的全是中间帧，照常判定会误触发「用户手动移动」兜底或重复触发居中把动画拽住。chaser 完成回调里 `commit` 目标帧，之后状态机与实际帧一致自然恢复。
 - **abort 让位**：chaser 每帧检查 `isPointerHeld`，用户重新按下鼠标立即停（窗口停在当前位置交给手动拖动），不写终帧、不回调。

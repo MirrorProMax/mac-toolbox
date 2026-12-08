@@ -12,9 +12,15 @@ import Dispatch
 ///    拖回中心或触发磁吸吸附后恢复。窗口销毁后重新打开视为新的首次。
 /// 2. 窗口中心所在屏幕变化 → **等光标松开后**才居中到新屏幕可见区中心。
 ///    拖动过程中一律不写 AXPosition，避免光标还按着时窗口被拽向新屏幕中心产生漂移。
-/// 3. 已居中的窗口被手动拉伸 → 尺寸变化后把中心写回，等价于按住 Option 拉伸；
-///    未居中的窗口不做任何补偿。**水平（左右）每轮补偿，垂直（上下）每 6 轮补偿一次**
-///    （6 × 60ms ≈ 360ms）；窗口某一端已顶到可见区上 / 下边缘时不写垂直位置。
+/// 3. **拖动窗口四条边拉伸时「对边联动」**（等价于按住 Option 拉伸）：锁定的锚点分两种 ——
+///    居中窗口锁屏幕可见区中心（行为与旧版完全一致）；**不在中心的窗口锁「拖拽前的窗口自身
+///    中心」**。后者是关键：被复位功能（#01-2）忽略的 App 不会回到屏幕正中心，窗口长年停在
+///    偏侧位置，旧版用「上一轮是否位于屏幕正中心」当门禁，这类窗口拖边时会退化成普通拉伸
+///    （只有被拖的那条边动）。改为「锁窗口自身中心」后，窗口停在哪里拖边都能对边联动。
+///    只对**用户按住鼠标拖边**生效；系统双击边缘顶到头、App 自己改尺寸这类自动拉伸仍只在
+///    窗口居中时补偿，避免把系统 / App 的布局意图改掉。
+///    **水平（左右）每轮补偿，垂直（上下）每 6 轮补偿一次**（6 × 60ms ≈ 360ms）；
+///    窗口某一端已顶到可见区上 / 下边缘时不写垂直位置。
 ///    这层降频只作用于「用户按住鼠标拉伸」；系统自己的边缘动画见第 9 项，整段禁止写入。
 /// 4. 拖动窗口**穿越**中心磁吸范围的边界 —— **进入或离开都震动一下**
 ///    （反馈强度在设置里三档可选：轻 / 中 / 强，默认「轻」），让用户知道窗口刚进 / 刚出范围；
@@ -56,7 +62,7 @@ import Dispatch
 ///     台前调度挤偏留下的左右缝隙同样由用户复位处理。
 ///
 /// 技术边界：Accessibility API 不能拦截系统拖动 / 拉伸，只能观察结果后补偿，
-/// 所以「锁定居中式拉伸」是事后把位置写回去，会有一个轮询间隔内的短暂位移。
+/// 所以「拖边对边联动」是事后把位置写回去，会有一个轮询间隔内的短暂位移。
 /// 本服务永远只写 `AXPosition`，任何情况下都不写 `AXSize`。
 final class AdaptiveCenterManager {
     static let shared = AdaptiveCenterManager()
@@ -181,6 +187,12 @@ final class AdaptiveCenterManager {
     /// 本次鼠标按下会话是否为「拉伸」（尺寸相对按下时变了），区别于「移动窗口」。
     private var isResizing = false
     private var dragStartFrame: CGRect?
+    /// 用户拖边拉伸时的**中心锚点**：在鼠标按下那一刻捕获一次，整段拉伸都用它，
+    /// 不再每轮从上一帧重算。原因是垂直补偿每 6 轮才写一次 y —— 若每轮拿 `lastFrame`
+    /// 当锚，未写 y 的那几轮里高度在变、帧中心跟着漂，等到该写 y 的那一轮就会把漂掉的
+    /// 中心当成目标，整段拉伸的中心会持续往上跑。捕获一次即无累积误差。
+    /// 与本服务其它状态一样只在内存里，`clearState()` 清空。
+    private var resizeAnchor: CGPoint?
     /// 一次拖拽松手后的待判定信息（哪个窗口、按下时的帧、是不是拉伸）。下一轮轮询再判定，
     /// 避免拖动过程中每一帧都被当成一次「用户手动移动」。
     private var pendingMoveCheck: MoveCheck?
@@ -296,6 +308,7 @@ final class AdaptiveCenterManager {
         pendingCrossScreen = false
         isResizing = false
         dragStartFrame = nil
+        resizeAnchor = nil
         pendingMoveCheck = nil
         inSnapZone = false
         pendingSnap = false
@@ -426,7 +439,7 @@ final class AdaptiveCenterManager {
         return false
     }
 
-    // MARK: - 轮询：激活 / 跨屏 / 锁定居中式拉伸
+    // MARK: - 轮询：激活 / 跨屏 / 拖边对边联动
 
     private func poll() {
         guard enabled else { return }
@@ -444,6 +457,7 @@ final class AdaptiveCenterManager {
             isDragging = false
             isResizing = false
             dragStartFrame = nil
+            resizeAnchor = nil
         }
         // 前置判定：浮层（控制中心 / 通知中心 / 聚焦 / Siri 等）在取窗口之前就跳过。
         // 命中时对状态机完全透明 —— 只丢弃待处理的鼠标动作，其它状态一律不动，
@@ -607,6 +621,12 @@ final class AdaptiveCenterManager {
             abs($0.width - frame.width) > 1 || abs($0.height - frame.height) > 1
         } ?? false
 
+        // 用户正按住鼠标拖窗口边缘（改尺寸）。`isResizing` 由鼠标事件路径判定，
+        // 但它在「尺寸刚变、还没收到下一次 dragged」的那一拍可能还是 false，
+        // 所以叠加「光标按着 + 本轮尺寸相对上一轮在变」兜住第一拍 —— 否则这一拍不补偿，
+        // 锚点会被已经偏掉的帧带歪。纯拖动窗口位置（尺寸不变）不会被误判成拖边。
+        let userEdgeResizing = isPointerHeld && (isResizing || sizeChanged)
+
         // 光标还按着且已跨到另一块屏幕：只挂起，不写任何位置。
         // 拖动全程（包括停在半空对准位置）都不写，避免窗口跟着被拽向新屏中心。
         if isPointerHeld && !windowChanged && screenChanged {
@@ -655,22 +675,38 @@ final class AdaptiveCenterManager {
                 }
                 rec.userPositioned = false
             }
-        } else if wasCentered && (sizeChanged || isResizing) && (!isPointerHeld || isResizing) {
-            // 3) 锁定居中式拉伸：只有「变化前是居中的」才补偿中心。
-            // 拉伸本身就是按住鼠标拖动，所以 isResizing 为 true 时照常补偿（保持上一轮的行为）；
-            // 纯移动窗口（尺寸没变、isResizing=false）在光标按着时一律不补偿，避免拖动中被写回中心。
-            // isResizing 让拉伸过程中「某一帧尺寸恰好没变」也持续补偿。
+        } else if (wasCentered || userEdgeResizing) && (sizeChanged || isResizing)
+                    && (!isPointerHeld || isResizing || userEdgeResizing) {
+            // 3) 锁定中心式拉伸 = 用户拖边时「对边联动」。
+            //    门禁从「上一轮是否位于屏幕正中心（wasCentered）」放宽为
+            //    「wasCentered || 用户正按住鼠标拖边（userEdgeResizing）」：
+            //    被 #01-2 忽略的 App 不会被复位到屏幕正中心，窗口常年停在偏侧位置，
+            //    旧门禁直接把它挡在补偿之外，表现就是「只有被拖的那一条边在动、对边不跟」。
+            //    自动拉伸（系统双击边缘顶到头、App 自己改尺寸）没有鼠标按住，
+            //    userEdgeResizing 为假，仍只在窗口居中时补偿，行为不变。
+            //    拉伸本身就是按住鼠标拖动，所以 isResizing 为 true 时照常补偿；
+            //    纯移动窗口（尺寸没变、isResizing=false）在光标按着时一律不补偿，避免拖动中被写回中心。
             //
+            //    锚点（lockCenter）：居中窗口锁屏幕可见区中心，与旧版逐字一致；
+            //    不在中心的窗口锁**鼠标按下那一刻的窗口自身中心**（`resizeAnchor`，整段拉伸只取一次）。
+            //    取不到按下时的帧时用当前帧补一次，之后不再变动 —— 逐轮重算会让垂直补偿
+            //    降频那几轮的中心漂移被固化下来。
+            if !wasCentered && resizeAnchor == nil {
+                resizeAnchor = CGPoint(x: lastFrame?.midX ?? frame.midX,
+                                       y: lastFrame?.midY ?? frame.midY)
+            }
+            let lockCenter: CGPoint = wasCentered
+                ? center
+                : (resizeAnchor ?? CGPoint(x: frame.midX, y: frame.midY))
             // 垂直方向两层保护（此处只会是「用户按住鼠标的拉伸」；系统边缘动画已在上面的
             // 会话门禁整轮 return，根本走不到这里）：
             //   ① 降频：每 6 轮（≈360ms）才允许写一次 y，水平仍每轮补偿；
             //   ② 贴边保护：某一端已顶到可见区边缘时这一轮连 y 都不写，只保持水平居中。
             // !systemEdgeAnimation 保留作双保险，防止门禁边界条件被改动后漏判。
-            // 用户按住鼠标拉伸时 isPointerHeld 为真，不进门禁，中心锁定照常工作。
             let adjustVertical = allowVerticalCompensation
                 && !systemEdgeAnimation
                 && !isVerticallyEdgeSnapped(frame, screen: screen)
-            result = moveToCenter(window, frame: frame, center: center,
+            result = moveToCenter(window, frame: frame, center: lockCenter,
                                   adjustVertical: adjustVertical)
         }
 
@@ -727,6 +763,9 @@ final class AdaptiveCenterManager {
             isResizing = false
             let start = currentFrame()
             dragStartFrame = start
+            // 拖边拉伸的中心锚点：按下这一刻的窗口中心（此时尺寸还没变）。
+            // 取不到帧就留 nil，poll 在第一次判定为「用户拖边」时用当时的帧补上。
+            resizeAnchor = start.map { CGPoint(x: $0.midX, y: $0.midY) }
             // 以「按下这一刻窗口是否已在范围内」为基准，而不是硬置 false：
             // 只有真正跨越边界才震动，否则在范围内按下鼠标的第一次 dragged 会误报「进入」。
             inSnapZone = snapZoneBaseline(start)
@@ -738,6 +777,7 @@ final class AdaptiveCenterManager {
                 isResizing = false
                 let start = currentFrame()
                 dragStartFrame = start
+                resizeAnchor = start.map { CGPoint(x: $0.midX, y: $0.midY) }
                 inSnapZone = snapZoneBaseline(start)
             }
             lastDragEventAt = Date()
@@ -758,6 +798,7 @@ final class AdaptiveCenterManager {
             // 会话结束就重置；下次按下会用窗口当时的实际位置重新取基准。
             inSnapZone = false
             dragStartFrame = nil
+            resizeAnchor = nil
         default:
             break
         }
@@ -868,7 +909,7 @@ final class AdaptiveCenterManager {
     }
 
     /// 窗口上 / 下端是否已有其一贴到可见区边缘（Cocoa 坐标，左下原点）。
-    /// 命中说明系统正在执行「双击窗口边缘把那一端顶到边」，此时「锁定居中式拉伸」这一轮
+    /// 命中说明系统正在执行「双击窗口边缘把那一端顶到边」，此时「拖边对边联动」这一轮
     /// 连 y 都不写，让系统动作完整保留。只写位置、不写尺寸。
     private func isVerticallyEdgeSnapped(_ frame: CGRect, screen: NSScreen) -> Bool {
         let v = screen.visibleFrame
