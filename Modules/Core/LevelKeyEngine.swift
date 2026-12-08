@@ -2,7 +2,7 @@ import Foundation
 
 /// 把不同来源的键（K380 HID、Apple F1/F2、音量键）统一成「原生手感」：
 ///
-/// - 单击立刻 ±1 档（16 档模型，0 档为全灭/静音）；
+/// - 单击立刻推进一个步幅（亮度默认 5%、音量默认 1% 满量程；0 = 亮度全灭 / 音量静音）；
 /// - 按住约 0.45s 后开始连发，间隔从 140ms 逐渐缩短到 50ms；
 /// - 抬起立即停止；1.5s 没有新按下事件才兜底松开，但 HID 键盘（K380 长按
 ///   只在按下/松开各发一次事件）会持续上报硬件按住状态，看门狗按时续期，
@@ -141,20 +141,19 @@ final class LevelKeyEngine {
     @discardableResult
     private func fireStep(_ direction: Int, on display: DisplayDevice? = nil) -> Bool {
         guard let display = display ?? targetDisplay else { return false }
-        // 音量走百分比步进后，16 档档位对 3% 步长太粗（一步常跨不过档位取整边界），
-        // 用档位判断「有没有变」会把正常连发误判成到顶。音量改比 DDC 实际值；
-        // 亮度仍是 16 档模型，维持档位比较。
-        let isVolume = channel == .volume
-        let before = isVolume ? levelController.currentDDC(for: display)
-                              : levelController.level(for: display)
+        // 亮度与音量都走 DDC 百分比步进（亮度默认 5%），判据统一用**目标 DDC 值**：
+        // 目标一变就说明这一按真的把亮度/音量推远了，到顶/到底时目标被 clamp 不再变 → 停连发。
+        // 不能比档位（一步 5% 常跨不过 16 档的取整边界，会把正常连发误判成到顶），
+        // 也不能比实际值（亮度平滑追赶有滞后，受追赶速度干扰）。
+        let before = levelController.targetDDC(for: display)
         let level = levelController.step(direction, on: display)
-        let after = isVolume ? levelController.currentDDC(for: display) : level
-        Diag.log("媒体键：\(channel.rawValue) \(direction > 0 ? "+" : "-") → \(before)→\(after)（display=\(display.id)）")
+        let after = levelController.targetDDC(for: display)
+        Diag.log("媒体键：\(channel.rawValue) \(direction > 0 ? "+" : "-") → ddc \(before)→\(after)（display=\(display.id)）")
         guard after != before else {
             cancelRepeat()
             return false
         }
-        DebugLog.line("STEP \(channel.rawValue) dir=\(direction > 0 ? "+" : "-") level=\(level) display=\(display.id)")
+        DebugLog.line("STEP \(channel.rawValue) dir=\(direction > 0 ? "+" : "-") ddc=\(before)→\(after) level=\(level) display=\(display.id)")
         onStep?(level)
         return true
     }

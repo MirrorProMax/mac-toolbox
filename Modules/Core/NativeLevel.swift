@@ -1,7 +1,7 @@
 import Foundation
 import AppKit
 
-/// 控制通道：亮度 / 音量共用同一套 16 档原生手感模型。
+/// 控制通道：亮度 / 音量共用同一套「百分比步进 + 目标/实际追赶」模型。
 enum LevelChannel: String {
     case brightness
     case volume
@@ -15,15 +15,18 @@ enum LevelChannel: String {
 
 }
 
-/// 「原生式」16 档逻辑控制（另有 0 档：亮度全灭 / 静音）。
+/// 亮度 / 音量控制：**按 DDC 百分比步进** + 亮度平滑追赶。
 ///
-/// - 键盘只改变逻辑档位 0...16（与 macOS 音量 OSD 的 16 格一致）；
-/// - 显示器 DDC 值对齐到该档区间的中点，避免贴边跳变；
-/// - OSD 只在目标显示器上显示 16 格；
-/// - 档位按显示器 EDID 标识分别持久化，并启动时按实际 DDC 值校准；
-/// - 档位之间走「目标值 + 实际值」匀速追赶（与 #01-2 窗口动画共用平滑开关），
+/// - 键盘每按一次在 DDC 值域上加减一个步幅：亮度 `Preferences.brightnessStepPercent`
+///   （**默认 5%**）、音量 `Preferences.volumeStepPercent`（默认 1%）；
+///   两者都 clamp 到 0...max，0 = 亮度全灭 / 音量静音。
+/// - 16 档档位（`levelCount`）只剩**状态展示**用途（设置页、状态文件、静音恢复），
+///   按百分比反推，不再决定 DDC 值；`ddcValue(for:level:)` 只给 `setLevel` 用。
+/// - 亮度是「目标值 + 实际值」匀速追赶（与 #01-2 窗口动画共用平滑开关），
 ///   速率按百分比归一：每 tick 走 1% 满量程，间隔可调
-///   （Preferences.chaseStepIntervalMs，默认 30ms），音量仍是瞬时写入。
+///   （Preferences.chaseStepIntervalMs，默认 30ms）；音量仍是瞬时写入。
+/// - 步进以**目标值**为基准累加，不是实际值：平滑追赶下实际值滞后，若基于实际值，
+///   连发会退化成「按住匀速滑动」，「每按一次走一个步幅」的语义丢失。
 /// 仍走纯硬件 DDC/CI，不做软件调光/软件音量。
 final class NativeLevel {
     static let brightness = NativeLevel(channel: .brightness)
@@ -102,13 +105,39 @@ final class NativeLevel {
     }
 
     /// 当前实际 DDC 值（优先实际值缓存，无缓存从档位反推）。
-    /// 音量按键引擎用「DDC 值是否变化」判断连发是否继续——16 档档位对 3% 步进太粗，
-    /// 连续两步常落在同一档位区间，档位不变会被误判为「到顶」而取消连发。
+    /// 注意：连发判据用的是 `targetDDC`，不是它——亮度平滑追赶时实际值滞后于目标。
     func currentDDC(for display: DisplayDevice) -> Int {
         let key = defaultsKey(for: display)
+        let fallbackLevel = level(for: display)
         return queue.sync {
-            self.actualValues[key] ?? Self.ddcValue(for: self.level(for: display), max: self.maxima[key] ?? 100)
+            self.actualValues[key] ?? Self.ddcValue(for: fallbackLevel, max: self.maxima[key] ?? 100)
         }
+    }
+
+    /// 当前目标 DDC 值（平滑追赶还没追上时，这是最终要去的位置）。
+    ///
+    /// 连发判据用它而不是实际值：亮度走平滑追赶，实际值天然滞后目标，用实际值判断
+    /// 「这次按下有没有推动」会受追赶速度干扰；目标的语义才是「这一按把亮度推到了哪」。
+    func targetDDC(for display: DisplayDevice) -> Int {
+        let key = defaultsKey(for: display)
+        let cached: Int? = queue.sync { self.targetValues[key] }
+        return cached ?? currentDDC(for: display)
+    }
+
+    /// 目标值换算的百分比（0~100），供菜单状态文案用。
+    /// 16 档档位在 5% 步幅下粒度太粗（一步常跨不过 1/16），拿档位显示会出现
+    /// 「按了却看不出变化」，所以菜单一律显示真实百分比。
+    func percent(for display: DisplayDevice) -> Int {
+        let key = defaultsKey(for: display)
+        let fallbackLevel = level(for: display)
+        let maxValue: Int = queue.sync { maxima[key] ?? 100 }
+        let value: Int = queue.sync {
+            self.targetValues[key]
+                ?? self.actualValues[key]
+                ?? Self.ddcValue(for: fallbackLevel, max: maxValue)
+        }
+        guard maxValue > 0 else { return 0 }
+        return min(100, Swift.max(0, Int(round(Double(value) * 100.0 / Double(maxValue)))))
     }
 
     /// 启动时用显示器当前 DDC 值反推档位并缓存其最大值。
@@ -128,30 +157,49 @@ final class NativeLevel {
         }
     }
 
-    /// 跳一档，返回调整后的档位。
-    /// 音量通道（2026-12-07）：按「每次按下调整的 DDC 百分比」（`Preferences.volumeStepPercent`，
-    /// 默认 4%）直接在 DDC 值域上加减，不再走 16 档中点映射；档位缓存仍按 16 档反推供状态显示。
+    /// 跳一步，返回调整后的档位（16 档，仅供状态显示/OSD 反推）。
+    ///
+    /// 亮度与音量**统一按 DDC 百分比步进**（2026-12-08）：亮度原走 16 档中点映射
+    /// （每档 1/16 ≈ 6.25%），粒度与用户直觉不符也无法细调；现改为
+    /// `next = 目标 ± max × stepPercent / 100`，亮度默认 5%（`Preferences.brightnessStepPercent`）。
+    /// 档位缓存仅按百分比反推，不再参与 DDC 值计算。
     @discardableResult
     func step(_ direction: Int, on display: DisplayDevice) -> Int {
-        if channel == .volume { return stepVolume(direction, on: display) }
-        let current = level(for: display)
-        return setLevel(current + (direction >= 0 ? 1 : -1), on: display)
+        stepByPercent(direction, on: display)
     }
 
-    /// 音量按 DDC 百分比步进：`next = current ± max(1, round(max × stepPercent / 100))`，
-    /// clamp 到 0...max。当前值优先用实际值缓存（syncFromDisplay / 上次写入落定值），
-    /// 没有缓存才从档位反推 DDC 值。
+    /// 按 DDC 百分比步进：`next = base ± max(1, round(max × stepPercent / 100))`，clamp 到 0...max。
+    ///
+    /// - `base` 优先取**目标值**（不是实际值）：平滑追赶下实际值滞后，若每步都从实际值
+    ///   加减，连发时目标会被反复重置成「实际 ± 步幅」，连发退化成「按住匀速滑动」，
+    ///   「每按一次走 5%」的语义丢失。以目标为基准，每次按下都真实推进一个步幅。
+    /// - 目标/实际都无缓存（首次按键）时用档位反推兜底；`level(for:)` 自己会 `queue.sync`，
+    ///   必须在进入 `queue.sync` 闭包之前算好，否则同队列自锁。
     @discardableResult
-    private func stepVolume(_ direction: Int, on display: DisplayDevice) -> Int {
+    private func stepByPercent(_ direction: Int, on display: DisplayDevice) -> Int {
         let key = defaultsKey(for: display)
         let maxValue: Int = queue.sync { maxima[key] ?? 100 }
-        let delta = Swift.max(1, Int((Double(maxValue) * Double(Preferences.volumeStepPercent) / 100.0).rounded()))
-        let current: Int = queue.sync {
-            self.actualValues[key] ?? Self.ddcValue(for: self.level(for: display), max: maxValue)
+        let percent = channel == .brightness
+            ? Preferences.brightnessStepPercent
+            : Preferences.volumeStepPercent
+        let delta = Swift.max(1, Int((Double(maxValue) * Double(percent) / 100.0).rounded()))
+        let fallbackLevel = level(for: display)
+        let base: Int = queue.sync {
+            self.targetValues[key]
+                ?? self.actualValues[key]
+                ?? Self.ddcValue(for: fallbackLevel, max: maxValue)
         }
-        let next = Swift.min(maxValue, Swift.max(0, current + (direction >= 0 ? delta : -delta)))
-        let mapped = min(Self.levelCount, Swift.max(0, Int(round(Double(next) * Double(Self.levelCount) / Double(maxValue)))))
-        queue.sync { self.levels[key] = mapped }
+        let next = Swift.min(maxValue, Swift.max(0, base + (direction >= 0 ? delta : -delta)))
+        let mapped = min(Self.levelCount,
+                         Swift.max(0, Int(round(Double(next) * Double(Self.levelCount) / Double(maxValue)))))
+        queue.sync {
+            self.levels[key] = mapped
+            UserDefaults.standard.set(mapped, forKey: key)
+        }
+        // 按键一改目标就立刻通知 #02-3「用户接管」（桥只处理 brightness 通道）：
+        // 家庭 App 刚把亮度拖到某处、用户马上按键时，桥的追赶器必须立刻停手，
+        // 否则那段还在跑的追赶会覆盖用户刚调出来的亮度。
+        postUserTakeover(key: key)
         writeValue(next, key: key, display: display)
         return mapped
     }

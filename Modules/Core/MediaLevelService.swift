@@ -200,16 +200,18 @@ final class MediaLevelService {
 
     var currentOutputName: String { DisplayAudioGate.currentOutput().name }
 
-    /// 菜单里的亮度档位摘要，例如 `亮度 8/16`。
+    /// 菜单里的亮度摘要，例如 `亮度 45%`。
+    /// 不显示 16 档档位：亮度按 5% 百分比步进，一步常常跨不过 1/16 的取整边界，
+    /// 显示档位会出现「按了却没变化」的错觉。
     func brightnessSummary() -> String {
         guard let d = targetDisplay() else { return "亮度 光标不在 DDC 显示器上" }
-        return "亮度 \(NativeLevel.brightness.level(for: d))/16"
+        return "亮度 \(NativeLevel.brightness.percent(for: d))%"
     }
 
-    /// 菜单里的音量档位摘要，例如 `音量 6/16`。
+    /// 菜单里的音量摘要，例如 `音量 32%`。
     func volumeSummary() -> String {
         guard let d = volumeDisplay() else { return "音量 当前输出非显示器" }
-        return "音量 \(NativeLevel.volume.level(for: d))/16"
+        return "音量 \(NativeLevel.volume.percent(for: d))%"
     }
 
     private func volumeDisplay() -> DisplayDevice? {

@@ -4,9 +4,11 @@ import AppKit
 /// #02-1 亮度控制的设置面板。底层 DDC / 按键逻辑在 Core（`MediaLevelService` / `NativeLevel`）。
 struct BrightnessSettings: View {
     @AppStorage(Preferences.brightnessEnabledKey) private var enabled = Preferences.brightnessEnabledDefault
+    @AppStorage(Preferences.brightnessStepPercentKey) private var brightnessStepPercent = Preferences.brightnessStepPercentDefault
     @AppStorage(Preferences.smoothAnimationKey) private var smoothAnimation = Preferences.smoothAnimationDefault
     @AppStorage(Preferences.chaseStepIntervalMsKey) private var chaseStepIntervalMs = Preferences.chaseStepIntervalMsDefault
 
+    private let stepFormatter = integerFormatter(min: 1, max: 50)
     private let intervalFormatter = integerFormatter(min: 1, max: 1000)
 
     var body: some View {
@@ -17,8 +19,12 @@ struct BrightnessSettings: View {
                         .onChange(of: enabled) { _, value in Preferences.setBrightnessEnabled(value) }
                         .help("开启后用亮度键调节外接显示器。")
 
+                    NumberRow("每次调整幅度", value: $brightnessStepPercent,
+                              formatter: stepFormatter, unit: "%",
+                              help: "亮度键每按一次调整的显示器亮度百分比（DDC 满量程），默认 5%。")
+
                     Toggle("平滑变化", isOn: $smoothAnimation)
-                        .help("亮度逐档平滑逼近目标档位。")
+                        .help("亮度逐步平滑逼近目标亮度，而不是一步跳过去。")
                     if smoothAnimation {
                         NumberRow("步进间隔", value: $chaseStepIntervalMs,
                                   formatter: intervalFormatter, unit: "ms/1%",

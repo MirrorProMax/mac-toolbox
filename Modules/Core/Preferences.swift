@@ -486,6 +486,28 @@ enum Preferences {
         UserDefaults.standard.set(v, forKey: chaseStepIntervalMsKey)
     }
 
+    // MARK: - #02-1 亮度按键步幅
+
+    /// 亮度键每次按下调整的 DDC 满量程百分比（1~50），**默认 5%**（2026-12-08 用户要求）。
+    ///
+    /// 亮度原走 16 档模型（每档 = 1/16 ≈ 6.25%），档位粒度与用户直觉不符，也无法细调。
+    /// 现与音量统一：直接在 DDC 值域上按百分比加减，档位缓存只按百分比反推供状态显示。
+    /// DDC 硬件最小单位是满量程 1/max（通常 1/100 = 1%）；此值决定每次按键跨多少个单位。
+    static let brightnessStepPercentKey = "brightnessStepPercent"
+    static let brightnessStepPercentDefault = 5
+
+    static var brightnessStepPercent: Int {
+        guard UserDefaults.standard.object(forKey: brightnessStepPercentKey) != nil else {
+            return brightnessStepPercentDefault
+        }
+        let v = UserDefaults.standard.integer(forKey: brightnessStepPercentKey)
+        return min(50, max(1, v))
+    }
+
+    static func setBrightnessStepPercent(_ v: Int) {
+        UserDefaults.standard.set(min(50, max(1, v)), forKey: brightnessStepPercentKey)
+    }
+
     /// #01-1 离散居中每帧步长的默认值（单位 pt）。
     static let adaptiveCenterStepPtDefault = 100
 

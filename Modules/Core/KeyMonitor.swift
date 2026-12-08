@@ -3,7 +3,7 @@ import CoreGraphics
 import AppKit
 
 /// 亮度/音量键监听器：Apple 键盘 F1/F2、音量键与蓝牙键盘 keycode 144/145、160/161/158。
-/// 统一交给 LevelKeyEngine，和 K380 HID 键共享同一套 16 档 + 连发手感。
+/// 统一交给 LevelKeyEngine，和 K380 HID 键共享同一套步进 + 连发手感。
 final class KeyMonitor {
     static let shared = KeyMonitor()
 

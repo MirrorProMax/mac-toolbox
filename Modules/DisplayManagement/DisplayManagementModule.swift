@@ -24,8 +24,8 @@ final class DisplayManagementModule: ToolboxModule {
         }
         items.append(.info(svc.brightnessSummary()))
         if svc.brightnessOn {
-            items.append(.action("调亮一档", target: svc, action: #selector(MediaLevelService.brightnessUp)))
-            items.append(.action("调暗一档", target: svc, action: #selector(MediaLevelService.brightnessDown)))
+            items.append(.action("调亮", target: svc, action: #selector(MediaLevelService.brightnessUp)))
+            items.append(.action("调暗", target: svc, action: #selector(MediaLevelService.brightnessDown)))
         } else {
             items.append(.info("已关闭"))
         }
@@ -35,8 +35,8 @@ final class DisplayManagementModule: ToolboxModule {
         items.append(.info("当前输出：\(svc.currentOutputName)"))
         items.append(.info(svc.volumeSummary()))
         if svc.volumeOn {
-            items.append(.action("调高一档", target: svc, action: #selector(MediaLevelService.volumeUp)))
-            items.append(.action("调低一档", target: svc, action: #selector(MediaLevelService.volumeDown)))
+            items.append(.action("调高", target: svc, action: #selector(MediaLevelService.volumeUp)))
+            items.append(.action("调低", target: svc, action: #selector(MediaLevelService.volumeDown)))
             items.append(.action("静音 / 恢复", target: svc, action: #selector(MediaLevelService.toggleMute)))
         } else {
             items.append(.info("已关闭"))
