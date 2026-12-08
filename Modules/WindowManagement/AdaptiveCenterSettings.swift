@@ -11,7 +11,7 @@ struct AdaptiveCenterSettings: View {
     @AppStorage(Preferences.ignoreAdaptiveCenterAreaKey) private var ignoreArea = Preferences.windowAreaDefault
     @AppStorage(Preferences.snapRatioKey) private var snapRatioPercent = Preferences.snapRatioPercentDefault
     @AppStorage(Preferences.hapticStrengthKey) private var hapticStrengthRaw = Preferences.hapticStrengthDefault
-    @AppStorage(Preferences.adaptiveCenterStepPxKey) private var stepPx = Preferences.adaptiveCenterStepPxDefault
+    @AppStorage(Preferences.adaptiveCenterStepPtKey) private var stepPt = Preferences.adaptiveCenterStepPtDefault
     @AppStorage(Preferences.adaptiveCenterAnimationKey) private var centerAnimation = Preferences.adaptiveCenterAnimationDefault
     /// 辅助功能授权状态：只用于界面提示，不参与轮询。
     @ObservedObject private var permission = PermissionMonitor.shared
@@ -46,9 +46,9 @@ struct AdaptiveCenterSettings: View {
                     Toggle("启用居中动画", isOn: $centerAnimation)
                         .help("切换窗口 / 跨屏 / 磁吸居中时平滑滑到中心。关闭后直接瞬移到位。")
                     if centerAnimation {
-                        NumberRow("每帧步长", value: $stepPx, formatter: stepFormatter,
-                                  unit: "px",
-                                  help: "每帧移动多少像素，默认 100；0 = 直接到位。")
+                        NumberRow("每帧步长", value: $stepPt, formatter: stepFormatter,
+                                  unit: "pt",
+                                  help: "每帧移动多少点，默认 100；0 = 直接到位。")
                     }
                 }
                 Section("磁吸与反馈") {

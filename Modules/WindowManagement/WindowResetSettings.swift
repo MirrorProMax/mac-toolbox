@@ -4,7 +4,7 @@ import AppKit
 /// 02 复位窗口的设置面板。只保留与该功能相关的项。
 struct WindowResetSettings: View {
     private let areaFormatter = integerFormatter(min: 0, max: 100_000_000)
-    private let pixelFormatter = integerFormatter(min: 0, max: 10000)
+    private let sizeFormatter = integerFormatter(min: 0, max: 10000)
     private let stepFormatter = integerFormatter(min: 0, max: 100)
 
     @AppStorage(Preferences.windowResetKey) private var windowReset = Preferences.windowResetDefault
@@ -15,7 +15,7 @@ struct WindowResetSettings: View {
     @AppStorage(Preferences.stageManagerDetectKey) private var stageManagerDetect = Preferences.stageManagerDetectDefault
     @AppStorage(Preferences.marginKey) private var margin = Preferences.marginDefault
     @AppStorage(Preferences.smoothAnimationKey) private var smoothAnimation = Preferences.smoothAnimationDefault
-    @AppStorage(Preferences.animationStepPxKey) private var animationStepPx = Preferences.animationStepPxDefault
+    @AppStorage(Preferences.animationStepPtKey) private var animationStepPt = Preferences.animationStepPtDefault
     @AppStorage(Preferences.reopenRealignKey) private var reopenRealign = Preferences.reopenRealignDefault
 
     var body: some View {
@@ -51,14 +51,14 @@ struct WindowResetSettings: View {
                     Text("屏幕宽度的一半").tag(0)
                     Text("屏幕的高度").tag(1)
                 }.pickerStyle(.segmented)
-                NumberRow("最小宽度", value: $minimumWidth, formatter: pixelFormatter,
+                NumberRow("最小宽度", value: $minimumWidth, formatter: sizeFormatter,
                           unit: "pt", help: "宽度下限，优先于左右预留。" + settingsUnitNote)
             }
 
             Section("台前调度") {
                 Toggle("台前调度检测", isOn: $stageManagerDetect)
                     .help("系统开启台前调度时，左右留出空白。")
-                NumberRow("左右预留", value: $margin, formatter: pixelFormatter,
+                NumberRow("左右预留", value: $margin, formatter: sizeFormatter,
                           unit: "pt", help: "左右各留出该宽度。" + settingsUnitNote)
             }
 
@@ -66,8 +66,8 @@ struct WindowResetSettings: View {
                 Toggle("平滑变化", isOn: $smoothAnimation)
                     .help("窗口逐帧平滑移动到目标位置。")
                 if smoothAnimation {
-                    NumberRow("每帧步长", value: $animationStepPx, formatter: stepFormatter,
-                              unit: "px", help: "每条边缘每帧移动多少逻辑像素（速度上限）。默认 100，范围 0~100；0 = 不做过渡（瞬移）。")
+                    NumberRow("每帧步长", value: $animationStepPt, formatter: stepFormatter,
+                              unit: "pt", help: "每条边缘每帧移动多少点（速度上限）。默认 100，范围 0~100；0 = 不做过渡（瞬移）。")
                 }
             }
 

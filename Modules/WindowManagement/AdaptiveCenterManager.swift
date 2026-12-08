@@ -53,7 +53,7 @@ import Dispatch
 ///    这段会话内**整个轮询不写 AXPosition / AXSize**，而不是只跳过某个分支的 y ——
 ///    磁吸吸附、贴边补齐、激活/跨屏居中都会写完整两轴位置，任意一个都能把动画拽住；
 ///    横向动画还会被分支 3 每轮一次的水平居中补偿（写 x）反复拉回中心，表现为拉伸卡顿。
-///    会话用「最近一次变化时刻 + 安静期」延续，覆盖动画缓动接近终点时尺寸差 <1px 的帧；
+///    会话用「最近一次变化时刻 + 安静期」延续，覆盖动画缓动接近终点时尺寸差 <1pt 的帧；
 ///    用户按住鼠标拉伸时 `isPointerHeld` 为真，不进门禁，中心锁定照常工作。
 ///    会话结束后帧稳定若干轮，再由第 7 项补齐另一端。
 /// 10. **首次激活只平移居中，不改尺寸**：优先级是「先居中，后自动对齐宽度」。
@@ -80,13 +80,13 @@ final class AdaptiveCenterManager {
     /// 系统自己的边缘动画由下面的「边缘动画安静期」整段禁止写入。
     private let verticalCompensationDivisor = 6
     /// 「系统边缘动画会话」的安静期（秒）：最近一次「松手且窗口尺寸在变」之后的这段时间内，
-    /// 整轮不写任何窗口几何。0.35s 覆盖动画缓动收尾（尺寸差 <1px 的帧不再误判为动画结束），
+    /// 整轮不写任何窗口几何。0.35s 覆盖动画缓动收尾（尺寸差 <1pt 的帧不再误判为动画结束），
     /// 也给贴边补齐留出稳定的帧。仅影响系统动画，不影响用户按住鼠标的拉伸。
     /// 双击上 / 下边缘（改高度）与左 / 右边缘（改宽度）都会触发这段系统动画，
     /// 所以高度或宽度任一在变都算会话进行中：只在纵向做门禁时，横向动画仍会被
     /// 每轮一次的水平居中补偿（写 x）拽住，表现成「拉伸卡顿 / 只拉一半」。
     private let edgeAnimationQuietPeriod: TimeInterval = 0.35
-    /// 判定窗口上 / 下端已顶到屏幕可见区边缘的容差（px）。
+    /// 判定窗口上 / 下端已顶到屏幕可见区边缘的容差（pt）。
     private let verticalEdgeTolerance: CGFloat = 2
     /// 系统面板的 AX 子角色：Siri / 聚焦搜索框 / 权限弹窗等系统浮层都是 `AXSystemDialog`，
     /// 普通 App 窗口是 `AXStandardWindow` / `AXDialog`。cmd+空格 的搜索框即此类型。
@@ -562,7 +562,7 @@ final class AdaptiveCenterManager {
         // 会让基于 !isResizing 的判据失效；用户按住鼠标拉伸时 isPointerHeld 必为真，不进门禁。
         let systemEdgeAnimation = !isPointerHeld && (heightChanging || widthChanging)
         if systemEdgeAnimation { lastSizeChangeAt = Date() }
-        // 安静期把动画全程（含缓动收尾时尺寸差 <1px 的帧）串成一个会话；
+        // 安静期把动画全程（含缓动收尾时尺寸差 <1pt 的帧）串成一个会话；
         // 会话内整轮不写任何窗口几何，见下面的门禁。
         let edgeAnimationActive =
             Date().timeIntervalSince(lastSizeChangeAt) < edgeAnimationQuietPeriod
@@ -622,7 +622,7 @@ final class AdaptiveCenterManager {
             rec.userPositioned = false   // 用户主动吸附到中心 ⇒ 恢复「允许激活居中」
             let dx = center.x - frame.width / 2 - frame.origin.x
             let dy = center.y - frame.height / 2 - frame.origin.y
-            Diag.log("adaptiveCenter snap fire: dist=(\(String(format: "%.1f", dx)), \(String(format: "%.1f", dy))) anim=\(Preferences.adaptiveCenterAnimation) step=\(Preferences.adaptiveCenterStepPx)")
+            Diag.log("adaptiveCenter snap fire: dist=(\(String(format: "%.1f", dx)), \(String(format: "%.1f", dy))) anim=\(Preferences.adaptiveCenterAnimation) step=\(Preferences.adaptiveCenterStepPt)")
             let moved = smoothMoveToCenter(window, frame: frame, center: center,
                                            screenID: sid)
             commit(window: window, frame: moved, screenID: sid, center: center)
@@ -961,7 +961,7 @@ final class AdaptiveCenterManager {
     }
 
     /// 离散居中的平滑版：**瞬间设定目标**（保持尺寸、中心对齐锚点），由 #01-1 专用的
-    /// PositionChaser 按「每帧步长」（`Preferences.adaptiveCenterStepPx`，默认 100px）把
+    /// PositionChaser 按「每帧步长」（`Preferences.adaptiveCenterStepPt`，默认 100pt）把
     /// 窗口对齐过去，追上即停、后台归零。只作用于松手后的一次性居中（首次激活/跨屏/磁吸）；
     /// 拖动跟手补偿必须走瞬移版 `moveToCenter`（平滑会让窗口滞后鼠标）。
     /// 「居中动画」开关关闭（或步长为 0）时直接瞬移到目标、立即返回目标帧，
@@ -984,7 +984,7 @@ final class AdaptiveCenterManager {
             return target
         }
         WindowManager.smoothCenter(window, frame: frame, to: center,
-                                   stepPx: CGFloat(Preferences.adaptiveCenterStepPx),
+                                   stepPt: CGFloat(Preferences.adaptiveCenterStepPt),
                                    abortIf: { [weak self] in self?.isPointerHeld ?? false },
                                    onFinish: { [weak self] finalFrame in
                                        // 追上目标：把状态机同步到最终帧，poll 之后读到的帧一致。

@@ -53,13 +53,15 @@ enum Preferences {
     static let haDeviceNameKey = "haDeviceName"
     /// 平滑变化开关（#01-2 窗口动画 / #02-1 亮度渐变共用）。
     static let smoothAnimationKey = "smoothAnimation"
-    /// #01-2 平滑变换的每帧步长（逻辑像素）：语义 = **每条边缘**每帧移动的像素（用户约定），
+    /// #01-2 平滑变换的每帧步长（单位 pt）：语义 = **每条边缘**每帧移动的距离（用户约定），
     /// 宽度变化平摊到两条边，宽度总变化为 2×步长/帧（chase 内部 ×2）。
-    /// 追上即停。默认 100，范围 1~100（越界回落 100）。与 #02-1 亮度无关（亮度按 DDC 单位追赶）。
-    static let animationStepPxKey = "animationStepPx"
-    /// #01-1 离散居中（首次激活/跨屏/磁吸）的每帧步长（逻辑像素）。与 #01-2 的步长完全独立，
-    /// 默认 100（居中要快，1px 会拖半天）。范围 0~1000（0 = 瞬移），越界回落 100。不作用于拖动跟手补偿。
-    static let adaptiveCenterStepPxKey = "adaptiveCenterStepPx"
+    /// 追上即停。默认 100，范围 0~100（越界回落 100）。与 #02-1 亮度无关（亮度按 DDC 单位追赶）。
+    /// ⚠️ 持久层键名保留历史写法 "…Px"：改字符串会让用户已保存的设置全部丢失。
+    static let animationStepPtKey = "animationStepPx"
+    /// #01-1 离散居中（首次激活/跨屏/磁吸）的每帧步长（单位 pt）。与 #01-2 的步长完全独立，
+    /// 默认 100（居中要快，1pt 会拖半天）。范围 0~1000（0 = 瞬移），越界回落 100。不作用于拖动跟手补偿。
+    /// ⚠️ 同上，键名保留历史写法。
+    static let adaptiveCenterStepPtKey = "adaptiveCenterStepPx"
     /// #01-1 离散居中的「居中动画」开关（默认开）：关闭后离散居中直接瞬移到目标，
     /// 不启动 PositionChaser（#01-1 其余功能不受影响）。
     static let adaptiveCenterAnimationKey = "adaptiveCenterAnimation"
@@ -446,20 +448,20 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: smoothAnimationKey)
     }
 
-    /// #01-2 平滑变换每帧步长的默认值（逻辑像素）。
-    static let animationStepPxDefault = 100
+    /// #01-2 平滑变换每帧步长的默认值（单位 pt）。
+    static let animationStepPtDefault = 100
 
-    /// #01-2 平滑变换每帧步长（逻辑像素）。**0 = 不做过渡（瞬移）**（用户约定）；
+    /// #01-2 平滑变换每帧步长（单位 pt）。**0 = 不做过渡（瞬移）**（用户约定）；
     /// 未设置、或超出 0~100 时回落到默认 100。
     /// ⚠️ 必须先判空：UserDefaults.integer 对不存在的键返回 0，而 0 恰是合法值
     /// （= 瞬移）——不判空会导致「从没设置过的用户永远瞬移」（2026-12-03 实际事故，
     /// 设置面板显示默认 100、实际读 0）。ejectLockHoldMs 的判空写法是同类正确范例。
-    static var animationStepPx: Int {
-        guard UserDefaults.standard.object(forKey: animationStepPxKey) != nil else {
-            return animationStepPxDefault
+    static var animationStepPt: Int {
+        guard UserDefaults.standard.object(forKey: animationStepPtKey) != nil else {
+            return animationStepPtDefault
         }
-        let v = UserDefaults.standard.integer(forKey: animationStepPxKey)
-        return (0...100).contains(v) ? v : animationStepPxDefault
+        let v = UserDefaults.standard.integer(forKey: animationStepPtKey)
+        return (0...100).contains(v) ? v : animationStepPtDefault
     }
 
     // MARK: - #02-1 亮度平滑追赶速率
@@ -484,8 +486,8 @@ enum Preferences {
         UserDefaults.standard.set(v, forKey: chaseStepIntervalMsKey)
     }
 
-    /// #01-1 离散居中每帧步长的默认值（逻辑像素）。
-    static let adaptiveCenterStepPxDefault = 100
+    /// #01-1 离散居中每帧步长的默认值（单位 pt）。
+    static let adaptiveCenterStepPtDefault = 100
 
     /// #01-1「居中动画」开关的默认值（默认开启）。
     static let adaptiveCenterAnimationDefault = true
@@ -499,15 +501,15 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: adaptiveCenterAnimationKey)
     }
 
-    /// #01-1 离散居中每帧步长（逻辑像素）。**0 = 不做过渡（瞬移）**（用户约定）；
+    /// #01-1 离散居中每帧步长（单位 pt）。**0 = 不做过渡（瞬移）**（用户约定）；
     /// 未设置、或超出 0~1000 时回落到默认 100。
-    static var adaptiveCenterStepPx: Int {
-        // 判空理由同 animationStepPx：键不存在时 integer 返回 0（= 瞬移的合法值）。
-        guard UserDefaults.standard.object(forKey: adaptiveCenterStepPxKey) != nil else {
-            return adaptiveCenterStepPxDefault
+    static var adaptiveCenterStepPt: Int {
+        // 判空理由同 animationStepPt：键不存在时 integer 返回 0（= 瞬移的合法值）。
+        guard UserDefaults.standard.object(forKey: adaptiveCenterStepPtKey) != nil else {
+            return adaptiveCenterStepPtDefault
         }
-        let v = UserDefaults.standard.integer(forKey: adaptiveCenterStepPxKey)
-        return (0...1000).contains(v) ? v : adaptiveCenterStepPxDefault
+        let v = UserDefaults.standard.integer(forKey: adaptiveCenterStepPtKey)
+        return (0...1000).contains(v) ? v : adaptiveCenterStepPtDefault
     }
 
     /// 触控板反馈强度的默认档位（「轻」= `.alignment` 单脉冲，最不打扰的一档）。

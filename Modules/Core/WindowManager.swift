@@ -129,7 +129,7 @@ struct WindowManager {
             atTarget = true
         }
         // 是否「真的摆正」主要看窗口中心在不在目标布局的中心范围内（设计约定）。
-        // isAtTarget 的三项判据都不检查水平位置，靠右 640px 的窗口仍会被判「已在窄模式」而直接翻宽；
+        // isAtTarget 的三项判据都不检查水平位置，靠右 640pt 的窗口仍会被判「已在窄模式」而直接翻宽；
         // 且 byAspect 是 `||` 兜底、同样不看位置，只在单项里补 x 判定会被它绕过 —— 门禁必须放最外层。
         // 用中心而非左上角 x：窗口宽度被 App 最大尺寸夹断时 x 对不上，但中心仍可能正确，不应误判。
         let centerAligned = isCenterAligned(frame, target: target)
@@ -504,9 +504,9 @@ struct WindowManager {
         let targetCenterAX: CGPoint
         /// 目标帧（Cocoa 坐标），终帧同步写入用。
         let targetCocoa: CGRect
-        /// 用户定义步长（逻辑像素）：size 每帧推进 stepPx（宽度总变化 = stepPx），
-        /// position 每帧至多 2×stepPx（平移段提速，试验参数见 chase）。一次变换期间锁定。
-        let stepPx: CGFloat
+        /// 用户定义步长（单位 pt）：size 每帧推进 stepPt（宽度总变化 = stepPt），
+        /// position 每帧至多 2×stepPt（平移段提速，试验参数见 chase）。一次变换期间锁定。
+        let stepPt: CGFloat
         /// 到位后回调，参数是系统实际呈现的稳定帧（供记忆有效布局）。
         let onFinish: ((CGRect) -> Void)?
         /// displayLink 的 selector 载体。命名避开「目标状态」语义，防止混淆。
@@ -518,7 +518,7 @@ struct WindowManager {
         var tickCount = 0                    // 有效推进帧计数（诊断用）
 
         init(window: AXUIElement, writer: AXUIElement, from: CGRect, to: CGRect,
-             stepPx: CGFloat, onFinish: ((CGRect) -> Void)?) {
+             stepPt: CGFloat, onFinish: ((CGRect) -> Void)?) {
             self.window = window
             self.writer = writer
             // 坐标翻转与屏幕读取只做一次；chaser 期间全程在 AX 坐标系推进。
@@ -533,7 +533,7 @@ struct WindowManager {
             self.actualAX = toAXCoords(from)
             self.targetCenterAX = CGPoint(x: targetFrameAX.midX, y: targetFrameAX.midY)
             self.targetCocoa = to
-            self.stepPx = stepPx
+            self.stepPt = stepPt
             self.onFinish = onFinish
         }
 
@@ -616,7 +616,7 @@ struct WindowManager {
         }
         if Preferences.smoothAnimation {
             setTarget(window, from: from, to: resolvedTo,
-                      stepPx: CGFloat(Preferences.animationStepPx),
+                      stepPt: CGFloat(Preferences.animationStepPt),
                       onFinish: rememberEffective)
         } else {
             setFrame(window, resolvedTo)
@@ -785,15 +785,15 @@ struct WindowManager {
     /// 触发一次变换：**只定义目标 + 每帧步长**，启动 chaser 去推进「实际」，触发者不再管逐帧细节。
     ///
     /// chaser 与屏幕刷新同步（displayLink，非固定 Timer——Timer 会被 RunLoop 合并丢帧）。
-    /// 每个有效帧把「实际」朝「目标」推进 `stepPx` 逻辑像素（不是按时间插值），追上即销毁
+    /// 每个有效帧把「实际」朝「目标」推进 `stepPt`（单位 pt，不是按时间插值），追上即销毁
     /// chaser（见 `finishChasing`），不占后台资源，直到下一次触发重新定义目标、新建 chaser。
     private static func setTarget(_ window: AXUIElement,
                                   from: CGRect,
                                   to: CGRect,
-                                  stepPx: CGFloat,
+                                  stepPt: CGFloat,
                                   onFinish: ((CGRect) -> Void)? = nil) {
         finishActiveChaser()
-        guard stepPx > 0, let screen = NSScreen.main ?? NSScreen.screens.first else {
+        guard stepPt > 0, let screen = NSScreen.main ?? NSScreen.screens.first else {
             setFrame(window, to)
             let settled = getFrame(window) ?? to
             recenterToActual(window: window, actual: settled, target: to)
@@ -803,8 +803,8 @@ struct WindowManager {
 
         let writer = makeLowTimeoutWriter(window)
         let chaser = FrameChaser(window: window, writer: writer, from: from, to: to,
-                                 stepPx: stepPx, onFinish: onFinish)
-        Diag.log("frameChaser START from=\(from) to=\(to) step=\(stepPx) dist=(\(String(format: "%.0f", abs(to.width - from.width))), \(String(format: "%.0f", abs(to.height - from.height))))")
+                                 stepPt: stepPt, onFinish: onFinish)
+        Diag.log("frameChaser START from=\(from) to=\(to) step=\(stepPt) dist=(\(String(format: "%.0f", abs(to.width - from.width))), \(String(format: "%.0f", abs(to.height - from.height))))")
         chaser.linkTarget.onTick = { [weak chaser] link in
             guard let chaser else { return }
             WindowManager.chase(chaser, link)
@@ -816,28 +816,28 @@ struct WindowManager {
         link.add(to: .main, forMode: .common)
     }
 
-    /// 缓出（ease-out）推进 `current` 朝 `target`：远端全速巡航（每帧最多 `step` 像素），
+    /// 缓出（ease-out）推进 `current` 朝 `target`：远端全速巡航（每帧最多 `step` pt），
     /// 剩余距离进入收尾区（< `step`）后步长按剩余距离的 1/4 衰减 → 柔和减速着陆；
-    /// 剩余不足 1px 时吸附到目标并标记到位。
+    /// 剩余不足 1pt 时吸附到目标并标记到位。
     ///
     /// 非线性带来的观感差异：线性模型在终点处「最后一帧突然停住」；缓出模型速度随
     /// 距离收窄自然衰减（每帧走剩余的 25%，指数收敛），结束前有一段肉眼可见的减速。
     /// 仍不依赖时间：同一帧距下的轨迹只由剩余距离决定，跳帧不损失轨迹精度。
-    /// 最小步长固定 1px（用户约定）：减速段的下限，防止极近距离时一帧走不到、
+    /// 最小步长固定 1pt（用户约定）：减速段的下限，防止极近距离时一帧走不到、
     /// 又够不着吸附线的停滞。#01-2（FrameChaser）与 #01-1（PositionChaser）共用本函数。
     private static func advance(_ current: CGFloat, toward target: CGFloat,
                                 step: CGFloat) -> (value: CGFloat, reached: Bool) {
         let diff = target - current
         let dist = abs(diff)
         if dist <= 1 { return (target, true) }            // 亚像素：吸附，避免无限逼近
-        // 收尾区比例衰减；下限固定 1px（用户约定）。
+        // 收尾区比例衰减；下限固定 1pt（用户约定）。
         let s = min(step, max(1, dist * 0.25))
         if s >= dist { return (target, true) }
         return (current + (diff > 0 ? s : -s), false)
     }
 
     /// chaser 的一个推进帧：每个有效帧把「实际」四条边各朝目标推进（`advance` 缓出模型：
-    /// 远端 position 至多 2×stepPx、size 至多 stepPx——见 chase 内步长拆分注释，近端按剩余距离减速）→
+    /// 远端 position 至多 2×stepPt、size 至多 stepPt——见 chase 内步长拆分注释，近端按剩余距离减速）→
     /// 去重写 AX → 四条边全部追上则收尾。
     ///
     /// 三层防抖：
@@ -854,12 +854,12 @@ struct WindowManager {
         chaser.lastWriteAt = link.timestamp
 
         // **步长拆分（2026-12-03 用户试验参数）**：size 步长 = 用户定义步长（宽度每帧
-        // 变化 stepPx，居中对称展开时每条缘各分 stepPx/2）；position 步长 = 2×用户步长
-        // ——平移段（位置离目标远时）两缘同步、以 2×stepPx/帧 快速对齐，尺寸展开段
-        // 放慢到一半，缩小左上/右下两缘的观感速度差。稳态下位置每帧只需走 stepPx/2
+        // 变化 stepPt，居中对称展开时每条缘各分 stepPt/2）；position 步长 = 2×用户步长
+        // ——平移段（位置离目标远时）两缘同步、以 2×stepPt/帧 快速对齐，尺寸展开段
+        // 放慢到一半，缩小左上/右下两缘的观感速度差。稳态下位置每帧只需走 stepPt/2
         // 跟随尺寸收敛，2× 上限让位置始终先到位、瞬态集中在平移阶段。
-        let sizeStep = chaser.stepPx
-        let posStep = chaser.stepPx * 2
+        let sizeStep = chaser.stepPt
+        let posStep = chaser.stepPt * 2
         let wAdv = advance(chaser.actualAX.width, toward: chaser.targetAX.width, step: sizeStep)
         let hAdv = advance(chaser.actualAX.height, toward: chaser.targetAX.height, step: sizeStep)
         let w = wAdv.value, h = hAdv.value
@@ -920,7 +920,7 @@ struct WindowManager {
     /// #01-1 离散居中（首次激活/跨屏/磁吸）专用的推进器：**只写位置、绝不写尺寸**。
     /// 与 #01-2 的 `FrameChaser` 是两套独立实例、独立生命周期——#01-2 的 finish 不会碰它，
     /// 反之亦然（用户反复强调 #01-1/#01-2 逻辑要拆干净）。模型与 #01-2 相同：触发时瞬间设定
-    /// 目标位置，本 chaser 每帧把「实际位置」朝目标推进 stepPx 像素，追上即停、后台归零。
+    /// 目标位置，本 chaser 每帧把「实际位置」朝目标推进 stepPt（单位 pt），追上即停、后台归零。
     private final class PositionChaser {
         let window: AXUIElement
         let writer: AXUIElement
@@ -930,7 +930,7 @@ struct WindowManager {
         let toOriginAX: CGPoint
         /// 目标 Cocoa 帧（保持原尺寸 + 中心对齐），终帧同步写入用。
         let targetCocoa: CGRect
-        let stepPx: CGFloat
+        let stepPt: CGFloat
         /// 用户重新按下鼠标时返回 true → 立即中止让位（尊重手动拖动）。
         let abortIf: () -> Bool
         let onFinish: (CGRect) -> Void
@@ -939,7 +939,7 @@ struct WindowManager {
         var lastWriteAt: CFTimeInterval = 0
 
         init(window: AXUIElement, writer: AXUIElement, from frame: CGRect,
-             to center: CGPoint, stepPx: CGFloat,
+             to center: CGPoint, stepPt: CGFloat,
              abortIf: @escaping () -> Bool, onFinish: @escaping (CGRect) -> Void) {
             self.window = window
             self.writer = writer
@@ -950,7 +950,7 @@ struct WindowManager {
                                 width: frame.width, height: frame.height)
             self.targetCocoa = target
             self.toOriginAX = flipY(target).origin
-            self.stepPx = stepPx
+            self.stepPt = stepPt
             self.abortIf = abortIf
             self.onFinish = onFinish
         }
@@ -965,15 +965,15 @@ struct WindowManager {
     /// 当前 #01-1 离散居中 chaser。与 `activeChaser`（#01-2）互不干扰。
     private static var activePositionChaser: PositionChaser?
 
-    /// #01-1 专用：触发一次离散居中——瞬间设定目标位置，chaser 按 stepPx/帧把窗口对齐过去。
+    /// #01-1 专用：触发一次离散居中——瞬间设定目标位置，chaser 按 stepPt/帧把窗口对齐过去。
     /// - 只写位置、保持尺寸；不在本函数阻塞、不读屏幕（chaser 内渐进推进）。
     /// - `abortIf` 返回 true（用户按下鼠标）时立即让位，不写终帧、不回调。
     /// - 完成回调 `onFinish` 给目标帧，供 #01-1 同步轮询状态（避免中间帧污染判定）。
     static func smoothCenter(_ window: AXUIElement, frame: CGRect, to center: CGPoint,
-                             stepPx: CGFloat, abortIf: @escaping () -> Bool,
+                             stepPt: CGFloat, abortIf: @escaping () -> Bool,
                              onFinish: @escaping (CGRect) -> Void) {
         stopCentering()
-        guard stepPx > 0, let screen = NSScreen.main ?? NSScreen.screens.first else {
+        guard stepPt > 0, let screen = NSScreen.main ?? NSScreen.screens.first else {
             let target = CGRect(x: center.x - frame.width / 2,
                                 y: center.y - frame.height / 2,
                                 width: frame.width, height: frame.height)
@@ -982,9 +982,9 @@ struct WindowManager {
             return
         }
         let chaser = PositionChaser(window: window, writer: makeLowTimeoutWriter(window),
-                                    from: frame, to: center, stepPx: stepPx,
+                                    from: frame, to: center, stepPt: stepPt,
                                     abortIf: abortIf, onFinish: onFinish)
-        Diag.log("adaptiveCenter chaser START: delta=(\(String(format: "%.1f", chaser.toOriginAX.x - chaser.currentAX.x)), \(String(format: "%.1f", chaser.toOriginAX.y - chaser.currentAX.y))) step=\(stepPx)")
+        Diag.log("adaptiveCenter chaser START: delta=(\(String(format: "%.1f", chaser.toOriginAX.x - chaser.currentAX.x)), \(String(format: "%.1f", chaser.toOriginAX.y - chaser.currentAX.y))) step=\(stepPt)")
         chaser.linkTarget.onTick = { [weak chaser] link in
             guard let chaser else { return }
             WindowManager.stepCentering(chaser, link)
@@ -1008,7 +1008,7 @@ struct WindowManager {
         activePositionChaser = nil
     }
 
-    /// #01-1 chaser 的单帧：先判 abort（用户接管则让位）→ 按 stepPx 推进位置 → 去重写 →
+    /// #01-1 chaser 的单帧：先判 abort（用户接管则让位）→ 按 stepPt 推进位置 → 去重写 →
     /// 追上则终帧同步写并回调。写频上限 60Hz、20ms 低超时写元素，机制同 #01-2。
     private static func stepCentering(_ chaser: PositionChaser, _ link: CADisplayLink) {
         if chaser.abortIf() {
@@ -1019,8 +1019,8 @@ struct WindowManager {
         guard link.timestamp - chaser.lastWriteAt >= 1.0 / 61.0 else { return }
         chaser.lastWriteAt = link.timestamp
 
-        let xAdv = advance(chaser.currentAX.x, toward: chaser.toOriginAX.x, step: chaser.stepPx)
-        let yAdv = advance(chaser.currentAX.y, toward: chaser.toOriginAX.y, step: chaser.stepPx)
+        let xAdv = advance(chaser.currentAX.x, toward: chaser.toOriginAX.x, step: chaser.stepPt)
+        let yAdv = advance(chaser.currentAX.y, toward: chaser.toOriginAX.y, step: chaser.stepPt)
         chaser.currentAX = CGPoint(x: xAdv.value, y: yAdv.value)
         writeAXPosition(chaser.writer, chaser.currentAX)
 

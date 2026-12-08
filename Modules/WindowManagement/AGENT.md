@@ -68,9 +68,9 @@
 ## 5.5 离散居中的平滑推进（2026-12-02 新增）
 
 - **两类居中动作严格区分**：
-  - **离散居中**（首次激活 / 跨屏松手 / 磁吸吸附，4 处调用点）→ `smoothMoveToCenter`：瞬间设定目标（保持尺寸、中心对齐锚点），由 `WindowManager.smoothCenter` 的 **PositionChaser** 按「每帧步长」把窗口对齐过去，追上即停、后台归零。步长独立参数 `adaptiveCenterStepPxKey`（默认 **100px**，范围 0~1000，**0 = 瞬移**），**与 #01-2 的 `animationStepPx`（默认 100px）完全无关**。「居中动画」独立开关 `adaptiveCenterAnimationKey`（默认开）：关闭后离散居中直接瞬移（`smoothMoveToCenter` 内 setPosition 后返回目标帧，不启动 chaser），#01-1 其余功能不受影响。
+  - **离散居中**（首次激活 / 跨屏松手 / 磁吸吸附，4 处调用点）→ `smoothMoveToCenter`：瞬间设定目标（保持尺寸、中心对齐锚点），由 `WindowManager.smoothCenter` 的 **PositionChaser** 按「每帧步长」把窗口对齐过去，追上即停、后台归零。步长独立参数 `adaptiveCenterStepPtKey`（默认 **100pt**，范围 0~1000，**0 = 瞬移**），**与 #01-2 的 `animationStepPt`（默认 100pt）完全无关**。「居中动画」独立开关 `adaptiveCenterAnimationKey`（默认开）：关闭后离散居中直接瞬移（`smoothMoveToCenter` 内 setPosition 后返回目标帧，不启动 chaser），#01-1 其余功能不受影响。
   - **拖动/拉伸的跟手补偿**（对边联动式拉伸，锚点 `lockCenter` / `resizeAnchor`）→ 仍走瞬移版 `moveToCenter`（每 60ms 轮询直接写位置）。平滑会让窗口滞后鼠标，禁止改成 chaser。
-- **PositionChaser 与 #01-2 FrameChaser 是两套独立实例**（`activePositionChaser` vs `activeChaser`）：互不 finish、互不干扰。共享的只有 `makeLowTimeoutWriter`（20ms 低超时写元素）和 `advance` 缓出步进函数（远端全速、近端按剩余距离 1/4 比例减速，剩余 ≤1px 吸附）。PositionChaser 只写位置、绝不写尺寸。
+- **PositionChaser 与 #01-2 FrameChaser 是两套独立实例**（`activePositionChaser` vs `activeChaser`）：互不 finish、互不干扰。共享的只有 `makeLowTimeoutWriter`（20ms 低超时写元素）和 `advance` 缓出步进函数（远端全速、近端按剩余距离 1/4 比例减速，剩余 ≤1pt 吸附）。PositionChaser 只写位置、绝不写尺寸。
 - **poll 协调**：chaser 活跃期间（`WindowManager.isCentering(window)`）poll 对这扇窗口整轮 return——读到的全是中间帧，照常判定会误触发「用户手动移动」兜底或重复触发居中把动画拽住。chaser 完成回调里 `commit` 目标帧，之后状态机与实际帧一致自然恢复。
 - **abort 让位**：chaser 每帧检查 `isPointerHeld`，用户重新按下鼠标立即停（窗口停在当前位置交给手动拖动），不写终帧、不回调。
 - `clearState()` 必须调 `WindowManager.stopCentering()`：关闭 #01-1 / 清状态时不能让窗口停在半路继续滑。
