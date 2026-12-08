@@ -564,9 +564,25 @@ struct WindowManager {
     /// internal：#01-3 激活对齐（`ReopenRealignment`）复用同一条写入链路（平滑 / 瞬移 + 收尾居中 + 记忆更新）。
     static func applyFrame(_ window: AXUIElement, from: CGRect, to: CGRect,
                                    mode: WindowMode? = nil, bundleID: String? = nil) {
-        // 固定尺寸窗口（对话框、安装器等）探测不可拉伸时整体跳过：拉大写不进去，
-        // 拽到目标位置（宽模式目标在屏幕左上角）纯属无意义动作（2026-12-07 用户要求）。
-        guard canResize(window, frame: from) else { return }
+        // 按轴独立探测（2026-12-08 用户要求）：横向 / 纵向分别判断能否拉伸。
+        // 某轴拉不动（如「设置」类 App 宽度固定）就把该轴的「尺寸 + 位置」都写回
+        // from 的当前值——既不拉伸、也不平移，避免把固定宽窗口拽到目标 x 造成挪位；
+        // 另一轴照常铺满。两轴都拉不动才整体跳过（对话框、安装器等固定尺寸窗口）。
+        // 裁剪目标帧后透传给下游：setFrame / setTarget / recenterToActual 都基于它，
+        // 固定轴的收尾居中自然以 from 为锚，不会再被挪走。
+        let axes = resizableAxes(window, frame: from)
+        guard axes.horizontal || axes.vertical else { return }
+        var resolvedTo = to
+        if !axes.horizontal {
+            resolvedTo.origin.x = from.origin.x
+            resolvedTo.size.width = from.size.width
+        }
+        if !axes.vertical {
+            resolvedTo.origin.y = from.origin.y
+            resolvedTo.size.height = from.size.height
+        }
+        Diag.log("resize axes app=\(mode.map { "\($0.rawValue)" } ?? "-") "
+            + "h=\(axes.horizontal) v=\(axes.vertical) from=\(from) target=\(to) resolved=\(resolvedTo)")
         let rememberEffective: (CGRect) -> Void = { actual in
             guard let mode, let bundleID else { return }
             logEffectiveComparison(window, axStable: actual)
@@ -574,61 +590,69 @@ struct WindowManager {
                                           mode: mode, for: bundleID)
         }
         if Preferences.smoothAnimation {
-            setTarget(window, from: from, to: to,
+            setTarget(window, from: from, to: resolvedTo,
                       stepPx: CGFloat(Preferences.animationStepPx),
                       onFinish: rememberEffective)
         } else {
-            setFrame(window, to)
-            let settled = readStableFrame(window) ?? to
-            recenterToActual(window: window, actual: settled, target: to)
+            setFrame(window, resolvedTo)
+            let settled = readStableFrame(window) ?? resolvedTo
+            recenterToActual(window: window, actual: settled, target: resolvedTo)
             rememberEffective(settled)
         }
     }
 
-    /// 探测窗口是否可拉伸（2026-12-07，用户要求）：向 AX 写微调尺寸（只写 `kAXSize`，
-    /// 不动位置），轮询回读判断是否生效。**双向探测（2026-12-07 用户补充）**：先试
-    /// 宽高各 **+1pt**，无变化再试各 **-1pt**——窗口恰好停在自身最大尺寸时 +1 会被
-    /// 夹断（但 -1 能动），停在最小尺寸时反之，两个方向互补盲区。两探均失败才视为
-    /// 固定尺寸窗口（对话框、迅雷新建任务、Steam 安装器等），调用方整体跳过复位 /
-    /// 拉回，不再把窗口拽向目标位置。探测成功后立即写回原尺寸，±1 的残留不会影响
-    /// 后续动画起点（随后 applyFrame 会写入目标帧）。
-    /// - 极端局限：窗口停在最小宽 × 最大高（或反之）的角点、且 App 拒绝两个方向的
-    ///   组合写入时仍会误判；App 处理 AX 写入动画超 120ms 的极端情况也会误判。
-    ///   如遇漏网再扩展为「±1 失败后再试 ±8」两级探测。
+    /// 两轴各自的可拉伸性（2026-12-08 用户要求：横向纵向分别识别）。
+    private struct ResizableAxes {
+        let horizontal: Bool
+        let vertical: Bool
+    }
+
+    /// 按轴探测窗口能否拉伸（2026-12-08，替代旧 `canResize` 的整窗一刀切）。
+    /// 横向只写宽度（高度保持原值）、纵向只写高度（宽度保持原值），各自做 ±1pt 双向
+    /// 探测：先 +1 无变化再 -1——停在自身最大尺寸时 +1 被夹断（但 -1 能动），最小尺寸
+    /// 反之，双向互补盲区。这样「设置」类宽度固定但高度可变的窗口横向判不可拉伸、
+    /// 纵向判可拉伸，applyFrame 就只做纵向铺满、横向原样，不再把它横向挪位。
+    /// 每轴探测后都写回该轴原尺寸，±1 残留不影响后续动画起点。
+    /// - 极端局限：某轴恰好停在最小或最大尺寸且 App 拒绝该轴两个方向的写入时会误判
+    ///   为不可拉伸（只保守地不动该轴，不会拉歪）；App 处理 AX 写入动画超 120ms 也会误判。
     /// - 窗口已在动画中（chaser 推进）时回读会持续变化，探测照样判「可拉伸」放行，
     ///   不抢动画（调用方 applyFrame 之前已 finishActiveChaser 收尾）。
-    private static func canResize(_ window: AXUIElement, frame: CGRect) -> Bool {
+    private static func resizableAxes(_ window: AXUIElement, frame: CGRect) -> ResizableAxes {
+        ResizableAxes(horizontal: probeAxis(window, frame: frame, axis: .horizontal),
+                      vertical: probeAxis(window, frame: frame, axis: .vertical))
+    }
+
+    private enum ProbeAxis { case horizontal, vertical }
+
+    /// 单轴 ±1pt 双向探测。只改目标轴的尺寸，另一轴保持原值；回读只看目标轴的变化。
+    private static func probeAxis(_ window: AXUIElement, frame: CGRect, axis: ProbeAxis) -> Bool {
+        var original = flipY(frame).size
         for delta in [1.0, -1.0] {
-            var probed = CGSize(width: frame.width + delta, height: frame.height + delta)
+            var probed = original
+            if axis == .horizontal { probed.width += delta } else { probed.height += delta }
             guard let probeVal = AXValueCreate(.cgSize, &probed) else { return true }
             guard AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, probeVal) == .success else {
-                // 写入被拒绝：+1 被拒多见于固定尺寸，-1 被拒可能是 App 不接受缩小，
-                // 都只是该方向探测失败，继续试另一个方向。
+                // 该方向写入被拒（固定尺寸或被夹断），试另一方向。
                 continue
             }
-            // 回读轮询：部分 App 处理 AX 写入有延迟，120ms 内宽或高变化即视为可拉伸。
+            let target = axis == .horizontal ? probed.width : probed.height
             var resizable = false
             let deadline = Date().addingTimeInterval(0.12)
             while Date() < deadline {
                 Thread.sleep(forTimeInterval: 0.02)
-                if let current = getFrame(window),
-                   abs(current.width - probed.width) <= 0.5 || abs(current.height - probed.height) <= 0.5 {
-                    resizable = true
-                    break
+                if let current = getFrame(window) {
+                    let actual = axis == .horizontal ? current.width : current.height
+                    if abs(actual - target) <= 0.5 { resizable = true; break }
                 }
             }
-            // 无论结果都写回原尺寸：可拉伸时清掉 ±1 探测残留；不可拉伸时写入本就被夹回，无副作用。
-            var original = flipY(frame).size
+            // 无论结果都写回原尺寸：清掉 ±1 探测残留；不可拉伸时写入本就被夹回，无副作用。
             if let origVal = AXValueCreate(.cgSize, &original) {
                 AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, origVal)
             }
-            if !resizable {
-                Diag.log("resize probe: \(delta > 0 ? "+1" : "-1")pt 微调未生效(\(frame))，试另一方向")
-            } else {
-                return true
-            }
+            if resizable { return true }
+            Diag.log("resize probe \(axis == .horizontal ? "X" : "Y"): \(delta > 0 ? "+1" : "-1")pt 未生效，试另一方向")
         }
-        Diag.log("resize probe: ±1pt 双向探测均未生效(\(frame))，视为固定尺寸，跳过")
+        Diag.log("resize probe \(axis == .horizontal ? "X" : "Y"): ±1pt 双向均未生效，该轴固定")
         return false
     }
 
