@@ -89,7 +89,11 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(showQuickSettings(_:)),
             name: .toolboxQuickSettingsRequest, object: nil)
 
-        // 常规窗口被红点关闭时回收 .accessory 策略。
+        // 常规窗口被关闭（红点 / Cmd+W）时回收 .accessory 策略。
+        // AppKit 只有 willClose 通知，触发时该窗口 isVisible 仍是 true，不能当作「还有
+        // 可见窗口」的依据——否则误判导致不切回 accessory，Dock 运行指示灯一直亮着。
+        // 处理时显式把正在关闭的窗口排除掉（菜单栏 toggleSettings 走 orderOut 不经过
+        // 这里，它自己紧接着调了 updateActivationPolicy，无此问题）。
         NotificationCenter.default.addObserver(
             self, selector: #selector(windowWillClose(_:)),
             name: NSWindow.willCloseNotification, object: nil)
@@ -129,19 +133,21 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
     /// 有常规窗口可见时临时切 .regular（窗口获得独立窗口位、可 Cmd-Tab），
     /// 窗口全关后切回 .accessory。
     private var showingRegularWindows = false
-    private func updateActivationPolicy() {
+    /// 判断是否有可见常规窗口时，可显式排除一个正在关闭的窗口（willClose 时它仍 isVisible=true）。
+    private func updateActivationPolicy(excluding closing: NSWindow? = nil) {
         let hasVisibleWindow = [settingsWC?.window, aboutWC?.window, quickSettingsWC?.window]
-            .contains(where: { $0?.isVisible == true })
+            .contains(where: { $0?.isVisible == true && $0 !== closing })
         guard hasVisibleWindow != showingRegularWindows else { return }
         showingRegularWindows = hasVisibleWindow
         NSApp.setActivationPolicy(hasVisibleWindow ? .regular : .accessory)
+        Diag.log("activationPolicy → \(hasVisibleWindow ? ".regular（Dock 图标）" : ".accessory（隐藏 Dock 图标）")")
     }
 
     @objc private func windowWillClose(_ note: Notification) {
         guard let win = note.object as? NSWindow,
               [settingsWC?.window, aboutWC?.window, quickSettingsWC?.window]
                   .contains(where: { $0 === win }) else { return }
-        updateActivationPolicy()
+        updateActivationPolicy(excluding: win)
     }
 
     @objc func showSettings() {
