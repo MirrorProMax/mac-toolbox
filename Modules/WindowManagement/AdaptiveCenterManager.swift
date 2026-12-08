@@ -312,6 +312,7 @@ final class AdaptiveCenterManager {
         pendingMoveCheck = nil
         inSnapZone = false
         pendingSnap = false
+        bundleIDByPID.removeAll()
         lastBoundaryHapticAt = Date.distantPast
         lastSizeChangeAt = Date.distantPast
         emptyFocusCount = 0
@@ -524,6 +525,19 @@ final class AdaptiveCenterManager {
         let centeredNow = isCentered(frame, center: center)
         let rec = record(for: window)
 
+        // 固定宽度窗口（横向不可拉伸，实测如「设置」）：**完全不参与自适应居中**。
+        // 这类窗口居中没有任何意义 —— 它不会被拉伸、也不该被搬到屏幕中间；只要本服务
+        // 动它一下，用户看到的就是「打开设置时窗口多余地往左飘一下」（2026-12-08 实录：
+        // 首次激活居中 / 磁吸吸附都会把它从系统给的偏侧位置平移到正中）。
+        // 结论来自 #01-2 按轴探测的缓存（`Preferences.horizontallyFixedApps`）；
+        // 本服务自己不能探测 —— 探测要写 AXSize，而 #01-1 只允许写 AXPosition。
+        // 这一轮只把状态对齐到实际帧（lastFrame / wasCentered），不写任何几何。
+        if let fixedBundleID = bundleID(for: window),
+           Preferences.isHorizontallyFixed(fixedBundleID) {
+            commit(window: window, frame: frame, screenID: sid, center: center)
+            return
+        }
+
         // #01-1 离散居中的平滑 chaser 正在移动这扇窗口：整轮让路。
         // chaser 每 60Hz 写位置，poll 若照常判定，读到的全是中间帧——会误触发
         // 「用户手动移动」兜底（把自动居中当成用户摆的）或重复触发居中把动画拽住。
@@ -723,8 +737,19 @@ final class AdaptiveCenterManager {
 
     // MARK: - 每窗口记录
 
-    /// 按 AX 元素查找记录；首次遇到该窗口时创建一份（userPositioned 默认 false ⇒ 允许首次居中）。
-    /// 用 `CFEqual` 而不是对象地址：同一个窗口每次取到的 AXUIElement 可能是不同实例。
+    /// 进程 → Bundle ID 缓存（按 pid 记一次即可，App 运行期间不会变）。
+    /// 每 60ms 轮询都查一次 `NSRunningApplication` 太浪费，这里只查首次。
+    private var bundleIDByPID: [pid_t: String] = [:]
+
+    private func bundleID(for window: AXUIElement) -> String? {
+        guard let pid = Diag.windowPID(window) else { return nil }
+        if let cached = bundleIDByPID[pid] { return cached.isEmpty ? nil : cached }
+        let bid = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+        bundleIDByPID[pid] = bid
+        return bid.isEmpty ? nil : bid
+    }
+
+    /// 按 AX 元素查找记录；首次遇到该窗口时创建一份（userPositioned 默认 false ⇒ 允许首次居中）。    /// 用 `CFEqual` 而不是对象地址：同一个窗口每次取到的 AXUIElement 可能是不同实例。
     private func record(for window: AXUIElement) -> WindowRecord {
         if let rec = records.first(where: { CFEqual($0.window, window) }) {
             return rec

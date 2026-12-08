@@ -554,6 +554,32 @@ enum Preferences {
         }
     }
 
+    // MARK: 横向不可拉伸的 App（#01-2 探测结果缓存，#01-1 读取）
+
+    /// 实测「横向拉不动」的 App（设置、计算器这类固定宽度的工具 / 面板窗）。
+    /// 由 #01-2 / #01-3 的按轴探测在 `applyFrame` 里顺手写入（探测本来就要写尺寸试一次，
+    /// 零额外开销），#01-1 读它决定「完全不碰这扇窗口的位置」。
+    /// 存在的理由：固定宽度窗口居中没有任何意义，而 #01-1 只写位置、不可能探测
+    /// （探测必须写 AXSize，那是 #01-2 的职责），只能靠 #01-2 的探测结论共享过来。
+    static let horizontallyFixedAppsKey = "horizontallyFixedApps"
+
+    /// 该 App 的主窗口是否横向不可拉伸（未探测过 = false，按正常窗口处理）。
+    static func isHorizontallyFixed(_ bundleID: String) -> Bool {
+        (UserDefaults.standard.stringArray(forKey: horizontallyFixedAppsKey) ?? [])
+            .contains(bundleID)
+    }
+
+    /// 记录 / 清除「横向不可拉伸」结论；只在结论真正变化时写盘。
+    static func setHorizontallyFixed(_ fixed: Bool, for bundleID: String) {
+        guard !bundleID.isEmpty else { return }
+        var list = UserDefaults.standard.stringArray(forKey: horizontallyFixedAppsKey) ?? []
+        let has = list.contains(bundleID)
+        guard fixed != has else { return }
+        if fixed { list.append(bundleID) } else { list.removeAll { $0 == bundleID } }
+        UserDefaults.standard.set(list, forKey: horizontallyFixedAppsKey)
+        Diag.log("horizontallyFixed app=\(bundleID) → \(fixed)")
+    }
+
     /// 读取中心磁吸范围比例（0~1 的小数）；未设置按默认 8%，非法值收敛到 1~20%。
     /// 水平按可见区宽、垂直按可见区高分别计算，窗口中心需同时落在两个范围内才算进入磁吸区。
     static var snapRatio: CGFloat {

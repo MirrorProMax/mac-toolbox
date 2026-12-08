@@ -596,6 +596,11 @@ struct WindowManager {
         }
         Diag.log("resize axes app=\(mode.map { "\($0.rawValue)" } ?? "-") "
             + "h=\(axes.horizontal) v=\(axes.vertical) from=\(from) target=\(to) resolved=\(resolvedTo)")
+        // 把探测结论缓存给 #01-1：固定宽度窗口的居中毫无意义，而 #01-1 永远不写 AXSize、
+        // 不能自己探测。只在本函数真的探测过时才更新（这是探测的唯一来源）。
+        if let bundleID {
+            Preferences.setHorizontallyFixed(!axes.horizontal, for: bundleID)
+        }
         // 裁剪后与当前帧已无实质差别（< 2pt）就不写：固定宽度窗口每次激活都会走到这里，
         // 白白起一次 chaser 只会带来无意义的写入抖动。
         if isSameLayout(resolvedTo, from, tolerance: 2) {
@@ -673,15 +678,18 @@ struct WindowManager {
     }
 
     /// 按轴探测窗口能否拉伸（2026-12-08，替代旧 `canResize` 的整窗一刀切）。
-    /// 横向只写宽度（高度保持原值）、纵向只写高度（宽度保持原值），各自做 ±1pt 双向
-    /// 探测：先 +1 无变化再 -1——停在自身最大尺寸时 +1 被夹断（但 -1 能动），最小尺寸
+    /// 横向只写宽度（高度保持原值）、纵向只写高度（宽度保持原值），各自做 ±4pt 双向
+    /// 探测：先 +4 无变化再 -4——停在自身最大尺寸时 +4 被夹断（但 -4 能动），最小尺寸
     /// 反之，双向互补盲区。这样「设置」类宽度固定但高度可变的窗口横向判不可拉伸、
     /// 纵向判可拉伸，applyFrame 就只做纵向铺满、横向原样，不再把它横向挪位。
-    /// 每轴探测后都写回该轴原尺寸，±1 残留不影响后续动画起点。
+    /// 每轴探测后都写回该轴原尺寸，残留不影响后续动画起点。
+    /// - ⚠️ 步长为什么是 4 而不是 1：AX 上报的帧是整数化的，真实 740.5 报成 741；此时
+    ///   写 742 / 740 都能"对上"（740 就是真实宽度），固定宽度窗口会被误判成可拉伸 →
+    ///   把它的 x 拽向目标位置，用户看到「打开设置 App 往左飘一下」。
     /// - 极端局限：某轴恰好停在最小或最大尺寸且 App 拒绝该轴两个方向的写入时会误判
     ///   为不可拉伸（只保守地不动该轴，不会拉歪）；App 处理 AX 写入动画超 120ms 也会误判
     ///   （此时由 applyFrame 的「横向被拒就还原 x」兜底）。
-    /// - 窗口还在系统开窗动画里时，动画自己走到 ±1pt 会被误当成「接受拉伸」——所以
+    /// - 窗口还在系统开窗动画里时，动画自己走到探测步长会被误当成「接受拉伸」——所以
     ///   调用方 applyFrame 会先用 `isFrameSettled` 挡住不稳定帧，绝不带着动画探测。
     private static func resizableAxes(_ window: AXUIElement, frame: CGRect) -> ResizableAxes {
         ResizableAxes(horizontal: probeAxis(window, frame: frame, axis: .horizontal),
@@ -690,10 +698,17 @@ struct WindowManager {
 
     private enum ProbeAxis { case horizontal, vertical }
 
-    /// 单轴 ±1pt 双向探测。只改目标轴的尺寸，另一轴保持原值；回读只看目标轴的变化。
+    /// 探测步长（pt）。**必须显著大于 1**：AX 上报的窗口帧是整数化后的值，真实尺寸
+    /// 740.5 会被报成 741；此时写 ±1pt（742 / 740）回读都能"对上"，因为 740 就是真实宽度。
+    /// 于是固定宽度的窗口被判成可拉伸 → 后续把它的 x 拽向目标位置，肉眼就是
+    /// 「打开设置 App 往左飘一下」。4pt 能压过这种整数化误差（误差上界 0.5pt）。
+    /// 代价：在真正可拉伸的窗口上会有一次 4pt 的宽度 / 高度抖动，只在显式动作路径发生（可接受）。
+    private static let probeDelta: CGFloat = 4
+
+    /// 单轴 ±4pt 双向探测。只改目标轴的尺寸，另一轴保持原值；回读只看目标轴的变化。
     private static func probeAxis(_ window: AXUIElement, frame: CGRect, axis: ProbeAxis) -> Bool {
         var original = flipY(frame).size
-        for delta in [1.0, -1.0] {
+        for delta in [probeDelta, -probeDelta] {
             var probed = original
             if axis == .horizontal { probed.width += delta } else { probed.height += delta }
             guard let probeVal = AXValueCreate(.cgSize, &probed) else { return true }
@@ -711,14 +726,14 @@ struct WindowManager {
                     if abs(actual - target) <= 0.5 { resizable = true; break }
                 }
             }
-            // 无论结果都写回原尺寸：清掉 ±1 探测残留；不可拉伸时写入本就被夹回，无副作用。
+            // 无论结果都写回原尺寸：清掉探测残留；不可拉伸时写入本就被夹回，无副作用。
             if let origVal = AXValueCreate(.cgSize, &original) {
                 AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, origVal)
             }
             if resizable { return true }
-            Diag.log("resize probe \(axis == .horizontal ? "X" : "Y"): \(delta > 0 ? "+1" : "-1")pt 未生效，试另一方向")
+            Diag.log("resize probe \(axis == .horizontal ? "X" : "Y"): \(delta > 0 ? "+" : "-")\(Int(abs(delta)))pt 未生效，试另一方向")
         }
-        Diag.log("resize probe \(axis == .horizontal ? "X" : "Y"): ±1pt 双向均未生效，该轴固定")
+        Diag.log("resize probe \(axis == .horizontal ? "X" : "Y"): ±\(Int(probeDelta))pt 双向均未生效，该轴固定")
         return false
     }
 
