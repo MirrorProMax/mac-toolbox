@@ -75,7 +75,9 @@ struct ToolboxSettingsView: View {
                             Image(systemName: module.symbolName).frame(width: 20)
                             Text(module.name)
                             Spacer(minLength: 4)
-                            if module.capabilities.contains(.browserExtension) {
+                            // 扩展能力角标：模块自身图标已经是拼图（如 #05）时不重复叠加。
+                            if module.capabilities.contains(.browserExtension),
+                               module.symbolName != "puzzlepiece.extension" {
                                 Image(systemName: "puzzlepiece.extension").foregroundStyle(.secondary)
                             }
                         }
