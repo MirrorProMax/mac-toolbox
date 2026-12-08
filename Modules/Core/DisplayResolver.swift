@@ -38,6 +38,25 @@ enum DisplayResolver {
         DDCController.shared.ddcDisplay(for: cursorDisplayID())
     }
 
+    /// 诊断用：光标坐标 + 命中的是哪台屏（含「贴边」形态）。
+    /// 亮度键落空时必须能一眼看出「是光标压根在 Mi 上，还是解析错了」——
+    /// 用户报「指针在 Sidecar 上却改了主屏」时，光靠 ddc 日志分不清这两种。
+    static func cursorDescription() -> String {
+        guard let point = CGEvent(source: nil)?.location else { return "光标=?（无事件源）" }
+        var count: UInt32 = 0
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        guard CGGetOnlineDisplayList(16, &ids, &count) == CGError.success else {
+            return "光标=(\(Int(point.x)),\(Int(point.y))) 屏列表不可读"
+        }
+        for i in 0..<Int(count) {
+            let b = CGDisplayBounds(ids[i])
+            guard CGRectContainsPoint(b, point) else { continue }
+            let pinned = point.x <= b.minX + edgeTolerance || point.x >= b.maxX - edgeTolerance
+            return "光标=(\(Int(point.x)),\(Int(point.y))) 屏=\(name(for: ids[i]))\(pinned ? "（贴左右边）" : "")"
+        }
+        return "光标=(\(Int(point.x)),\(Int(point.y))) 屏=无（出界）"
+    }
+
     /// 显示器的可读名称（优先用 NSScreen 的本地化名称）。
     static func name(for id: CGDirectDisplayID) -> String {
         for screen in NSScreen.screens {

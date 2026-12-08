@@ -99,7 +99,17 @@ final class HIDKeyMonitor {
         }
 
         if value == 1 {
-            guard let display = DisplayResolver.target() else { return }
+            guard let display = DisplayResolver.target() else {
+                // 光标不在 #02 管辖屏上：亮度键交给 macOS 原生处理（内建屏 / Sidecar /
+                // Apple 外接屏都归系统）。这里必须留日志——否则「按了没反应」和
+                // 「按了但改错了屏」在日志里长得一样，查不出来。
+                if isBrightnessKey {
+                    Diag.log("媒体键：亮度键放行（HID，光标不在 #02 管辖屏上）\(DisplayResolver.cursorDescription())")
+                } else {
+                    DebugLog.line("VOLUME PASS (no managed display under cursor) \(DisplayResolver.cursorDescription())")
+                }
+                return
+            }
             // 把「硬件仍按住」的查询交给引擎：HID 长按没有系统连发 down 事件，
             // 引擎看门狗靠它续期，连发才能一路走到顶/到底而不是 1.5s 后卡住。
             let stillHeld: () -> Bool = { [weak self] in self?.isHeld(usage) ?? false }
