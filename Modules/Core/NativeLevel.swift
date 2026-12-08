@@ -18,7 +18,7 @@ enum LevelChannel: String {
 /// 亮度 / 音量控制：**按 DDC 百分比步进** + 亮度平滑追赶。
 ///
 /// - 键盘每按一次在 DDC 值域上加减一个步幅：亮度 `Preferences.brightnessStepPercent`
-///   （**默认 5%**）、音量 `Preferences.volumeStepPercent`（默认 2%）；
+///   （**默认 5%**）、音量 `Preferences.volumeStepPercent`（**默认 5%**）；
 ///   两者都 clamp 到 0...max，0 = 亮度全灭 / 音量静音。
 /// - 16 档档位（`levelCount`）只剩**状态展示**用途（设置页、状态文件、静音恢复），
 ///   按百分比反推，不再决定 DDC 值；`ddcValue(for:level:)` 只给 `setLevel` 用。
