@@ -165,8 +165,63 @@ final class NativeLevel {
             self.levels[key] = next
             UserDefaults.standard.set(next, forKey: key)
         }
+        postUserTakeover(key: key)
         apply(next, on: display)
         return next
+    }
+
+    /// 告诉外部（#02-3 家庭 App 桥）「用户开始调光了，立刻停手」。
+    ///
+    /// 落定通知 `.toolboxNativeLevelDidChange` 要等整段追赶收敛才发，太晚：家庭 App
+    /// 刚把亮度拖到 0，用户马上按 +，桥的追赶器仍在每 120ms 写一帧 0，会把用户刚调亮的
+    /// 结果吃掉。所以按键/菜单一改目标就发这条。连发期间每 140ms 一条，订阅方只做
+    /// 「取消该屏追赶」（幂等），成本可忽略。
+    private func postUserTakeover(key: String) {
+        let prefix = "NativeLevel.\(channel.rawValue)."
+        let stableKey = key.hasPrefix(prefix) ? String(key.dropFirst(prefix.count)) : key
+        let channelRaw = channel.rawValue
+        NotificationCenter.default.post(
+            name: .toolboxNativeLevelWillChange,
+            object: nil,
+            userInfo: [
+                NativeLevelNotification.channel: channelRaw,
+                NativeLevelNotification.stableKey: stableKey,
+            ])
+    }
+
+    /// 外部组件（#02-3 家庭 App 桥）绕过本类直接写了 DDC 之后，把真实写入登记回缓存。
+    ///
+    /// 不同步就会出现「家庭 App 把亮度从 100 调到 0，键盘按 + 没反应、按 − 突然变亮到 91」
+    /// （2026-12-08 用户实测）：桥只写了硬件，本类的档位仍是 16（=100%）、实际值仍是 100。
+    /// 按 + 时目标 = 16 档 = 100，又等于缓存的实际值 → 追赶循环判定「已到位」，一个字节
+    /// 都不写（看起来没反应）；按 − 时目标算成 15 档 = 91，从缓存的实际值 100 往下追 →
+    /// 亮度从 0 猛跳到 91。
+    ///
+    /// - 只更新内存缓存与档位持久化，**不写 DDC、不发任何通知**——通知会让 #02-3 把值
+    ///   再发回家庭 App，形成回环。
+    /// - 本类自己的追赶仍在跑（用户正按着键，目标 ≠ 实际）时直接放弃登记：用户的动作
+    ///   优先，外部追赶器会由 `.toolboxNativeLevelWillChange` 取消，不用它来纠正缓存。
+    func adoptExternalWrite(ddcValue: Int, max maxValue: Int, on display: DisplayDevice) {
+        guard maxValue > 0 else { return }
+        let key = defaultsKey(for: display)
+        let clamped = min(maxValue, Swift.max(0, ddcValue))
+        let level = min(Self.levelCount,
+                        Swift.max(0, Int(round(Double(clamped) * Double(Self.levelCount) / Double(maxValue)))))
+        queue.async {
+            if let target = self.targetValues[key], let actual = self.actualValues[key], target != actual {
+                return
+            }
+            let levelChanged = self.levels[key] != level
+            self.levels[key] = level
+            self.maxima[key] = maxValue
+            self.targetValues[key] = clamped
+            self.actualValues[key] = clamped
+            self.displayIDs[key] = display.id
+            UserDefaults.standard.set(level, forKey: key)
+            if levelChanged {
+                Diag.log("外部写入登记：\(self.channel.rawValue) ddc=\(clamped)/\(maxValue) → level=\(level)")
+            }
+        }
     }
 
     /// 按 0~100 百分比直接设置（连续百分比控制用，不量化到 16 档）。

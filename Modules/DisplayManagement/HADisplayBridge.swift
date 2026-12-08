@@ -36,6 +36,9 @@ final class HADisplayBridge {
         NotificationCenter.default.addObserver(
             self, selector: #selector(nativeLevelDidChange(_:)),
             name: .toolboxNativeLevelDidChange, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(nativeLevelWillChange(_:)),
+            name: .toolboxNativeLevelWillChange, object: nil)
     }
 
     // MARK: - 主题约定
@@ -185,6 +188,22 @@ final class HADisplayBridge {
         DispatchQueue.main.async { [weak self] in self?.handleNativeLevel(note) }
     }
 
+    /// 本机用户开始调光（按键 / 菜单）：立刻取消该屏的家庭 App 追赶。
+    /// 落定通知要等追赶收敛才来，等它取消太晚——家庭 App 刚拖到 0、用户马上按 +，
+    /// 追赶器还会继续每 120ms 写一帧 0，把用户刚调亮的画面吃掉。只处理亮度通道。
+    @objc private func nativeLevelWillChange(_ note: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, Preferences.haEnabled,
+                  let info = note.userInfo,
+                  let channelRaw = info[NativeLevelNotification.channel] as? String,
+                  LevelChannel(rawValue: channelRaw) == .brightness,
+                  let stableKey = info[NativeLevelNotification.stableKey] as? String else { return }
+            guard let chaser = self.chasers.removeValue(forKey: stableKey) else { return }
+            chaser.cancel()
+            Diag.log("MQTT 亮度：用户接管 \(stableKey)，取消家庭 App 追赶")
+        }
+    }
+
     private func handleNativeLevel(_ note: Notification) {
         guard Preferences.haEnabled, client != nil,
               let info = note.userInfo,
@@ -209,9 +228,6 @@ final class HADisplayBridge {
         }
 
         // 亮度：只同步参考屏（第一台 DDC 屏）的调光：键盘/百分比调光只作用于光标屏，
-        // 其它屏的调光不应污染家庭 App 的滑条。
-        guard let ref = Self.referenceDisplay(), ref.stableKey == stableKey else { return }
-        // 只同步参考屏（第一台 DDC 屏）的调光：键盘/百分比调光只作用于光标屏，
         // 其它屏的调光不应污染家庭 App 的滑条。
         guard let ref = Self.referenceDisplay(), ref.stableKey == stableKey else { return }
         // 本地能把亮度写进去说明显示器已在工作，清掉可能过期的睡眠标记。
@@ -651,6 +667,10 @@ final class BrightnessChaser {
             } else {
                 let result = DDCController.shared.writeVCPOnly(VCPCode.luminance, value: target, on: self.display.id)
                 Diag.log("MQTT 亮度 \(self.display.name)：读不到实际值，退化为直接写 value=\(target) 结果=\(result)")
+                // 读不到 max，按 0~100 满量程登记，至少别让键盘的档位缓存停在旧值。
+                if case .success = result {
+                    NativeLevel.brightness.adoptExternalWrite(ddcValue: target, max: 100, on: self.display)
+                }
                 self.fireOnMain(.finish(ddcPct: target, max: 0))
             }
         }
@@ -683,8 +703,15 @@ final class BrightnessChaser {
             _ = HADisplayBridge.setSoftwareBrightness(Float(actualDDCPct) / 100.0, on: display.id)
             return
         }
-        let value = Int(round(Double(actualDDCPct) * Double(max(maxVal, 100)) / 100.0))
-        _ = DDCController.shared.writeVCPOnly(VCPCode.luminance, value: value, on: display.id)
+        let m = max(maxVal, 100)
+        let value = Int(round(Double(actualDDCPct) * Double(m) / 100.0))
+        if case .success = DDCController.shared.writeVCPOnly(VCPCode.luminance, value: value, on: display.id) {
+            // 每写成功一帧就把真实值登记回 NativeLevel 缓存。桥绕开 NativeLevel 直接写 DDC，
+            // 不登记的话键盘按键会拿过期档位算目标：家庭 App 调到 0 后按 + 一个字节都不写
+            // （目标 16 档 = 100，正好等于缓存的实际值，追赶循环判「已到位」），按 − 则从
+            // 缓存的实际值 100 往 15 档 = 91 追 → 亮度从 0 猛跳到 91（2026-12-08 用户实测）。
+            NativeLevel.brightness.adoptExternalWrite(ddcValue: value, max: m, on: display)
+        }
     }
 
     private func finish() {
