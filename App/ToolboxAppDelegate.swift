@@ -10,6 +10,8 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
     private var aboutWC: NSWindowController?
     private var quickSettingsWC: NSWindowController?
     private var quickSettingsCode: String?
+    /// Cmd+W 关闭窗口的局部事件监听（菜单栏 App 无主菜单，系统不会自动映射关闭快捷键）。
+    private var keyEventMonitor: Any?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Preferences.registerAdaptiveCenterDefault()
@@ -45,6 +47,20 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         for module in ModuleRegistry.shared.modules(with: .lifecycle) {
             module.lifecycleSpec?.start()
         }
+
+        // Cmd+W 关闭本 App 的常规窗口（设置 / 关于 / 快速设置）。菜单栏 App（LSUIElement）
+        // 没有主菜单，AppKit 不会把 Cmd+W 自动分发成 performClose，只能自己监听。
+        // 用局部监听（只收本 App 事件）+ keyWindow 归属校验，绝不误伤其它 App。
+        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self,
+                  event.modifierFlags.contains(.command),
+                  event.characters?.lowercased() == "w",
+                  let win = NSApp.keyWindow,
+                  [self.settingsWC?.window, self.aboutWC?.window, self.quickSettingsWC?.window]
+                      .contains(where: { $0 === win }) else { return event }
+            win.performClose(self)
+            return nil // 吞掉事件，避免传给 SwiftUI 视图造成误输入
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -52,6 +68,10 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
             module.lifecycleSpec?.stop()
         }
         statusItemManager?.stop()
+        if let keyEventMonitor {
+            NSEvent.removeMonitor(keyEventMonitor)
+            self.keyEventMonitor = nil
+        }
         NotificationCenter.default.removeObserver(self)
     }
 
