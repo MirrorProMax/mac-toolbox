@@ -10,13 +10,64 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
     private var aboutWC: NSWindowController?
     private var quickSettingsWC: NSWindowController?
     private var quickSettingsCode: String?
-    /// Cmd+W 关闭窗口的局部事件监听（菜单栏 App 无主菜单，系统不会自动映射关闭快捷键）。
-    private var keyEventMonitor: Any?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Preferences.registerAdaptiveCenterDefault()
         Preferences.registerWindowAreaDefaults()
         Preferences.registerIgnoredAppsDefault()
+        buildMainMenu()
+    }
+
+    /// 菜单栏 App（LSUIElement）默认没有主菜单，Cmd+W / Cmd+M / Cmd+C 等标准键等效
+    /// 都由主菜单里的菜单项提供——没有主菜单窗口就收不到这些命令。这里补一份完整
+    /// 主菜单：窗口命令 action 用 `performClose:` 等，target 留空走第一响应者链，
+    /// 自动作用于 keyWindow。accessory 状态下菜单栏不显示，但键等效照常生效；
+    /// 切 .regular（有窗口可见）时这套菜单才在屏幕顶部显形。
+    private func buildMainMenu() {
+        let mainMenu = NSMenu()
+
+        // App 菜单（第一个子菜单，系统按它注入「关于 / 隐藏 / 退出」）
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Mac 工具箱")
+        appMenu.addItem(withTitle: "关于 Mac 工具箱", action: #selector(showAbout), keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "隐藏 Mac 工具箱", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "退出 Mac 工具箱", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        // 文件菜单：Cmd+W 关闭当前窗口（performClose 沿响应链到 keyWindow）
+        let fileItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "文件")
+        fileMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileItem.submenu = fileMenu
+        mainMenu.addItem(fileItem)
+
+        // 编辑菜单：让 SwiftUI 输入框能用 Cmd+C/V/X/A/Z 等标准编辑快捷键
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+
+        // 窗口菜单：Cmd+M 最小化、缩放；系统会把窗口列表自动并入 windowsMenu
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "窗口")
+        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowItem.submenu = windowMenu
+        mainMenu.addItem(windowItem)
+
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -47,20 +98,6 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         for module in ModuleRegistry.shared.modules(with: .lifecycle) {
             module.lifecycleSpec?.start()
         }
-
-        // Cmd+W 关闭本 App 的常规窗口（设置 / 关于 / 快速设置）。菜单栏 App（LSUIElement）
-        // 没有主菜单，AppKit 不会把 Cmd+W 自动分发成 performClose，只能自己监听。
-        // 用局部监听（只收本 App 事件）+ keyWindow 归属校验，绝不误伤其它 App。
-        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self,
-                  event.modifierFlags.contains(.command),
-                  event.characters?.lowercased() == "w",
-                  let win = NSApp.keyWindow,
-                  [self.settingsWC?.window, self.aboutWC?.window, self.quickSettingsWC?.window]
-                      .contains(where: { $0 === win }) else { return event }
-            win.performClose(self)
-            return nil // 吞掉事件，避免传给 SwiftUI 视图造成误输入
-        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -68,10 +105,6 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
             module.lifecycleSpec?.stop()
         }
         statusItemManager?.stop()
-        if let keyEventMonitor {
-            NSEvent.removeMonitor(keyEventMonitor)
-            self.keyEventMonitor = nil
-        }
         NotificationCenter.default.removeObserver(self)
     }
 
