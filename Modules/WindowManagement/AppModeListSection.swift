@@ -93,9 +93,9 @@ private struct AppModeRow: View {
                 .help(bundleID)
             Spacer(minLength: 12)
             Picker("", selection: record) {
+                Text("忽略").tag(AppModeRecord.ignored)
                 Text("宽").tag(AppModeRecord.wide)
                 Text("窄").tag(AppModeRecord.narrow)
-                Text("忽略").tag(AppModeRecord.ignored)
             }
             .labelsHidden()
             .pickerStyle(.segmented)
