@@ -37,7 +37,7 @@
 
 ## 4. 核心算法（`AdaptiveCenterManager.swift`，约 1000 行，改动成本最高）
 
-常驻服务，`setEnabled` 开关；开启时起 60ms 轮询 Timer + 全局鼠标监听 + 应用激活通知；关闭时全部拆除并 `clearState()`。关键常量：`pollInterval=0.06s`、`centerTolerance=2`、`manualMoveTolerance=12`、`verticalCompensationDivisor=6`、`edgeAnimationQuietPeriod=0.35s`、`dragSessionTimeout=5s`、`releaseGrace=0.1s`、`edgeFillStableThreshold=3`、`hapticBoundaryCooldown=0.15s`、`emptyFocusGrace=5`、`edgeGestureValidFor=1.5s`（边缘手势有效期）、`edgeGrabTolerance=10`（边缘抓取容差 pt）。
+常驻服务，`setEnabled` 开关；开启时起 100ms 轮询 Timer + 全局鼠标监听 + 应用激活通知；关闭时全部拆除并 `clearState()`。关键常量：`pollInterval=0.1s`（2026-12-10 由 0.06s 调大）、`centerTolerance=2`、`manualMoveTolerance=12`、`verticalCompensationDivisor=6`、`edgeAnimationQuietPeriod=0.35s`、`dragSessionTimeout=5s`、`releaseGrace=0.1s`、`edgeFillStableThreshold=3`、`hapticBoundaryCooldown=0.15s`、`emptyFocusGrace=5`、`edgeGestureValidFor=1.5s`（边缘手势有效期）、`edgeGrabTolerance=10`（边缘抓取容差 pt）。
 
 九条核心行为（改前务必理解，都是踩坑后固化的）：
 
@@ -50,7 +50,7 @@
    - ⚠️ 旧版门禁是 `wasCentered`（上一轮必须位于屏幕正中心 ±2pt）。被 #01-2 忽略的 App 不会被复位到正中心，窗口常年停在偏侧 → 门禁不成立 → 退化成普通拉伸（只有被拖那条边动）。**这正是「#01-2 加忽略后对边不联动」的根因**，2026-12-08 已修。
    - 门禁现为 `wasCentered || userEdgeResizing`（`isPointerHeld && (isResizing || sizeChanged)`）；自动拉伸（系统双击边缘顶到头、App 自己改尺寸）没有鼠标按住，仍只在居中时补偿。
    - 锚点**必须一次捕获**，不能逐轮用 `lastFrame` 重算：垂直补偿每 6 轮才写一次 y，未写的那几轮高度在变、帧中心跟着漂，逐轮重锚会把漂移固化，中心一路上跑。
-   - 水平每轮补偿，**垂直每 6 轮（≈360ms）一次**，且某端贴边时该轮不写 y（体验与系统动画的取舍）。
+   - 水平每轮补偿，**垂直每 6 轮（≈600ms）一次**，且某端贴边时该轮不写 y（体验与系统动画的取舍）。
 4. **磁吸震动**：拖动窗口**穿越**磁吸边界（进/出都触发一次），与是否居中/锁定/用户定位无关；拉伸窗口（`updateSnapZone` 里尺寸变了）不触发；模糊系统浮层与过小窗口不触发。
 5. **系统浮层完全排除**：控制中心/通知中心/Spotlight/Siri/菜单栏菜单等——三层识别（显式名单 `excludedBundleIDs`/`excludedAppNames` + 系统自带非 Dock 常驻进程 + `AXSystemDialog` 子角色），并在**取窗口之前**判系统级 AX 焦点（`isExcludedFocusedApp`），否则浮层切换瞬间读不到窗口会绕过排除、把原窗口误判为首次激活。
 6. **松手判定**：全局鼠标事件（down/dragged/up）为主 + `NSEvent.pressedMouseButtons` 硬件左键状态兜底（`isPointerHeld`），避免系统级拖移丢失 down/up 时提前居中。
@@ -69,7 +69,7 @@
 
 - **两类居中动作严格区分**：
   - **离散居中**（首次激活 / 跨屏松手 / 磁吸吸附，4 处调用点）→ `smoothMoveToCenter`：瞬间设定目标（保持尺寸、中心对齐锚点），由 `WindowManager.smoothCenter` 的 **PositionChaser** 按「每帧步长」把窗口对齐过去，追上即停、后台归零。步长独立参数 `adaptiveCenterStepPtKey`（默认 **100pt**，范围 0~1000，**0 = 瞬移**），**与 #01-2 的 `animationStepPt`（默认 100pt）完全无关**。「居中动画」独立开关 `adaptiveCenterAnimationKey`（默认开）：关闭后离散居中直接瞬移（`smoothMoveToCenter` 内 setPosition 后返回目标帧，不启动 chaser），#01-1 其余功能不受影响。
-  - **拖动/拉伸的跟手补偿**（对边联动式拉伸，锚点 `lockCenter` / `resizeAnchor`）→ 仍走瞬移版 `moveToCenter`（每 60ms 轮询直接写位置）。平滑会让窗口滞后鼠标，禁止改成 chaser。
+  - **拖动/拉伸的跟手补偿**（对边联动式拉伸，锚点 `lockCenter` / `resizeAnchor`）→ 仍走瞬移版 `moveToCenter`（每轮轮询直接写位置）。平滑会让窗口滞后鼠标，禁止改成 chaser。
 - **PositionChaser 与 #01-2 FrameChaser 是两套独立实例**（`activePositionChaser` vs `activeChaser`）：互不 finish、互不干扰。共享的只有 `makeLowTimeoutWriter`（20ms 低超时写元素）和 `advance` 缓出步进函数（远端全速、近端按剩余距离 1/4 比例减速，剩余 ≤1pt 吸附）。PositionChaser 只写位置、绝不写尺寸。
 - **poll 协调**：chaser 活跃期间（`WindowManager.isCentering(window)`）poll 对这扇窗口整轮 return——读到的全是中间帧，照常判定会误触发「用户手动移动」兜底或重复触发居中把动画拽住。chaser 完成回调里 `commit` 目标帧，之后状态机与实际帧一致自然恢复。
 - **abort 让位**：chaser 每帧检查 `isPointerHeld`，用户重新按下鼠标立即停（窗口停在当前位置交给手动拖动），不写终帧、不回调。
@@ -119,7 +119,7 @@
 ## 6. 权限、依赖与验证
 
 - 需要辅助功能；签名与路径约定同根 `AGENT.md`。
-- **未授权时绝对不能轮询（踩坑固化）**：本模块 60ms 一轮、每轮都读系统级 AX 焦点应用，macOS 15 对「未授权却访问其他 App 窗口」的反应是弹「设备控制和数据访问」对话框。若未授权仍照常起 timer，就会出现「点拒绝 → 60ms 后又弹」的无限刷屏。现在的约定：
+- **未授权时绝对不能轮询（踩坑固化）**：本模块每轮都读系统级 AX 焦点应用，macOS 15 对「未授权却访问其他 App 窗口」的反应是弹「设备控制和数据访问」对话框。若未授权仍照常起 timer，就会出现「点拒绝 → 下一轮又弹」的无限刷屏。现在的约定：
   - `start()` 先查 `AXIsProcessTrusted()`，未授权只起 1s 的 `permissionTimer`，**只调 `AXIsProcessTrusted()`，不碰任何 AX API**；授权到位后自动升级为正常轮询，无需重启 App。
   - `poll()` 开头二次校验授权，运行中被撤销（TCC 重置 / 系统升级）立刻退回等待态。
   - 系统授权框只在用户显式操作时弹（点开关、点设置里的「去授权」），启动与轮询一律不弹。`requestPermission()` 有 5s 节流。

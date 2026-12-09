@@ -322,7 +322,7 @@ struct WindowManager {
 
     /// 当前焦点窗口（供 `AdaptiveCenterManager` 复用）。
     ///
-    /// miss / fallback 日志限频 5s：#01-1 的 60ms 轮询每轮都会调进来，通用控制桥接
+    /// miss / fallback 日志限频 5s：#01-1 的轮询每轮都会调进来，通用控制桥接
     /// 会话活跃期间 systemwide 查询持续失败，不限频会把诊断镜像刷成 20MB+（2026-12-05
     /// 实测 23.5 万行 fallback），淹没其它诊断信号。
     private static var lastFocusedWindowLogAt = Date.distantPast
@@ -413,7 +413,7 @@ struct WindowManager {
     /// 最长等 `timeout`，超时返回当时的末次读数。
     /// App 帧本来就稳定时，第一对读数即相等，额外开销只有一次 `interval`。
     /// - Note: 同步阻塞，最长 `timeout` 秒；只在点击复位 / 摆正这类显式动作路径上调用，
-    ///   不要放进 60ms 轮询等常驻循环。
+    ///   不要放进轮询等常驻循环。
     static func readStableFrame(_ window: AXUIElement,
                                 timeout: TimeInterval = 0.8,
                                 interval: TimeInterval = 0.025) -> CGRect? {

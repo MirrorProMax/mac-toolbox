@@ -19,7 +19,7 @@ import Dispatch
 ///    （只有被拖的那条边动）。改为「锁窗口自身中心」后，窗口停在哪里拖边都能对边联动。
 ///    只对**用户按住鼠标拖边**生效；系统双击边缘顶到头、App 自己改尺寸这类自动拉伸仍只在
 ///    窗口居中时补偿，避免把系统 / App 的布局意图改掉。
-///    **水平（左右）每轮补偿，垂直（上下）每 6 轮补偿一次**（6 × 60ms ≈ 360ms）；
+///    **水平（左右）每轮补偿，垂直（上下）每 6 轮补偿一次**（6 × 100ms ≈ 600ms）；
 ///    窗口某一端已顶到可见区上 / 下边缘时不写垂直位置。
 ///    这层降频只作用于「用户按住鼠标拉伸」；系统自己的边缘动画见第 9 项，整段禁止写入。
 /// 4. 拖动窗口**穿越**中心磁吸范围的边界 —— **进入或离开都震动一下**
@@ -68,14 +68,14 @@ final class AdaptiveCenterManager {
     static let shared = AdaptiveCenterManager()
 
     /// 轮询间隔（秒）：检测窗口切换、跨屏、尺寸变化。
-    private let pollInterval: TimeInterval = 0.06
+    private let pollInterval: TimeInterval = 0.1
     /// 磁吸半径由设置里的「吸附率」决定（见 `Preferences.snapRatio`），
     /// 按屏幕可见区宽 / 高的百分比实时读取，默认 8%。
     /// 判定「已居中」的容差（逻辑分辨率 / 点）。
     private let centerTolerance: CGFloat = 2
     /// 判定「用户手动移动过窗口」的位移阈值：小于它的抖动（如 AX 写入误差）不算。
     private let manualMoveTolerance: CGFloat = 12
-    /// 垂直（上下）补偿相对水平（左右）的降频倍数：6 ⇒ 每 6 轮（6 × 60ms ≈ 360ms）才写一次 y。
+    /// 垂直（上下）补偿相对水平（左右）的降频倍数：6 ⇒ 每 6 轮（6 × 100ms ≈ 600ms）才写一次 y。
     /// 这只作用于按住鼠标手动拉伸窗口的场景，
     /// 系统自己的边缘动画由下面的「边缘动画安静期」整段禁止写入。
     private let verticalCompensationDivisor = 6
@@ -92,7 +92,7 @@ final class AdaptiveCenterManager {
     /// 普通 App 窗口是 `AXStandardWindow` / `AXDialog`。cmd+空格 的搜索框即此类型。
     /// 这一层只看窗口本身、不依赖进程归属，是排除浮层最稳的兜底。
     private static let systemDialogSubrole = "AXSystemDialog"
-    /// 连续多少轮读不到焦点窗口才真正清空状态（5 × 60ms = 300ms）。
+    /// 连续多少轮读不到焦点窗口才真正清空状态（5 × 100ms = 500ms）。
     /// 浮层弹出 / 应用切换瞬间 `kAXFocusedApplicationAttribute` 会短暂返回 `cannotComplete`，
     /// 立刻清空状态会让焦点恢复后把原窗口误判成「窗口切换」而重新居中；
     /// 窗口真的关闭（持续读不到）仍按原语义清空。
@@ -155,7 +155,7 @@ final class AdaptiveCenterManager {
 
     /// 未授权时的低频探测定时器。只调 `AXIsProcessTrusted()`，**绝不碰任何 AX API**：
     /// macOS 15 对「未授权却访问其他 App 窗口」的反应是弹「设备控制和数据访问」对话框，
-    /// 若仍按 60ms 轮询，就会变成点完「拒绝」60ms 后又弹，无限循环。
+    /// 若仍按正常轮询频率访问，就会变成点完「拒绝」下一轮又弹，无限循环。
     private var permissionTimer: Timer?
     /// 上次主动弹系统授权框的时间，用于防连点重复弹。
     private var lastPermissionPromptAt = Date.distantPast
@@ -444,7 +444,7 @@ final class AdaptiveCenterManager {
 
     private func poll() {
         guard enabled else { return }
-        // 授权被撤销（或系统重置了 TCC）：立刻停掉 60ms 轮询，转回低频探测。
+        // 授权被撤销（或系统重置了 TCC）：立刻停掉轮询，转回低频探测。
         // 否则每一轮未授权的 AX 访问都会让系统再弹一次「设备控制和数据访问」。
         guard AXIsProcessTrusted() else {
             stop()
@@ -548,7 +548,7 @@ final class AdaptiveCenterManager {
         // 否则「用户固定在一侧」的窗口会被时间清掉、下次又被当成首次。
         pollCount += 1
         if pollCount % 50 == 0 { pruneDeadRecords() }
-        // 水平（左右）补偿每轮都允许；垂直（上下）每 6 轮才允许写一次 y（≈360ms）。
+        // 水平（左右）补偿每轮都允许；垂直（上下）每 6 轮才允许写一次 y（≈600ms）。
         // 降频只服务于「用户按住鼠标拉伸」；系统自己的边缘动画由下面的整轮门禁接管。
         let allowVerticalCompensation = pollCount % verticalCompensationDivisor == 0
         // 相对上一轮尺寸是否在变：系统双击上 / 下边缘（改高度）或左 / 右边缘（改宽度）后
@@ -714,7 +714,7 @@ final class AdaptiveCenterManager {
                 : (resizeAnchor ?? CGPoint(x: frame.midX, y: frame.midY))
             // 垂直方向两层保护（此处只会是「用户按住鼠标的拉伸」；系统边缘动画已在上面的
             // 会话门禁整轮 return，根本走不到这里）：
-            //   ① 降频：每 6 轮（≈360ms）才允许写一次 y，水平仍每轮补偿；
+            //   ① 降频：每 6 轮（≈600ms）才允许写一次 y，水平仍每轮补偿；
             //   ② 贴边保护：某一端已顶到可见区边缘时这一轮连 y 都不写，只保持水平居中。
             // !systemEdgeAnimation 保留作双保险，防止门禁边界条件被改动后漏判。
             let adjustVertical = allowVerticalCompensation
@@ -738,7 +738,7 @@ final class AdaptiveCenterManager {
     // MARK: - 每窗口记录
 
     /// 进程 → Bundle ID 缓存（按 pid 记一次即可，App 运行期间不会变）。
-    /// 每 60ms 轮询都查一次 `NSRunningApplication` 太浪费，这里只查首次。
+    /// 每轮轮询都查一次 `NSRunningApplication` 太浪费，这里只查首次。
     private var bundleIDByPID: [pid_t: String] = [:]
 
     private func bundleID(for window: AXUIElement) -> String? {
