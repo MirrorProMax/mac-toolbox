@@ -604,6 +604,26 @@ enum Preferences {
         Diag.log("horizontallyFixed app=\(bundleID) → \(fixed)")
     }
 
+    /// 内容约束窗口（宽高比锁定，如视频播放器主窗口）：写非等比尺寸时 App 会把另一轴
+    /// 联动缩放、强制保持比例（实测 QuickTime：写 483×955 实得 483×858，比例恒 0.563）。
+    /// 这类窗口不能按「全宽」硬拉，只能等比放大；结论由 #01-2 的探测写入（唯一来源），
+    /// #01-2 / #01-3 读它按等比目标计算，避免把窗口拽偏。
+    static let aspectLockedAppsKey = "aspectLockedApps"
+
+    static func isAspectLocked(_ bundleID: String) -> Bool {
+        (UserDefaults.standard.stringArray(forKey: aspectLockedAppsKey) ?? []).contains(bundleID)
+    }
+
+    static func setAspectLocked(_ locked: Bool, for bundleID: String) {
+        guard !bundleID.isEmpty else { return }
+        var list = UserDefaults.standard.stringArray(forKey: aspectLockedAppsKey) ?? []
+        let has = list.contains(bundleID)
+        guard locked != has else { return }
+        if locked { list.append(bundleID) } else { list.removeAll { $0 == bundleID } }
+        UserDefaults.standard.set(list, forKey: aspectLockedAppsKey)
+        Diag.log("aspectLocked app=\(bundleID) → \(locked)")
+    }
+
     /// 读取中心磁吸范围比例（0~1 的小数）；未设置按默认 8%，非法值收敛到 1~20%。
     /// 水平按可见区宽、垂直按可见区高分别计算，窗口中心需同时落在两个范围内才算进入磁吸区。
     static var snapRatio: CGFloat {

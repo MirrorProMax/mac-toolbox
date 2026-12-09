@@ -157,7 +157,8 @@ final class ReopenRealignment {
         let visible = screen.visibleFrame
         // 当前台前调度状态下的模式目标：台前调度关闭 → margin=0 → 宽模式顶到头(x=0)。
         let modeTarget = WindowManager.targetFrame(for: mode, frame: frame, visible: visible,
-                                                   screen: screen, margin: Preferences.effectiveMargin)
+                                                   screen: screen, margin: Preferences.effectiveMargin,
+                                                   bundleID: bundleID)
         // 目标选择（2026-12-08）：记忆帧是「当时台前调度状态」下的绝对宽度，关掉台前调度后
         // 就过时了。当前模式目标比记忆帧更宽（环境变宽松：台前调度关闭 / 换了更大的屏）时
         // 以模式目标为准，窗口应顶到头；没有记忆帧时也直接用模式目标（默认宽模式 = 顶到头）。

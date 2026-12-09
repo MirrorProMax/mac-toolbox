@@ -98,7 +98,8 @@ struct WindowManager {
                                          frame: frame,
                                          visible: visible,
                                          screen: screen,
-                                         margin: margin)
+                                         margin: margin,
+                                         bundleID: bundleID)
             Diag.log("click app=\(bundleID) narrow->wide direct toggle, frame=\(frame) target=\(wideTarget)")
             applyFrame(window, from: frame, to: wideTarget, mode: .wide, bundleID: bundleID)
             return
@@ -109,11 +110,13 @@ struct WindowManager {
                                  frame: frame,
                                  visible: visible,
                                  screen: screen,
-                                 margin: margin)
+                                 margin: margin,
+                                 bundleID: bundleID)
 
         // 判断窗口是否已处于当前模式的布局：
         // 宽模式按“宽度 + 水平居中”判定；窄模式按“宽度命中 + 上下铺满可见区”判定（含等比缩小兜底）。
-        var atTarget = isAtTarget(mode: mode, frame: frame, visible: visible, screen: screen, margin: margin)
+        var atTarget = isAtTarget(mode: mode, frame: frame, visible: visible,
+                                  screen: screen, margin: margin, bundleID: bundleID)
         // 兜底：部分 App（企业微信等）有最小宽度限制，会夹断 AXSize 写入，窗口实际尺寸
         // 永远达不到窄模式目标宽度，`isAtTarget` 的三项判据全部不成立 → 永远判「未摆正」，
         // 每次点击都重复摆正、无法切换回宽模式。这里用「上次写入目标后系统实际呈现的帧」
@@ -144,7 +147,8 @@ struct WindowManager {
                                         frame: frame,
                                         visible: visible,
                                         screen: screen,
-                                        margin: margin)
+                                        margin: margin,
+                                        bundleID: bundleID)
             applyFrame(window, from: frame, to: newTarget, mode: newMode, bundleID: bundleID)
         } else {
             applyFrame(window, from: frame, to: target, mode: mode, bundleID: bundleID)
@@ -177,7 +181,42 @@ struct WindowManager {
 
     /// 计算给定窗口比例模式下应放置的目标矩形。
     /// 关键原则：无论窗口是否可拉伸，最终结果都「居中」到当前屏幕可用区域。
+    ///
+    /// 内容约束窗口（宽高比锁定）额外过一道 `aspectFit`：它们拉不到全宽，目标必须先等比
+    /// 缩放，否则「是否已到位」的判定、激活对齐都会一直追一个根本不可达的宽度。
+    /// - Parameter bundleID: 传入时按该 App 是否已被判定为宽高比锁定，决定是否等比缩放。
     static func targetFrame(for mode: WindowMode,
+                                    frame: CGRect,
+                                    visible: CGRect,
+                                    screen: NSScreen,
+                                    margin: CGFloat,
+                                    bundleID: String? = nil) -> CGRect {
+        let base = baseTargetFrame(for: mode, frame: frame, visible: visible,
+                                   screen: screen, margin: margin)
+        guard let bundleID, Preferences.isAspectLocked(bundleID) else { return base }
+        return aspectFit(from: frame, to: base)
+    }
+
+    /// 内容约束窗口（宽高比锁定，如视频播放器主窗口）的「等比放大」目标。
+    ///
+    /// 这类窗口写非等比尺寸时 App 会把另一轴联动缩放、始终保住自己的宽高比，
+    /// 所以目标尺寸只能从窗口**当前**宽高比等比放大得出。放大到哪停，取决于先碰到哪个天花板：
+    /// - 情形 A（偏方 / 偏窄，如 9:16 竖屏视频）：高度先顶满可见区上下沿 → 停，宽度自然短于目标宽。
+    /// - 情形 B（特别宽，如 21:9）：高度远没顶满 → 宽度到目标宽就停。
+    /// 两种情况是同一条 `min` 的两个分支：`宽 = min(目标宽, 可见高 × 宽高比)`，高再除回来。
+    /// 位置在目标矩形内居中 —— `to` 本身就是居中的布局，所以等价于在可见区内居中。
+    /// - Note: 用 `to.height` 当「可见高」：`baseTargetFrame` 的三种布局里 `to.height` 恒等于可见高。
+    /// - Note: 幂等 —— 传入已经是等比帧时算出的结果就是它自己。
+    static func aspectFit(from frame: CGRect, to target: CGRect) -> CGRect {
+        guard frame.width > 1, frame.height > 1, target.height > 0 else { return target }
+        let aspect = frame.width / frame.height
+        let width = min(target.width, target.height * aspect)
+        let height = width / aspect
+        return centeredFrame(keeping: CGRect(x: 0, y: 0, width: width, height: height), in: target)
+    }
+
+    /// 不考虑「宽高比锁定」的原始目标布局（宽 / 窄两种模式各自的几何）。
+    private static func baseTargetFrame(for mode: WindowMode,
                                     frame: CGRect,
                                     visible: CGRect,
                                     screen: NSScreen,
@@ -236,23 +275,27 @@ struct WindowManager {
                                    frame: CGRect,
                                    visible: CGRect,
                                    screen: NSScreen,
-                                   margin: CGFloat) -> Bool {
+                                   margin: CGFloat,
+                                   bundleID: String? = nil) -> Bool {
         // 竖屏自适应下两种模式的目标布局完全相同，切换模式已无意义：
         // 始终按「未到位」处理，每次触发只把窗口摆正到统一的全宽布局，也不翻转记忆的模式。
         if portraitAdaptiveEnabled(for: screen) { return false }
         switch mode {
         case .wide:
-            let wideTarget = targetFrame(for: .wide, frame: frame, visible: visible, screen: screen, margin: margin)
+            let wideTarget = targetFrame(for: .wide, frame: frame, visible: visible,
+                                         screen: screen, margin: margin, bundleID: bundleID)
             let widthOK = abs(frame.width.rounded() - wideTarget.width.rounded()) <= 1
             let xOK = abs(frame.origin.x.rounded() - wideTarget.origin.x.rounded()) <= 1
             return widthOK && xOK
         case .narrow:
-            let narrowWidth = Preferences.narrowWidth(for: screen)
+            // 宽高比锁定的窗口按等比目标比宽度：目标宽可能被高度顶满压低（情形 A），
+            // 此时「命中 narrowWidth」永远不成立，必须用同一份等比目标判定。
+            let narrowTarget = targetFrame(for: .narrow, frame: frame, visible: visible,
+                                           screen: screen, margin: margin, bundleID: bundleID)
+            let narrowWidth = narrowTarget.width
             // 与布局共用同一个目标帧：宽度命中 + 上下贴合可见区，才算「已摆正」。
             // 手动拉伸过高度时宽度仍对，但 verticalOK 为 false → 视为未到位，
             // 按当前模式复位补齐上下，不翻转到宽模式。
-            let narrowTarget = targetFrame(for: .narrow, frame: frame, visible: visible,
-                                           screen: screen, margin: margin)
             let byWidth = abs(frame.width - narrowWidth) <= 1
             let verticalOK = abs(frame.height - narrowTarget.height) <= 2
                 && abs(frame.origin.y - narrowTarget.origin.y) <= 2
@@ -585,21 +628,29 @@ struct WindowManager {
         // 固定轴的收尾居中自然以 from 为锚，不会再被挪走。
         let axes = resizableAxes(window, frame: from)
         guard axes.horizontal || axes.vertical else { return true }
-        var resolvedTo = to
-        if !axes.horizontal {
-            resolvedTo.origin.x = from.origin.x
-            resolvedTo.size.width = from.size.width
-        }
-        if !axes.vertical {
-            resolvedTo.origin.y = from.origin.y
-            resolvedTo.size.height = from.size.height
+        // 内容约束窗口（宽高比锁定）走等比路径：写非等比尺寸时 App 会把另一轴联动缩放，
+        // 按轴裁剪对它毫无意义（两轴探测都算「可拉伸」，裁了也不生效）。目标直接换成等比
+        // 放大帧——宽度先到目标 / 高度先顶满可见区，先碰到哪个就在哪停（见 `aspectFit`）。
+        // 这次判定用本次探测结论，因此判定出来的第一次写入就是正确的等比帧。
+        var resolvedTo = axes.aspectLocked ? aspectFit(from: from, to: to) : to
+        if !axes.aspectLocked {
+            if !axes.horizontal {
+                resolvedTo.origin.x = from.origin.x
+                resolvedTo.size.width = from.size.width
+            }
+            if !axes.vertical {
+                resolvedTo.origin.y = from.origin.y
+                resolvedTo.size.height = from.size.height
+            }
         }
         Diag.log("resize axes app=\(mode.map { "\($0.rawValue)" } ?? "-") "
-            + "h=\(axes.horizontal) v=\(axes.vertical) from=\(from) target=\(to) resolved=\(resolvedTo)")
-        // 把探测结论缓存给 #01-1：固定宽度窗口的居中毫无意义，而 #01-1 永远不写 AXSize、
-        // 不能自己探测。只在本函数真的探测过时才更新（这是探测的唯一来源）。
+            + "h=\(axes.horizontal) v=\(axes.vertical) aspectLocked=\(axes.aspectLocked) "
+            + "from=\(from) target=\(to) resolved=\(resolvedTo)")
+        // 把探测结论缓存给 #01-1 / #01-3：固定宽度窗口的居中毫无意义、宽高比锁定的窗口
+        // 只能用等比目标。只在本函数真的探测过时才更新（这是探测的唯一来源）。
         if let bundleID {
             Preferences.setHorizontallyFixed(!axes.horizontal, for: bundleID)
+            Preferences.setAspectLocked(axes.aspectLocked, for: bundleID)
         }
         // 裁剪后与当前帧已无实质差别（< 2pt）就不写：固定宽度窗口每次激活都会走到这里，
         // 白白起一次 chaser 只会带来无意义的写入抖动。
@@ -675,6 +726,9 @@ struct WindowManager {
     private struct ResizableAxes {
         let horizontal: Bool
         let vertical: Bool
+        /// 探测到「目标轴一动、另一轴跟着同向动」= 该窗口按宽高比锁定（内容约束窗口）。
+        /// 这类窗口不能硬拉，只能等比放大，见 `aspectFit`。
+        let aspectLocked: Bool
     }
 
     /// 按轴探测窗口能否拉伸（2026-12-08，替代旧 `canResize` 的整窗一刀切）。
@@ -692,11 +746,20 @@ struct WindowManager {
     /// - 窗口还在系统开窗动画里时，动画自己走到探测步长会被误当成「接受拉伸」——所以
     ///   调用方 applyFrame 会先用 `isFrameSettled` 挡住不稳定帧，绝不带着动画探测。
     private static func resizableAxes(_ window: AXUIElement, frame: CGRect) -> ResizableAxes {
-        ResizableAxes(horizontal: probeAxis(window, frame: frame, axis: .horizontal),
-                      vertical: probeAxis(window, frame: frame, axis: .vertical))
+        let horizontal = probeAxis(window, frame: frame, axis: .horizontal)
+        let vertical = probeAxis(window, frame: frame, axis: .vertical)
+        return ResizableAxes(horizontal: horizontal.resizable,
+                             vertical: vertical.resizable,
+                             aspectLocked: horizontal.coupled || vertical.coupled)
     }
 
     private enum ProbeAxis { case horizontal, vertical }
+
+    /// 单轴探测结果：该轴能否拉伸，以及写入时另一轴是否被联动（宽高比锁定的指纹）。
+    private struct ProbeResult {
+        let resizable: Bool
+        let coupled: Bool
+    }
 
     /// 探测步长（pt）。**必须显著大于 1**：AX 上报的窗口帧是整数化后的值，真实尺寸
     /// 740.5 会被报成 741；此时写 ±1pt（742 / 740）回读都能"对上"，因为 740 就是真实宽度。
@@ -705,36 +768,51 @@ struct WindowManager {
     /// 代价：在真正可拉伸的窗口上会有一次 4pt 的宽度 / 高度抖动，只在显式动作路径发生（可接受）。
     private static let probeDelta: CGFloat = 4
 
-    /// 单轴 ±4pt 双向探测。只改目标轴的尺寸，另一轴保持原值；回读只看目标轴的变化。
-    private static func probeAxis(_ window: AXUIElement, frame: CGRect, axis: ProbeAxis) -> Bool {
-        var original = flipY(frame).size
+    /// 单轴 ±4pt 双向探测。只改目标轴的尺寸，另一轴保持原值；回读时同时看两轴：
+    /// 目标轴变了 = 该轴可拉伸；**另一轴也跟着同向变了** = 这个窗口在按宽高比联动缩放
+    /// （内容约束窗口，实测 QuickTime 写 483×955 实得 483×858），交给 `aspectFit` 走等比路径。
+    private static func probeAxis(_ window: AXUIElement, frame: CGRect, axis: ProbeAxis) -> ProbeResult {
+        let original = flipY(frame).size
         for delta in [probeDelta, -probeDelta] {
             var probed = original
             if axis == .horizontal { probed.width += delta } else { probed.height += delta }
-            guard let probeVal = AXValueCreate(.cgSize, &probed) else { return true }
+            guard let probeVal = AXValueCreate(.cgSize, &probed) else {
+                return ProbeResult(resizable: true, coupled: false)
+            }
             guard AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, probeVal) == .success else {
                 // 该方向写入被拒（固定尺寸或被夹断），试另一方向。
                 continue
             }
             let target = axis == .horizontal ? probed.width : probed.height
-            var resizable = false
+            let origin = axis == .horizontal ? original.width : original.height
+            let otherOrigin = axis == .horizontal ? original.height : original.width
+            var result = ProbeResult(resizable: false, coupled: false)
             let deadline = Date().addingTimeInterval(0.12)
             while Date() < deadline {
                 Thread.sleep(forTimeInterval: 0.02)
                 if let current = getFrame(window) {
                     let actual = axis == .horizontal ? current.width : current.height
-                    if abs(actual - target) <= 0.5 { resizable = true; break }
+                    if abs(actual - target) <= 0.5 {
+                        let other = axis == .horizontal ? current.height : current.width
+                        let moved = other - otherOrigin
+                        // 阈值 1.5pt：AX 尺寸整数化误差上界 0.5pt，而普通窗口写宽度时
+                        // 高度纹丝不动。要求同向变化，排除「App 自己顺手改另一轴」的杂音。
+                        result = ProbeResult(resizable: true,
+                                             coupled: abs(moved) > 1.5 && moved * (target - origin) > 0)
+                        break
+                    }
                 }
             }
             // 无论结果都写回原尺寸：清掉探测残留；不可拉伸时写入本就被夹回，无副作用。
-            if let origVal = AXValueCreate(.cgSize, &original) {
+            var restore = original
+            if let origVal = AXValueCreate(.cgSize, &restore) {
                 AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, origVal)
             }
-            if resizable { return true }
+            if result.resizable { return result }
             Diag.log("resize probe \(axis == .horizontal ? "X" : "Y"): \(delta > 0 ? "+" : "-")\(Int(abs(delta)))pt 未生效，试另一方向")
         }
         Diag.log("resize probe \(axis == .horizontal ? "X" : "Y"): ±\(Int(probeDelta))pt 双向均未生效，该轴固定")
-        return false
+        return ProbeResult(resizable: false, coupled: false)
     }
 
     /// 若上一次变换尚未结束，立即把「实际」跳到「目标」并停掉 chaser。
