@@ -22,7 +22,7 @@ struct VolumeSettings: View {
 
                     NumberRow("每次调整幅度", value: $volumeStepPercent,
                               formatter: stepFormatter, unit: "%",
-                              help: "音量键每按一次调整的 DDC 满量程百分比（DDC 最小单位为 1%），默认 5%。")
+                              help: "音量键每按一次调整的 DDC 满量程百分比（DDC 最小单位为 1%），默认 4%。")
                 }.padding(8)
             }
 
