@@ -23,16 +23,16 @@ struct SystemMonitorSettings: View {
     }
 }
 
-/// 开关由 @AppStorage 写入标准域（键不变），这里把四个值镜像到共享 plist，
-/// 四个 helper 每帧读取该文件决定显隐（无需跨进程通知）。
-private func setIndicator(_ kind: IndicatorKind, _ enabled: Bool) {
+/// @AppStorage 写入标准域（键不变），这里把四个开关值与 GPU 平均次数镜像到共享 plist。
+/// helper 每帧读该文件决定显隐；GPU helper 每次采样读次数，无需跨进程通知。
+private func syncBridge(gpuAverage: Int? = nil) {
     let standard = UserDefaults.standard
     var values: [IndicatorKind: Bool] = [:]
     for k in IndicatorKind.allCases {
         values[k] = standard.object(forKey: k.preferenceKey) != nil
             ? standard.bool(forKey: k.preferenceKey) : true
     }
-    StatusBridge.writeAll(values)
+    StatusBridge.writeAll(values, gpuAverage: gpuAverage)
 }
 
 private struct IndicatorToggle: View {
@@ -49,7 +49,7 @@ private struct IndicatorToggle: View {
             get: { enabled },
             set: { newValue in
                 enabled = newValue
-                setIndicator(kind, newValue)
+                syncBridge()
             }
         )).labelsHidden()
     }
@@ -71,6 +71,9 @@ private struct CPUMonitorSettings: View {
 
 // MARK: - #07-2 GPU 占用率
 private struct GPUMonitorSettings: View {
+    // 键与 Preferences.systemMonitorGPUAverageKey 一致；偏好键字面值不动。
+    @AppStorage("systemMonitorGPUAverage") private var average = 3
+
     var body: some View {
         Form {
             HStack {
@@ -78,6 +81,15 @@ private struct GPUMonitorSettings: View {
                 Spacer()
                 IndicatorToggle(kind: .gpu)
             }
+            NumberRow("取最近", value: Binding(
+                get: { average },
+                set: { newValue in
+                    average = newValue
+                    syncBridge(gpuAverage: newValue)
+                }
+            ), formatter: integerFormatter(min: StatusBridge.gpuAverageMin,
+                                           max: StatusBridge.gpuAverageMax),
+               unit: "次", help: "按最近几次采样的平均值显示", fieldWidth: 44)
         }
         .formStyle(.grouped)
     }

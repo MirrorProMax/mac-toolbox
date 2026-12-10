@@ -57,6 +57,12 @@ enum IndicatorKind: String, CaseIterable {
 enum StatusBridge {
     static let settingsKey = "settingsTab.07"
 
+    /// GPU 显示值取最近几次采样的平均。采样约每 0.4s 一次，3 次≈1.2s。
+    static let gpuAverageKey = "systemMonitorGPUAverage"
+    static let gpuAverageDefault = 3
+    static let gpuAverageMin = 1
+    static let gpuAverageMax = 10
+
     /// helper 图标被点击：发给主 App 请求打开 #07 设置面板，object = 指标的 tabIndex。
     static let openSettingsNotification = "com.example.mactoolbox.status.openSettings"
 
@@ -67,15 +73,25 @@ enum StatusBridge {
         NSHomeDirectory() + "/Library/Application Support/MacToolbox/status-visibility.plist"
     }
 
-    /// 主 App 把四个开关值写入共享文件。
-    static func writeAll(_ values: [IndicatorKind: Bool]) {
-        var dict: [String: Bool] = [:]
+    /// 主 App 把四个开关值与 GPU 平均次数写入共享文件。
+    /// 传 nil 时保留文件里已有的次数，首次运行落默认值。
+    static func writeAll(_ values: [IndicatorKind: Bool], gpuAverage: Int? = nil) {
+        var dict: [String: Any] = [:]
         for kind in IndicatorKind.allCases {
             dict[kind.preferenceKey] = values[kind] ?? true
         }
+        let count = gpuAverage ?? gpuAverageCount()
+        dict[gpuAverageKey] = min(max(count, gpuAverageMin), gpuAverageMax)
         let dir = (stateFile as NSString).deletingLastPathComponent
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         (dict as NSDictionary).write(toFile: stateFile, atomically: true)
+    }
+
+    /// helper 读取 GPU 平均次数。文件缺失或值非法时用默认 3 次。
+    static func gpuAverageCount() -> Int {
+        guard let dict = NSDictionary(contentsOfFile: stateFile) as? [String: Any],
+              let raw = dict[gpuAverageKey] as? NSNumber else { return gpuAverageDefault }
+        return min(max(raw.intValue, gpuAverageMin), gpuAverageMax)
     }
 
     /// helper 读取某个开关值。文件不存在（首次运行）时默认显示。

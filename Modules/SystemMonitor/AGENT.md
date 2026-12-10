@@ -12,7 +12,7 @@
   - **#07-2** GPU 占用率（`systemMonitorGPU`，`GPU`）
   - **#07-3** 内存压力（`systemMonitorRAM`，`RAM`）
   - **#07-4** 芯片温度（`systemMonitorTemp`，`TMP`）
-  - 设置面板 `SystemMonitorSettings.swift` 与 #01 / #02 一样用 `TabView` 分四个选项卡（页签 `1. CPU / 2. GPU / 3. 内存 / 4. 温度`，选中页存 `settingsTab.07`），每页只有一个「启用」标签 + 开关。偏好键不含编号，子功能增删不影响已存设置。
+  - 设置面板 `SystemMonitorSettings.swift` 与 #01 / #02 一样用 `TabView` 分四个选项卡（页签 `1. CPU / 2. GPU / 3. 内存 / 4. 温度`，选中页存 `settingsTab.07`），每页只有一个「启用」标签 + 开关，GPU 页另有一行「取最近 N 次」（默认 3，范围 1–10）。偏好键不含编号，子功能增删不影响已存设置。
 
 ## 2. 四个图标 = 四个独立 helper App（核心架构，改动要谨慎）
 
@@ -22,7 +22,7 @@
 - **选择性打包**：`build.sh` 先算 `INCLUDES_STATUS`，仅打包 07 时把 `App/StatusHelperHost.swift` 加入源码、传 `-D INCLUDE_STATUS_HELPERS` 并编译四个 helper。`ToolboxAppDelegate` 里的 helper 调用全部包在 `#if INCLUDE_STATUS_HELPERS` 内；不含 07 时 `IndicatorKind` / `StatusBridge` 不存在，宿主代码必须一起裁掉，否则 `--modules 01` 编译失败。
 - **`autosaveName`**：每个 NSStatusItem 设 `item.autosaveName = kind.bundleID` + 固定 accessibilityIdentifier/label，让系统按名字记住各自位置（否则成为 Item-0/1/2/3，重启后顺序乱、管理器分不清）。
 - **主 App 侧管理**：`App/StatusHelperHost.swift` 负责用 `Process` 拉起/回收四个 helper。**必须用 Process，不能用 `NSWorkspace.openApplication`**——后者启动嵌在主 App bundle 内的 helper 会干扰主 App 生命周期（实测主 App 启动 ~1s 后被系统杀掉）。
-- **开关联动走 plist 文件，不用 App Group**：本机自签名（无 team ID）下 App Group 容器不生效，`UserDefaults(suiteName:)` 静默退回各自标准域，helper 读不到主 App 的值。真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`：`StatusBridge.writeAll()` 写、`StatusBridge.isEnabled()` 读。helper 每帧（30fps）读一次该文件决定 `item.isVisible`，改开关后约 33ms 生效。偏好键字面值不变（铁律）。
+- **开关与 GPU 平均次数联动走 plist 文件，不用 App Group**：本机自签名（无 team ID）下 App Group 容器不生效，`UserDefaults(suiteName:)` 静默退回各自标准域，helper 读不到主 App 的值。真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`：`StatusBridge.writeAll()` 写四个开关 + `systemMonitorGPUAverage`，`StatusBridge.isEnabled()` / `gpuAverageCount()` 读。helper 每帧（30fps）读一次可见性，GPU helper 每次采样读一次次数；偏好键字面值不变（铁律）。
 - **⚠️ 自激循环坑**：`StatusHelperHost` 监听 `UserDefaults.didChangeNotification` 同步 plist；早期版本无条件写 group 域导致 didChange 自激循环、主线程卡死被 watchdog 杀（主 App 启动 ~1s 后消失且无 willTerminate）。现在写文件不触发 didChange，已消除。若以后改回写 UserDefaults，务必幂等（只在不同才写）。
 - **点击 helper 图标**：`HelperClickView` 左/右键都先 `NSWorkspace.launchApplication(withBundleIdentifier:"com.example.mactoolbox.app")` 激活主 App，再发 `DistributedNotification`（name `StatusBridge.openSettingsNotification`，object = tabIndex 字符串）。主 App 在 `ToolboxAppDelegate.statusIconOpenSettings(_:)` 里写 `settingsTab.07` 并弹 #07 设置浮窗。
 - **build.sh 交互**：退出旧实例时按 `pgrep -f "StatusHelper-"` 取 PID 逐个 kill（不按 bundle ID——helper 命令行是二进制路径，含中文「Mac 工具箱」，pkill -f 匹配不稳）。
@@ -33,7 +33,7 @@
 
 - `SystemMetrics` 有 `focus: IndicatorKind?`：主 App 的 shared 采全部；四个独立 helper 各自 `SystemMetrics(focus: kind)` 只采自己那一项（温度 helper 才后台扫温度，其他三个不扫）。CPU/GPU/内存三项合计约 0.054ms/次，0.4s 缓存合并一轮。
 - **CPU**：`host_processor_info(PROCESSOR_CPU_LOAD_INFO)`，所有核的 user+system+nice 之和 / 全部 tick；第一次调用无基准返回 0，靠 `&-` 防溢出。
-- **GPU**：遍历全部 `IOAccelerator` 条目，读 `PerformanceStatistics` 的 `Device Utilization %`（老机型回退 `GPU Activity(%)`），除以 100，取峰值。Apple Silicon 空闲基线约 48–50%（4K 输出更高），压测后十几秒回落——**是真实现象，别改成 IOReport**（其 GPU UT 通道读数恒 0 / 非法，实测不可用）。
+- **GPU**：遍历全部 `IOAccelerator` 条目，读 `PerformanceStatistics` 的 `Device Utilization %`（老机型回退 `GPU Activity(%)`），除以 100，取峰值。Apple Silicon 空闲基线约 48–50%（4K 输出更高），压测后十几秒回落——**是真实现象，别改成 IOReport**（其 GPU UT 通道读数恒 0 / 非法，实测不可用）。显示值再取最近 **N 次**原始读数的平均（默认 N=3，约 1.2s；设置页可在 1–10 次间改），`SystemMetrics.gpuSamples` 保留滑动窗口；次数从共享 plist 读，下轮采样生效，不改 0.4s 采样节奏。
 - **内存**：`host_statistics64` + `sysctl hw.memsize`。环长 B = (active+wired+compressed)/total（≈活动监视器「已用内存」）；尾段 = C − B，C = (total−free−inactive−speculative)/total。颜色取 `sysctl kern.memorystatus_vm_pressure_level`（1/2/4）。free 常年接近 0，**绝不能用 (total−free)/total**（永远 99%）。
 - **温度**（#07-4）：Apple Silicon **无公开温度 API**，走 IOHID 温度传感器——`IOHIDEventSystemClient` 匹配 `PrimaryUsagePage=0xff00 / PrimaryUsage=0x05`，遍历 service 读 `IOHIDServiceClientCopyEvent(type=15)` 的 `IOHIDEventGetFloatValue(field=15<<16)` 取极值。M4 有 40 节点，空闲 31–52°C。公开 SDK 无头文件，用 `@_silgen_name` 声明（`CFRelease` 也要自己声明）。**全扫约 42ms，必须后台队列**：`tempQueue.async` 每秒一次，主线程只读缓存，采集期间沿用上一轮值（用户拍板：发起 1s 不变、延迟数据延续到下一周期）。别改主线程同步读。
 
@@ -49,4 +49,4 @@
 - 不做 tooltip 数值显示（中间只有标签，数值靠环目测）。
 - GPU / 内存 / CPU / 温度阈值（温度 < 60 绿 / 60–80 橙 / > 80 红）都是用户拍板值，不要自行调整。
 - 温度环「彩色弧=最低温、白色尾段到最高温」是用户明确要求，不要改成单一平均温度。
-- 设置面板用户要求极简：每页只有一个「启用」标签 + 开关，不要加说明段 / GroupBox / 阈值文字。
+- 设置面板用户要求极简：每页只有一个「启用」标签 + 开关，不要加说明段 / GroupBox / 阈值文字；GPU 页例外地多一行用户明确要求的「取最近 N 次」输入，仍不要加说明段。

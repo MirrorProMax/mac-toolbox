@@ -14,12 +14,13 @@ macOS 27 把同一 App 的多个菜单栏图标视为一组，⌘ 拖动会一�
 - helper 放在主 App 的 `Contents/Library/LoginItems/StatusHelper-{kind}.app`，由主 App 用 `Process` 拉起 / 回收；四个进程共用一份二进制，靠 bundle ID 尾缀决定画哪个圆环。
 - 开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`，helper 每帧读取决定显隐；本机自签名（无 team ID）下 App Group 容器不生效，不要改回 App Group。
 - 点击图标（左 / 右键）激活主 App，弹出 #07 设置面板并停在对应页签。
-- 设置面板只有四个选项卡，每页一个「启用」开关，开关偏好键为 `systemMonitorCPU` / `systemMonitorGPU` / `systemMonitorRAM` / `systemMonitorTemp`。
+- 设置面板只有四个选项卡，每页一个「启用」开关，开关偏好键为 `systemMonitorCPU` / `systemMonitorGPU` / `systemMonitorRAM` / `systemMonitorTemp`；GPU 页另有「取最近 N 次」输入（默认 3 次，范围 1–10），偏好键 `systemMonitorGPUAverage`，同样镜像到共享 plist。
 
 ## 显示规则
 
 - 圆环长度 = 占用率；颜色 = 压力：绿 < 60%、橙 60–85%、红 > 85%。
 - GPU 阈值更高（橙 70% / 红 90%）：桌面合成本身就常年占用 40–50%，4K 输出下更高。
+- GPU 显示值取最近 N 次原始读数的平均（默认 3 次≈1.2s，设置页可改 1–10 次）；底层仍每 0.4s 采样一次，只平滑显示值。
 - 内存项颜色取系统压力等级（正常 / 警告 / 严重），与环长的占用率是两套口径，可能出现「环快满了但仍是绿色」。
 - 内存环末尾有一段前景色尾段 = 可回收的边缘部分，通常很细。
 - 温度环借用「主弧 + 尾段」结构：彩色主弧 = 最低温（量程 0–100°C），白色尾段从最低温延伸到最高温，一眼能同时看到最冷和最热两个点；颜色按最高温（绿 < 60°C / 橙 60–80°C / 红 > 80°C）。

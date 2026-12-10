@@ -53,6 +53,9 @@ final class SystemMetrics {
     }
 
     private var lastCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
+    /// GPU 保留最近 N 次原始读数求平均（N 由 #07-2 设置页决定，默认 3 次）。
+    /// 每次真实采样约 0.4s 一次，3 次≈1.2s；只影响显示值，不改采样节奏。
+    private var gpuSamples: [Double] = []
     private var cached: Snapshot?
     private var cachedAt = Date.distantPast
     /// 三个图标在同一轮定时器里依次取数，这里合并成一次真实采集。
@@ -251,7 +254,13 @@ final class SystemMetrics {
             }
             service = IOIteratorNext(iterator)
         }
-        return peak
+        // 保留最近 N 次读数求平均，平滑掉单帧尖峰；N 从共享 plist 读，设置页改完下轮采样生效。
+        let window = StatusBridge.gpuAverageCount()
+        gpuSamples.append(peak)
+        if gpuSamples.count > window {
+            gpuSamples.removeFirst(gpuSamples.count - window)
+        }
+        return gpuSamples.reduce(0, +) / Double(gpuSamples.count)
     }
 
     // MARK: - 内存
