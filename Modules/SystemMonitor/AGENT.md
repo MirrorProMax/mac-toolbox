@@ -12,7 +12,7 @@
   - **#07-2** GPU 占用率（`systemMonitorGPU`，`GPU`）
   - **#07-3** 内存压力（`systemMonitorRAM`，`RAM`）
   - **#07-4** 芯片温度（`systemMonitorTemp`，`TMP`）
-  - 设置面板 `SystemMonitorSettings.swift` 用四个带编号的 GroupBox 呈现，每组一个开关；图标 tooltip 也带编号。编号只用于源码 / 文档 / 沟通，UI 主标题仍是 `#07`。偏好键不含编号，子功能增删不影响已存设置。
+  - 设置面板 `SystemMonitorSettings.swift` 与 #01 / #02 一样用 `TabView` 分四个选项卡（页签 `1. CPU / 2. GPU / 3. 内存 / 4. 温度`，选中页存 `settingsTab.07` 持久化），每个选项卡内一个带编号的 GroupBox + 开关；图标 tooltip 也带编号。编号只用于源码 / 文档 / 沟通，UI 主标题仍是 `#07`。偏好键不含编号，子功能增删不影响已存设置。
 - 模块类 `SystemMonitorModule`：`capabilities = [.settings, .statusItem]`（无 menu、无 lifecycle）。
   - **不实现 `statusItemSpec`**，改为实现 `statusItemSpecs`（数组，四个元素）。宿主 `App/ToolboxModule.swift` 的默认实现会把单图标模块的 `statusItemSpec` 包成数组，所以 #01 等旧模块无需改动。
   - 四个 spec 属性都显式标注可选类型（`: SettingsSpec?` 等），否则静默落协议扩展默认 `nil`（根 AGENT.md 第 12 行）。
