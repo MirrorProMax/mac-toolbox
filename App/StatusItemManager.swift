@@ -5,10 +5,15 @@ import AppKit
 /// 模块只声明 StatusItemSpec，不直接持有 NSStatusItem。本类负责创建、配置、
 /// 按开关键显示/移除所有独立图标。这样「模块怎样影响菜单栏」完全由 App 层定义，
 /// 复合模块（图标 + 文件处理等）也只需多声明一项能力。
+///
+/// 一个模块可以声明多个图标（`statusItemSpecs`）：key 用 `code#index` 区分。
+/// 带 `imageProvider` 的图标由宿主的一个定时器统一刷新（#08 的圆环每秒重绘）。
 final class StatusItemManager {
-    private var items: [String: NSStatusItem] = [:]       // key = module.code
-    private var targets: [String: StatusItemTarget] = [:] // 强引用 action target
+    private var items: [String: NSStatusItem] = [:]         // key = "code#index"
+    private var specs: [String: StatusItemSpec] = [:]       // 仅保存已启用的图标，动态刷新用
+    private var targets: [String: StatusItemTarget] = [:]   // 强引用 action target
     private var observers: [NSObjectProtocol] = []
+    private var refreshTimer: Timer?
 
     init() {
         let center = NotificationCenter.default
@@ -22,22 +27,25 @@ final class StatusItemManager {
     func start() {
         let center = NotificationCenter.default
         for module in ModuleRegistry.shared.modules(with: .statusItem) {
-            guard let spec = module.statusItemSpec else { continue }
-            if let note = spec.changeNotification {
+            for spec in module.statusItemSpecs {
+                guard let note = spec.changeNotification else { continue }
                 observers.append(center.addObserver(
                     forName: note, object: nil, queue: .main
-                ) { [weak self] _ in self?.refresh(module) })
+                ) { [weak self] _ in self?.refreshAll() })
             }
-            refresh(module)
         }
+        refreshAll()
     }
 
     func stop() {
-        for (code, item) in items {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        for (_, item) in items {
             NSStatusBar.system.removeStatusItem(item)
-            targets.removeValue(forKey: code)
         }
         items.removeAll()
+        specs.removeAll()
+        targets.removeAll()
         removeObservers()
     }
 
@@ -49,40 +57,56 @@ final class StatusItemManager {
 
     private func refreshAll() {
         for module in ModuleRegistry.shared.modules(with: .statusItem) {
-            refresh(module)
+            // NSStatusBar 把新图标插到已有图标的左侧，所以倒序创建才能让
+            // 屏幕上从左到右的顺序与 statusItemSpecs 的数组顺序一致。
+            for (index, spec) in module.statusItemSpecs.enumerated().reversed() {
+                refresh(module: module, index: index, spec: spec)
+            }
         }
+        syncRefreshTimer()
     }
 
-    private func refresh(_ module: ToolboxModule) {
-        guard let spec = module.statusItemSpec else { return }
+    private func key(_ module: ToolboxModule, _ index: Int) -> String {
+        "\(module.code)#\(index)"
+    }
+
+    private func refresh(module: ToolboxModule, index: Int, spec: StatusItemSpec) {
+        let k = key(module, index)
 
         let enabled: Bool
-        if let key = spec.enabledKey {
-            if UserDefaults.standard.object(forKey: key) == nil {
+        if let enabledKey = spec.enabledKey {
+            if UserDefaults.standard.object(forKey: enabledKey) == nil {
                 enabled = spec.enabledDefault
             } else {
-                enabled = UserDefaults.standard.bool(forKey: key)
+                enabled = UserDefaults.standard.bool(forKey: enabledKey)
             }
         } else {
             enabled = true
         }
 
         if enabled {
-            if items[module.code] == nil {
+            specs[k] = spec
+            if items[k] == nil {
                 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-                configure(item, with: spec, module: module)
-                items[module.code] = item
+                configure(item, with: spec, module: module, key: k)
+                items[k] = item
             }
-        } else if let item = items.removeValue(forKey: module.code) {
-            NSStatusBar.system.removeStatusItem(item)
-            targets.removeValue(forKey: module.code)
+        } else {
+            specs.removeValue(forKey: k)
+            if let item = items.removeValue(forKey: k) {
+                NSStatusBar.system.removeStatusItem(item)
+                targets.removeValue(forKey: k)
+            }
         }
     }
 
-    private func configure(_ item: NSStatusItem, with spec: StatusItemSpec, module: ToolboxModule) {
-        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-        if let image = NSImage(systemSymbolName: spec.symbolName, accessibilityDescription: module.name)?
-            .withSymbolConfiguration(config) {
+    private func configure(_ item: NSStatusItem, with spec: StatusItemSpec,
+                           module: ToolboxModule, key: String) {
+        // 动态图标先画一帧，避免等到第一次定时器触发前出现空白。
+        if let provider = spec.imageProvider, let image = provider(item.button?.effectiveAppearance) {
+            item.button?.image = image
+        } else if let image = NSImage(systemSymbolName: spec.symbolName, accessibilityDescription: module.name)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)) {
             image.isTemplate = true
             item.button?.image = image
         } else {
@@ -91,7 +115,7 @@ final class StatusItemManager {
         item.button?.toolTip = spec.toolTip
 
         let target = StatusItemTarget(spec: spec)
-        targets[module.code] = target
+        targets[key] = target
         item.button?.sendAction(on: [.leftMouseUp])
         item.button?.target = target
         item.button?.action = #selector(StatusItemTarget.performClick)
@@ -107,6 +131,34 @@ final class StatusItemManager {
                                                 object: module.code)
             }
             button.addSubview(view)
+        }
+    }
+
+    // MARK: - 动态图标刷新
+
+    /// 所有已启用、带 imageProvider 的图标共用一个定时器，间隔取最小值。
+    private func syncRefreshTimer() {
+        let intervals = specs.values.compactMap { $0.imageProvider != nil ? $0.refreshInterval : nil }
+        guard let interval = intervals.min() else {
+            refreshTimer?.invalidate()
+            refreshTimer = nil
+            return
+        }
+        if let timer = refreshTimer, abs(timer.timeInterval - interval) < 0.001 { return }
+        refreshTimer?.invalidate()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            self?.tickDynamic()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        refreshTimer = timer
+    }
+
+    private func tickDynamic() {
+        for (k, spec) in specs {
+            guard let provider = spec.imageProvider,
+                  let item = items[k],
+                  let image = provider(item.button?.effectiveAppearance) else { continue }
+            item.button?.image = image
         }
     }
 }

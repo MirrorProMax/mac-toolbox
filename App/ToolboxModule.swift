@@ -35,18 +35,30 @@ struct StatusItemSpec {
     let enabledDefault: Bool
     /// 开关变化通知，宿主监听后即时刷新图标。
     let changeNotification: Notification.Name?
+    /// 动态图标提供者：非 nil 时宿主按 refreshInterval 定时调用它更新图标图像
+    /// （#08 的圆环每秒重绘用它）。参数是菜单栏按钮的 effectiveAppearance——
+    /// 菜单栏可能在系统浅色模式下因深色壁纸自动变暗，与 NSApp 外观不一致，
+    /// 必须用按钮自己的外观来选前景色。返回 nil 表示本轮保持原图。
+    let imageProvider: ((NSAppearance?) -> NSImage?)?
+    /// 动态刷新间隔（秒）。仅在 imageProvider 非 nil 时生效；
+    /// 同一个模块的多个动态图标共用宿主的一个定时器，取其中最小间隔。
+    let refreshInterval: TimeInterval
     /// 左键点击图标执行的功能。
     let onClick: () -> Void
 
     init(symbolName: String, toolTip: String,
          enabledKey: String? = nil, enabledDefault: Bool = true,
          changeNotification: Notification.Name? = nil,
+         imageProvider: ((NSAppearance?) -> NSImage?)? = nil,
+         refreshInterval: TimeInterval = 1.0,
          onClick: @escaping () -> Void) {
         self.symbolName = symbolName
         self.toolTip = toolTip
         self.enabledKey = enabledKey
         self.enabledDefault = enabledDefault
         self.changeNotification = changeNotification
+        self.imageProvider = imageProvider
+        self.refreshInterval = refreshInterval
         self.onClick = onClick
     }
 }
@@ -95,6 +107,9 @@ protocol ToolboxModule: AnyObject {
     var settingsSpec: SettingsSpec? { get }
     var fileHandlingSpec: FileHandlingSpec? { get }
     var statusItemSpec: StatusItemSpec? { get }
+    /// 一个模块声明多个独立图标（#08 的 CPU / GPU / 内存三连）。默认把
+    /// `statusItemSpec` 包成单元素数组，因此单图标模块（#01）只需实现旧字段。
+    var statusItemSpecs: [StatusItemSpec] { get }
     var browserExtensionSpec: BrowserExtensionSpec? { get }
     var lifecycleSpec: LifecycleSpec? { get }
 }
@@ -107,6 +122,8 @@ extension ToolboxModule {
     var settingsSpec: SettingsSpec? { nil }
     var fileHandlingSpec: FileHandlingSpec? { nil }
     var statusItemSpec: StatusItemSpec? { nil }
+    /// 默认实现：旧的单图标字段包成数组。模块只有实现 `statusItemSpecs` 时才走多图标。
+    var statusItemSpecs: [StatusItemSpec] { statusItemSpec.map { [$0] } ?? [] }
     var browserExtensionSpec: BrowserExtensionSpec? { nil }
     var lifecycleSpec: LifecycleSpec? { nil }
 }
