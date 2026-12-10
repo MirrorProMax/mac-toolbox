@@ -6,9 +6,15 @@
 
 - `manifest.json`：`code = "07"`、`name = "系统监控"`、`symbol = "gauge.medium"`、`kind = "feature"`、`moduleClass = "SystemMonitorModule"`。
 - 源文件：`SystemMonitorModule.swift`（模块类 + 四个 `StatusItemSpec`）、`SystemMetrics.swift`（四项采集）、`RingIcon.swift`（圆环绘制）、`SystemMonitorSettings.swift`（设置面板）。
-- 编号 #07 曾属于 HomePodConnect（2026-12-04 移除），2026-12-10 用户决定**复用**给本模块（推翻「主编号不复用」旧约定）。子功能 #07-1/2/3/4 只在源码与文档区分，UI 只显示 `#07`。
+- 编号 #07 曾属于 HomePodConnect（2026-12-04 移除），2026-12-10 用户决定**复用**给本模块（推翻「主编号不复用」旧约定）。
+- **四个子功能**（2026-12-11 用户要求正式拆分，便于按 `#07-N` 沟通，编号 = `statusItemSpecs` 数组顺序 = 菜单栏从左到右顺序）：
+  - **#07-1** CPU 占用率（偏好键 `systemMonitorCPU`，图标标签 `CPU`）
+  - **#07-2** GPU 占用率（`systemMonitorGPU`，`GPU`）
+  - **#07-3** 内存压力（`systemMonitorRAM`，`RAM`）
+  - **#07-4** 芯片温度（`systemMonitorTemp`，`TMP`）
+  - 设置面板 `SystemMonitorSettings.swift` 用四个带编号的 GroupBox 呈现，每组一个开关；图标 tooltip 也带编号。编号只用于源码 / 文档 / 沟通，UI 主标题仍是 `#07`。偏好键不含编号，子功能增删不影响已存设置。
 - 模块类 `SystemMonitorModule`：`capabilities = [.settings, .statusItem]`（无 menu、无 lifecycle）。
-  - **不实现 `statusItemSpec`**，改为实现 `statusItemSpecs`（数组，三个元素）。宿主 `App/ToolboxModule.swift` 的默认实现会把单图标模块的 `statusItemSpec` 包成数组，所以 #01 等旧模块无需改动。
+  - **不实现 `statusItemSpec`**，改为实现 `statusItemSpecs`（数组，四个元素）。宿主 `App/ToolboxModule.swift` 的默认实现会把单图标模块的 `statusItemSpec` 包成数组，所以 #01 等旧模块无需改动。
   - 四个 spec 属性都显式标注可选类型（`: SettingsSpec?` 等），否则静默落协议扩展默认 `nil`（根 AGENT.md 第 12 行）。
 - 四个图标的 key：`Preferences.systemMonitorCPUKey/GPUKey/RAMKey/TempKey`，默认值全部 `true`（默认全开）。默认值常量在 `Preferences.swift`。
 

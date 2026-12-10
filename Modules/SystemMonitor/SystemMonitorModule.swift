@@ -19,10 +19,12 @@ final class SystemMonitorModule: ToolboxModule {
 
     let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(SystemMonitorSettings()) }
 
+    /// 数组顺序 = 菜单栏从左到右顺序 = 子编号顺序，宿主倒序创建以保证显示顺序。
     lazy var statusItemSpecs: [StatusItemSpec] = [
+        // #07-1 CPU 占用率
         StatusItemSpec(
             symbolName: "cpu",
-            toolTip: "CPU 占用率",
+            toolTip: "#07-1 CPU 占用率",
             enabledKey: Preferences.systemMonitorCPUKey,
             enabledDefault: Preferences.systemMonitorCPUDefault,
             imageProvider: { appearance in
@@ -38,9 +40,10 @@ final class SystemMonitorModule: ToolboxModule {
             refreshInterval: 1.0 / 30,
             onClick: { SystemMonitorModule.openSettings() }
         ),
+        // #07-2 GPU 占用率
         StatusItemSpec(
             symbolName: "cpu",
-            toolTip: "GPU 占用率",
+            toolTip: "#07-2 GPU 占用率",
             enabledKey: Preferences.systemMonitorGPUKey,
             enabledDefault: Preferences.systemMonitorGPUDefault,
             imageProvider: { appearance in
@@ -56,9 +59,10 @@ final class SystemMonitorModule: ToolboxModule {
             refreshInterval: 1.0 / 30,
             onClick: { SystemMonitorModule.openSettings() }
         ),
+        // #07-3 内存压力
         StatusItemSpec(
             symbolName: "memorychip",
-            toolTip: "内存压力",
+            toolTip: "#07-3 内存压力",
             enabledKey: Preferences.systemMonitorRAMKey,
             enabledDefault: Preferences.systemMonitorRAMDefault,
             imageProvider: { appearance in
@@ -74,9 +78,10 @@ final class SystemMonitorModule: ToolboxModule {
             refreshInterval: 1.0 / 30,
             onClick: { SystemMonitorModule.openSettings() }
         ),
+        // #07-4 芯片温度
         StatusItemSpec(
             symbolName: "thermometer",
-            toolTip: "芯片温度（彩色＝最低温，白色尾段到最高温）",
+            toolTip: "#07-4 芯片温度（彩色＝最低温，白色尾段到最高温）",
             enabledKey: Preferences.systemMonitorTempKey,
             enabledDefault: Preferences.systemMonitorTempDefault,
             imageProvider: { appearance in
