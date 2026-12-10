@@ -39,7 +39,7 @@ enum Preferences {
     /// #07-2 GPU 占用率图标。
     static let systemMonitorGPUKey = "systemMonitorGPU"
     static let systemMonitorGPUDefault = true
-    /// #07-2 GPU 显示值取最近几次采样的平均（采样约每 0.4s 一次，3 次≈1.2s）。
+    /// #07-2 GPU 显示值取最近几次采样的平均（GPU 每秒采样一次，3 次≈3 秒）。
     static let systemMonitorGPUAverageKey = "systemMonitorGPUAverage"
     static let systemMonitorGPUAverageDefault = 3
     /// #07-3 内存压力图标。

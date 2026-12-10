@@ -57,7 +57,7 @@ enum IndicatorKind: String, CaseIterable {
 enum StatusBridge {
     static let settingsKey = "settingsTab.07"
 
-    /// GPU 显示值取最近几次采样的平均。采样约每 0.4s 一次，3 次≈1.2s。
+    /// GPU 显示值取最近几次采样的平均。GPU 每秒采样一次，3 次≈3 秒。
     static let gpuAverageKey = "systemMonitorGPUAverage"
     static let gpuAverageDefault = 3
     static let gpuAverageMin = 1

@@ -26,14 +26,14 @@
 - **⚠️ 自激循环坑**：`StatusHelperHost` 监听 `UserDefaults.didChangeNotification` 同步 plist；早期版本无条件写 group 域导致 didChange 自激循环、主线程卡死被 watchdog 杀（主 App 启动 ~1s 后消失且无 willTerminate）。现在写文件不触发 didChange，已消除。若以后改回写 UserDefaults，务必幂等（只在不同才写）。
 - **点击 helper 图标**：`HelperClickView` 左/右键都先 `NSWorkspace.launchApplication(withBundleIdentifier:"com.example.mactoolbox.app")` 激活主 App，再发 `DistributedNotification`（name `StatusBridge.openSettingsNotification`，object = tabIndex 字符串）。主 App 在 `ToolboxAppDelegate.statusIconOpenSettings(_:)` 里写 `settingsTab.07` 并弹 #07 设置浮窗。
 - **build.sh 交互**：退出旧实例时按 `pgrep -f "StatusHelper-"` 取 PID 逐个 kill（不按 bundle ID——helper 命令行是二进制路径，含中文「Mac 工具箱」，pkill -f 匹配不稳）。
-- **呈现层插值动画**：`SystemMetrics.displaySnapshot()` 在底层 `snapshot()` 之上做指数平滑（`displayTau = 0.15s`，约 0.45s 收敛），helper 的圆环以 30fps 调它而非 `snapshot()`。**底层采样节奏不变**。压力等级离散不插值。休眠回来 dt 限幅 0.5s。
+- **呈现层插值动画**：`SystemMetrics.displaySnapshot()` 在底层 `snapshot()` 之上做指数平滑（`displayTau = 0.15s`，约 0.45s 收敛），helper 的圆环以 30fps 调它而非 `snapshot()`。**底层节奏：GPU 每秒采样，每次采样后约 0.45s 贴合（用户表述「1.4 秒完成」）；CPU / 内存 0.4s 去抖；温度每秒后台采。**压力等级离散不插值。休眠回来 dt 限幅 0.5s。
 - **⚠️ 前景色**用按钮 `effectiveAppearance`（`RingIcon.foreground(for:)`），不用 `NSApp.effectiveAppearance`：浅色模式 + 深色壁纸时菜单栏变暗，用 labelColor 会画黑字导致隐形。
 
 ## 3. 采集口径（`SystemMetrics.swift`）
 
-- `SystemMetrics` 有 `focus: IndicatorKind?`：主 App 的 shared 采全部；四个独立 helper 各自 `SystemMetrics(focus: kind)` 只采自己那一项（温度 helper 才后台扫温度，其他三个不扫）。CPU/GPU/内存三项合计约 0.054ms/次，0.4s 缓存合并一轮。
+- `SystemMetrics` 有 `focus: IndicatorKind?`：主 App 的 shared 采全部；四个独立 helper 各自 `SystemMetrics(focus: kind)` 只采自己那一项（温度 helper 才后台扫温度，其他三个不扫）。CPU / 内存用 0.4s 去抖窗口；**GPU 单独用 `gpuCacheWindow = 1.0` 每秒真实采样一次**，与 3 次平均池配合成 3 秒窗口。
 - **CPU**：`host_processor_info(PROCESSOR_CPU_LOAD_INFO)`，所有核的 user+system+nice 之和 / 全部 tick；第一次调用无基准返回 0，靠 `&-` 防溢出。
-- **GPU**：遍历全部 `IOAccelerator` 条目，读 `PerformanceStatistics` 的 `Device Utilization %`（老机型回退 `GPU Activity(%)`），除以 100，取峰值。Apple Silicon 空闲基线约 48–50%（4K 输出更高），压测后十几秒回落——**是真实现象，别改成 IOReport**（其 GPU UT 通道读数恒 0 / 非法，实测不可用）。显示值再取最近 **N 次**原始读数的平均（默认 N=3，约 1.2s；设置页可在 1–10 次间改），`SystemMetrics.gpuSamples` 保留滑动窗口；次数从共享 plist 读，下轮采样生效，不改 0.4s 采样节奏。
+- **GPU**：遍历全部 `IOAccelerator` 条目，读 `PerformanceStatistics` 的 `Device Utilization %`（老机型回退 `GPU Activity(%)`），除以 100，取峰值。Apple Silicon 空闲基线约 48–50%（4K 输出更高），压测后十几秒回落——**是真实现象，别改成 IOReport**（其 GPU UT 通道读数恒 0 / 非法，实测不可用）。显示值再取最近 **N 次**原始读数的平均（默认 N=3，即最近 3 秒；设置页可在 1–10 次间改），`SystemMetrics.gpuSamples` 保留滑动窗口；第 3 次起是完整 3 秒滚动平均，前两次按已有样本显示、不让图标空着。次数从共享 plist 读，下轮采样生效。
 - **内存**：`host_statistics64` + `sysctl hw.memsize`。环长 B = (active+wired+compressed)/total（≈活动监视器「已用内存」）；尾段 = C − B，C = (total−free−inactive−speculative)/total。颜色取 `sysctl kern.memorystatus_vm_pressure_level`（1/2/4）。free 常年接近 0，**绝不能用 (total−free)/total**（永远 99%）。
 - **温度**（#07-4）：Apple Silicon **无公开温度 API**，走 IOHID 温度传感器——`IOHIDEventSystemClient` 匹配 `PrimaryUsagePage=0xff00 / PrimaryUsage=0x05`，遍历 service 读 `IOHIDServiceClientCopyEvent(type=15)` 的 `IOHIDEventGetFloatValue(field=15<<16)` 取极值。M4 有 40 节点，空闲 31–52°C。公开 SDK 无头文件，用 `@_silgen_name` 声明（`CFRelease` 也要自己声明）。**全扫约 42ms，必须后台队列**：`tempQueue.async` 每秒一次，主线程只读缓存，采集期间沿用上一轮值（用户拍板：发起 1s 不变、延迟数据延续到下一周期）。别改主线程同步读。
 

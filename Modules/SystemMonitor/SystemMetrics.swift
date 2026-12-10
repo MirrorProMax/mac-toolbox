@@ -54,17 +54,19 @@ final class SystemMetrics {
 
     private var lastCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
     /// GPU 保留最近 N 次原始读数求平均（N 由 #07-2 设置页决定，默认 3 次）。
-    /// 每次真实采样约 0.4s 一次，3 次≈1.2s；只影响显示值，不改采样节奏。
+    /// GPU 每秒采样一次，3 次就是最近 3 秒；只影响显示值，不改采样节奏。
     private var gpuSamples: [Double] = []
     private var cached: Snapshot?
     private var cachedAt = Date.distantPast
-    /// 三个图标在同一轮定时器里依次取数，这里合并成一次真实采集。
+    /// CPU / 内存的合并窗口；helper 拆分后每个进程只采自己那一项，这里只做本实例内的去抖。
     private let cacheWindow: TimeInterval = 0.4
+    /// GPU 单独每秒采样一次：3 次平均 = 最近 3 秒，凑够后滚动。
+    private let gpuCacheWindow: TimeInterval = 1.0
 
     // MARK: - 呈现层平滑（插值动画）
     //
-    // 底层采样节奏完全不变（snapshot 的 0.4s 缓存 + 温度 1s 后台采集）。
-    // 这里只让「呈现值」逐帧逼近「实际值」，把每秒一次的硬跳变成平滑过渡。
+    // 底层节奏：GPU 每秒、温度每秒（后台）、CPU / 内存 0.4s 去抖。
+    // 这里只让「呈现值」逐帧逼近「实际值」，每次采样后约 0.45s 贴合，不新增采样。
     private struct DisplayState {
         var cpu = 0.0
         var gpu = 0.0
@@ -88,11 +90,12 @@ final class SystemMetrics {
     private let tempInterval: TimeInterval = 1.0
 
 
-    /// 取一次快照。0.4 秒内重复调用返回缓存，避免几个图标各采一次。
-    /// 温度只读后台采集好的缓存（不阻塞），并按需发起下一轮后台采集。
+    /// 取一次快照。GPU 每秒刷新，CPU / 内存 0.4s 去抖；温度只读后台缓存（不阻塞）。
     func snapshot() -> Snapshot {
         if focus == nil || focus == .temp { requestTemperatureIfNeeded() }
-        if let cached, Date().timeIntervalSince(cachedAt) < cacheWindow { return cached }
+        let now = Date()
+        let window = (focus == .gpu) ? gpuCacheWindow : cacheWindow
+        if let cached, now.timeIntervalSince(cachedAt) < window { return cached }
         // focus 只采自己那一项：helper 拆分后每个进程只画一个圆环，不浪费别的指标。
         let memory: (used: Double, total: Double) = (focus == nil || focus == .ram)
             ? sampleMemory() : (used: 0, total: 0)
@@ -104,7 +107,7 @@ final class SystemMetrics {
                                 tempMin: tempMin,
                                 tempMax: tempMax)
         cached = snapshot
-        cachedAt = Date()
+        cachedAt = now
         return snapshot
     }
 
