@@ -28,7 +28,7 @@
   - `Modules/SafariImageSaver/`（#05）— Safari Option+点击保存图片扩展
   - `Modules/EjectLock/`（#06）— 推出键锁屏（长按 K380 等外接键盘推出键锁屏，自带独立 HID 监听）
   - ~~`Modules/HomePodConnect/`（#07）~~ 已移除（2026-12-04）：AirPlay 设备只在投音活跃时出现在 CoreAudio 列表，HomePod 空闲时程序化切换无解。**编号不复用**
-  - `Modules/SystemMonitor/`（#08）— 系统监控：菜单栏三个圆环图标显示 CPU 占用 / GPU 占用 / 内存压力，各自独立开关。一个模块多图标走 `statusItemSpecs` 数组契约，动态圆环由宿主单 Timer 统一刷新。
+  - `Modules/SystemMonitor/`（#08）— 系统监控：菜单栏四个圆环图标显示 CPU 占用 / GPU 占用 / 内存压力 / 芯片温度，各自独立开关。一个模块多图标走 `statusItemSpecs` 数组契约，动态圆环由宿主单 Timer 统一刷新；温度走 IOHID 私有接口在后台队列采样（全扫约 42ms，不阻塞主线程）。
 
 ## 2. 脱敏红线（必须遵守）
 

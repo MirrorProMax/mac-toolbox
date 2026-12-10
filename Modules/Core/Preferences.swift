@@ -42,6 +42,9 @@ enum Preferences {
     /// #08-3 内存压力图标。
     static let systemMonitorRAMKey = "systemMonitorRAM"
     static let systemMonitorRAMDefault = true
+    /// #08-4 芯片温度图标（最高温 / 最低温）。
+    static let systemMonitorTempKey = "systemMonitorTemp"
+    static let systemMonitorTempDefault = true
     // MARK: 接入 Home Assistant（#02-3）
     /// #02-3 接入 Home Assistant 总开关：决定 MQTT 桥、Discovery 注册与命令监听是否运行。
     static let haEnabledKey = "haDisplayEnabled"

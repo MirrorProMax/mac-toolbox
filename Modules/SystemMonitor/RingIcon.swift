@@ -100,6 +100,13 @@ enum RingIcon {
         return .systemGreen
     }
 
+    /// 温度按绝对摄氏度着色：< 60 绿、< 80 橙、否则红（用户拍板阈值）。
+    static func color(forTemperature celsius: Double) -> NSColor {
+        if celsius >= 80 { return .systemRed }
+        if celsius >= 60 { return .systemOrange }
+        return .systemGreen
+    }
+
     /// 内存按系统压力等级着色（1 正常 / 2 警告 / 4 严重）。
     static func color(forPressure level: Int) -> NSColor {
         switch level {

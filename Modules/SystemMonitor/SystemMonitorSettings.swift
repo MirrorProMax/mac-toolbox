@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// #08 系统监控的设置面板：三个图标各自一个开关。
+/// #08 系统监控的设置面板：四个图标各自一个开关。
 struct SystemMonitorSettings: View {
     @AppStorage(Preferences.systemMonitorCPUKey) private var cpu = Preferences.systemMonitorCPUDefault
     @AppStorage(Preferences.systemMonitorGPUKey) private var gpu = Preferences.systemMonitorGPUDefault
     @AppStorage(Preferences.systemMonitorRAMKey) private var ram = Preferences.systemMonitorRAMDefault
+    @AppStorage(Preferences.systemMonitorTempKey) private var temp = Preferences.systemMonitorTempDefault
 
     var body: some View {
         Form {
@@ -15,6 +16,8 @@ struct SystemMonitorSettings: View {
                     .help("菜单栏显示圆环图标，长度表示 GPU 设备利用率。")
                 Toggle("内存压力", isOn: $ram)
                     .help("菜单栏显示圆环图标：长度表示内存占用率，颜色表示系统压力等级。")
+                Toggle("芯片温度", isOn: $temp)
+                    .help("彩色弧到最低温，白色尾段延伸到最高温；颜色按最高温（< 60°C 绿 / 60–80°C 橙 / > 80°C 红）。")
             }
 
             Section("说明") {
@@ -26,7 +29,7 @@ struct SystemMonitorSettings: View {
                      + "所以可能出现「环已接近满、颜色仍是绿」——这是正常的，说明内存压力不大。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("每秒采样一次，三项合计约 0.05ms，开销可忽略。")
+                Text("温度在后台采样（每秒发起一次，全扫约 42ms，不阻塞界面）；CPU/GPU/内存合计约 0.05ms。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

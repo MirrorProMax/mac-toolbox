@@ -1,11 +1,32 @@
 import Foundation
 import IOKit
 
-/// #08 系统监控的三项采集。
+// Apple Silicon 的温度没有公开 API，走 IOHID 温度传感器（AppleVendor / TemperatureSensor）。
+// 这套符号在公开 SDK 里没有头文件，用 @_silgen_name 直接声明；用法与业界工具一致，只读、无需授权。
+@_silgen_name("IOHIDEventSystemClientCreate")
+private func iohidCreate(_ allocator: CFAllocator?) -> UnsafeMutableRawPointer?
+@_silgen_name("IOHIDEventSystemClientSetMatching")
+private func iohidSetMatching(_ client: UnsafeMutableRawPointer?, _ matching: CFDictionary) -> Void
+@_silgen_name("IOHIDEventSystemClientCopyServices")
+private func iohidCopyServices(_ client: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+@_silgen_name("CFArrayGetCount")
+private func cfArrayCount(_ array: UnsafeMutableRawPointer?) -> CFIndex
+@_silgen_name("CFArrayGetValueAtIndex")
+private func cfArrayValue(_ array: UnsafeMutableRawPointer?, _ index: CFIndex) -> UnsafeRawPointer?
+@_silgen_name("IOHIDServiceClientCopyEvent")
+private func iohidCopyEvent(_ service: UnsafeRawPointer?, _ type: Int64,
+                            _ options: UInt32, _ timestamp: Int64) -> UnsafeMutableRawPointer?
+@_silgen_name("IOHIDEventGetFloatValue")
+private func iohidGetFloat(_ event: UnsafeMutableRawPointer?, _ field: UInt32) -> Double
+@_silgen_name("CFRelease")
+private func cfRelease(_ object: UnsafeRawPointer?) -> Void
+
+/// #08 系统监控的四项采集。
 ///
-/// 全部是轻量系统调用（实测合计约 0.054ms/次）：CPU 读 mach 的 CPU tick 差值、
-/// GPU 读 IOAccelerator 的 `PerformanceStatistics`、内存读 `host_statistics64`。
-/// 不需要 root，也不需要辅助功能授权。
+/// CPU 读 mach tick 差值、GPU 读 IOAccelerator `PerformanceStatistics`、内存读
+/// `host_statistics64`——三项都是轻量系统调用（合计约 0.054ms/次）。
+/// 温度走 IOHID 传感器，全扫 40 个节点约 42ms，放到后台队列采集、主线程只读缓存，
+/// 避免阻塞菜单栏刷新。全部不需要 root，也不需要辅助功能授权。
 final class SystemMetrics {
     static let shared = SystemMetrics()
 
@@ -20,6 +41,10 @@ final class SystemMetrics {
         let memoryTotal: Double
         /// 系统内存压力等级：1 正常 / 2 警告 / 4 严重。
         let memoryPressure: Int
+        /// 芯片最低温（摄氏度），全传感器中的最小值；读不到时为 0。
+        let tempMin: Double
+        /// 芯片最高温（摄氏度），全传感器中的最大值；读不到时为 0。
+        let tempMax: Double
     }
 
     private var lastCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
@@ -28,20 +53,77 @@ final class SystemMetrics {
     /// 三个图标在同一轮定时器里依次取数，这里合并成一次真实采集。
     private let cacheWindow: TimeInterval = 0.4
 
+    // 温度单独在后台队列采集：全扫 40 节点约 42ms，不能占主线程。
+    private let tempQueue = DispatchQueue(label: "toolbox.temp", qos: .utility)
+    private var tempMin = 0.0
+    private var tempMax = 0.0
+    private var tempLoading = false
+    private var lastTempRequest = Date.distantPast
+    /// 温度采集间隔：与图标刷新同为 1s；上一轮读数在下一轮完成前持续呈现。
+    private let tempInterval: TimeInterval = 1.0
+
     private init() {}
 
-    /// 取一次快照。0.4 秒内重复调用返回缓存，避免三个图标各采一次。
+    /// 取一次快照。0.4 秒内重复调用返回缓存，避免几个图标各采一次。
+    /// 温度只读后台采集好的缓存（不阻塞），并按需发起下一轮后台采集。
     func snapshot() -> Snapshot {
+        requestTemperatureIfNeeded()
         if let cached, Date().timeIntervalSince(cachedAt) < cacheWindow { return cached }
         let memory = sampleMemory()
         let snapshot = Snapshot(cpu: sampleCPU(),
                                 gpu: sampleGPU(),
                                 memoryUsed: memory.used,
                                 memoryTotal: memory.total,
-                                memoryPressure: samplePressure())
+                                memoryPressure: samplePressure(),
+                                tempMin: tempMin,
+                                tempMax: tempMax)
         cached = snapshot
         cachedAt = Date()
         return snapshot
+    }
+
+    // MARK: - 温度调度（后台采集，主线程只读缓存）
+
+    /// 每秒最多发起一次后台温度采集；采集期间沿用上一轮读数。
+    private func requestTemperatureIfNeeded() {
+        let now = Date()
+        guard !tempLoading, now.timeIntervalSince(lastTempRequest) >= tempInterval else { return }
+        lastTempRequest = now
+        tempLoading = true
+        tempQueue.async { [weak self] in
+            guard let self else { return }
+            let (lo, hi) = self.sampleTemperature()
+            self.tempMin = lo
+            self.tempMax = hi
+            self.tempLoading = false
+        }
+    }
+
+    /// 全扫 IOHID 温度传感器取极值。约 42ms，只在后台队列调用。
+    private func sampleTemperature() -> (min: Double, max: Double) {
+        guard let client = iohidCreate(nil) else { return (0, 0) }
+        defer { cfRelease(client) }
+        let page: Int32 = 0xff00       // kHIDPage_AppleVendor
+        let usage: Int32 = 0x05        // kHIDUsage_AppleVendor_TemperatureSensor
+        let matching: CFDictionary = [
+            "PrimaryUsagePage" as CFString: NSNumber(value: page),
+            "PrimaryUsage" as CFString: NSNumber(value: usage),
+        ] as CFDictionary
+        iohidSetMatching(client, matching)
+        guard let services = iohidCopyServices(client) else { return (0, 0) }
+        defer { cfRelease(services) }
+
+        var low = Double.infinity
+        var high = 0.0
+        for index in 0..<cfArrayCount(services) {
+            guard let service = cfArrayValue(services, index) else { continue }
+            guard let event = iohidCopyEvent(service, 15, 0, 0) else { continue }
+            // kIOHIDEventTypeTemperature = 15；字段 base = type << 16。
+            let value = iohidGetFloat(event, UInt32(15 << 16))
+            cfRelease(event)
+            if value > 0 { low = min(low, value); high = max(high, value) }
+        }
+        return low.isFinite ? (low, high) : (0, 0)
     }
 
     // MARK: - CPU
