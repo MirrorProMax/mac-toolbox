@@ -7,7 +7,7 @@ import AppKit
 /// 复合模块（图标 + 文件处理等）也只需多声明一项能力。
 ///
 /// 一个模块可以声明多个图标（`statusItemSpecs`）：key 用 `code#index` 区分。
-/// 带 `imageProvider` 的图标由宿主的一个定时器统一刷新（#08 的圆环每秒重绘）。
+/// 带 `imageProvider` 的图标由宿主的一个定时器统一刷新（#07 的圆环以 30fps 重绘做插值动画）。
 final class StatusItemManager {
     private var items: [String: NSStatusItem] = [:]         // key = "code#index"
     private var specs: [String: StatusItemSpec] = [:]       // 仅保存已启用的图标，动态刷新用

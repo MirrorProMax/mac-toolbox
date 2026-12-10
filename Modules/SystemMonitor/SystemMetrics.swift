@@ -21,7 +21,7 @@ private func iohidGetFloat(_ event: UnsafeMutableRawPointer?, _ field: UInt32) -
 @_silgen_name("CFRelease")
 private func cfRelease(_ object: UnsafeRawPointer?) -> Void
 
-/// #08 系统监控的四项采集。
+/// #07 系统监控的四项采集。
 ///
 /// CPU 读 mach tick 差值、GPU 读 IOAccelerator `PerformanceStatistics`、内存读
 /// `host_statistics64`——三项都是轻量系统调用（合计约 0.054ms/次）。
@@ -53,6 +53,23 @@ final class SystemMetrics {
     /// 三个图标在同一轮定时器里依次取数，这里合并成一次真实采集。
     private let cacheWindow: TimeInterval = 0.4
 
+    // MARK: - 呈现层平滑（插值动画）
+    //
+    // 底层采样节奏完全不变（snapshot 的 0.4s 缓存 + 温度 1s 后台采集）。
+    // 这里只让「呈现值」逐帧逼近「实际值」，把每秒一次的硬跳变成平滑过渡。
+    private struct DisplayState {
+        var cpu = 0.0
+        var gpu = 0.0
+        var memoryUsed = 0.0
+        var memoryTotal = 0.0
+        var tempMin = 0.0
+        var tempMax = 0.0
+    }
+    private var displayed: DisplayState?
+    private var lastDisplayAt = Date.distantPast
+    /// 指数平滑时间常数（秒）：约 3τ≈0.45s 收敛到 95%。只作用于呈现层，不改采样频率。
+    private let displayTau: TimeInterval = 0.15
+
     // 温度单独在后台队列采集：全扫 40 节点约 42ms，不能占主线程。
     private let tempQueue = DispatchQueue(label: "toolbox.temp", qos: .utility)
     private var tempMin = 0.0
@@ -80,6 +97,38 @@ final class SystemMetrics {
         cached = snapshot
         cachedAt = Date()
         return snapshot
+    }
+
+    /// 呈现层快照：底层 `snapshot()` 照常采样，显示值按指数平滑逐帧逼近实际值。
+    /// 由圆环以 30fps 调用；相邻帧实际值不变时继续缓动，直到贴合。压力等级是离散值，不插值。
+    func displaySnapshot() -> Snapshot {
+        let actual = snapshot()
+        let now = Date()
+        let dt = min(max(now.timeIntervalSince(lastDisplayAt), 0), 0.5)  // 限幅，防止休眠回来一次跳变过猛
+        lastDisplayAt = now
+
+        guard var shown = displayed else {
+            displayed = DisplayState(cpu: actual.cpu, gpu: actual.gpu,
+                                     memoryUsed: actual.memoryUsed, memoryTotal: actual.memoryTotal,
+                                     tempMin: actual.tempMin, tempMax: actual.tempMax)
+            return actual
+        }
+        let k = 1 - exp(-dt / displayTau)
+        func approach(_ current: Double, _ target: Double) -> Double {
+            current + (target - current) * k
+        }
+        shown.cpu         = approach(shown.cpu, actual.cpu)
+        shown.gpu         = approach(shown.gpu, actual.gpu)
+        shown.memoryUsed  = approach(shown.memoryUsed, actual.memoryUsed)
+        shown.memoryTotal = approach(shown.memoryTotal, actual.memoryTotal)
+        shown.tempMin     = approach(shown.tempMin, actual.tempMin)
+        shown.tempMax     = approach(shown.tempMax, actual.tempMax)
+        displayed = shown
+
+        return Snapshot(cpu: shown.cpu, gpu: shown.gpu,
+                        memoryUsed: shown.memoryUsed, memoryTotal: shown.memoryTotal,
+                        memoryPressure: actual.memoryPressure,
+                        tempMin: shown.tempMin, tempMax: shown.tempMax)
     }
 
     // MARK: - 温度调度（后台采集，主线程只读缓存）

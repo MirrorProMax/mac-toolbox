@@ -32,17 +32,17 @@ enum Preferences {
     static let ejectLockEnabledKey = "ejectLockEnabled"
     /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
     static let ejectLockHoldKey = "ejectLockHoldMs"
-    // MARK: 系统监控（#08）：三个菜单栏圆环图标各自独立开关，默认全开。
-    /// #08-1 CPU 占用率图标。
+    // MARK: 系统监控（#07）：四个菜单栏圆环图标各自独立开关，默认全开。
+    /// #07-1 CPU 占用率图标。
     static let systemMonitorCPUKey = "systemMonitorCPU"
     static let systemMonitorCPUDefault = true
-    /// #08-2 GPU 占用率图标。
+    /// #07-2 GPU 占用率图标。
     static let systemMonitorGPUKey = "systemMonitorGPU"
     static let systemMonitorGPUDefault = true
-    /// #08-3 内存压力图标。
+    /// #07-3 内存压力图标。
     static let systemMonitorRAMKey = "systemMonitorRAM"
     static let systemMonitorRAMDefault = true
-    /// #08-4 芯片温度图标（最高温 / 最低温）。
+    /// #07-4 芯片温度图标（最高温 / 最低温）。
     static let systemMonitorTempKey = "systemMonitorTemp"
     static let systemMonitorTempDefault = true
     // MARK: 接入 Home Assistant（#02-3）

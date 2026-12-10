@@ -1,12 +1,12 @@
-# AGENT.md — #08 系统监控模块
+# AGENT.md — #07 系统监控模块
 
 本文件是 `Modules/SystemMonitor/` 的模块级协作约定，修改前先读完。
 
 ## 1. 身份与接入
 
-- `manifest.json`：`code = "08"`、`name = "系统监控"`、`symbol = "gauge.medium"`、`kind = "feature"`、`moduleClass = "SystemMonitorModule"`。
+- `manifest.json`：`code = "07"`、`name = "系统监控"`、`symbol = "gauge.medium"`、`kind = "feature"`、`moduleClass = "SystemMonitorModule"`。
 - 源文件：`SystemMonitorModule.swift`（模块类 + 四个 `StatusItemSpec`）、`SystemMetrics.swift`（四项采集）、`RingIcon.swift`（圆环绘制）、`SystemMonitorSettings.swift`（设置面板）。
-- 编号 #07 已被占用后移除（HomePodConnect），**不复用**；本模块是 #08。子功能 #08-1/2/3 只在源码与文档区分，UI 只显示 `#08`。
+- 编号 #07 曾属于 HomePodConnect（2026-12-04 移除），2026-12-10 用户决定**复用**给本模块（推翻「主编号不复用」旧约定）。子功能 #07-1/2/3/4 只在源码与文档区分，UI 只显示 `#07`。
 - 模块类 `SystemMonitorModule`：`capabilities = [.settings, .statusItem]`（无 menu、无 lifecycle）。
   - **不实现 `statusItemSpec`**，改为实现 `statusItemSpecs`（数组，三个元素）。宿主 `App/ToolboxModule.swift` 的默认实现会把单图标模块的 `statusItemSpec` 包成数组，所以 #01 等旧模块无需改动。
   - 四个 spec 属性都显式标注可选类型（`: SettingsSpec?` 等），否则静默落协议扩展默认 `nil`（根 AGENT.md 第 12 行）。
@@ -15,7 +15,8 @@
 ## 2. 宿主契约（跨模块，改动要谨慎）
 
 - `App/StatusItemManager.swift` 的图标 key 是 `"\(module.code)#\(index)"`，`refreshAll` 里**倒序**创建图标——NSStatusBar 把新图标插到左侧，倒序才能让屏幕上的顺序与 `statusItemSpecs` 数组顺序一致（本模块顺序：CPU / GPU / RAM / TMP）。
-- 动态刷新：`StatusItemSpec.imageProvider` 是 `((NSAppearance?) -> NSImage?)?`，宿主用**一个** Timer（`specs` 里最小 `refreshInterval`，本模块 1s）统一刷新所有动态图标，传参是 `item.button?.effectiveAppearance`。
+- 动态刷新：`StatusItemSpec.imageProvider` 是 `((NSAppearance?) -> NSImage?)?`，宿主用**一个** Timer（`specs` 里最小 `refreshInterval`，本模块 1/30s = 30fps）统一刷新所有动态图标，传参是 `item.button?.effectiveAppearance`。
+- **呈现层插值动画**：`SystemMetrics.displaySnapshot()` 在底层 `snapshot()` 之上加指数平滑（`displayTau = 0.15s`，约 0.45s 收敛），显示值逐帧逼近实际值；四个圆环的 `imageProvider` 调它而非 `snapshot()`，并各自声明 `refreshInterval: 1.0 / 30`。**底层采样节奏不变**（CPU/GPU/内存 0.4s 缓存、温度 1s 后台采集），动画只作用于绘制。压力等级是离散值不插值。休眠回来 dt 已在 `displaySnapshot()` 里限幅 0.5s，避免一次跳变过猛。
   - ⚠️ 前景色必须用按钮的 `effectiveAppearance`，不能用 `NSApp.effectiveAppearance`：系统浅色模式 + 深色壁纸时菜单栏会变暗，两者不一致；用 `NSColor.labelColor` 会在深色菜单栏上画出黑字导致隐形。`RingIcon.foreground(for:)` 负责解析成黑 / 白。
 
 ## 3. 采集口径（`SystemMetrics.swift`）
@@ -24,7 +25,7 @@
 - **CPU**：`host_processor_info(PROCESSOR_CPU_LOAD_INFO)`，所有核的 user+system+nice 之和 / 全部 tick；第一次调用无基准返回 0，靠 `&-` 防溢出。
 - **GPU**：与腾讯柠檬 LemonStat 的 `McGpuInfo` 同口径——遍历全部 `IOAccelerator` 条目，读 `PerformanceStatistics` 字典的 `Device Utilization %`（老机型回退 `GPU Activity(%)`），除以 100，取多条目峰值。macOS 上这块字段是公开数据源，Stats.app / gpuinfo 都用。Apple Silicon 空闲基线约 48–50%（4K 输出更高），压测后需要十几秒回落——**这是真实现象，不是字段冻结，别再改成 IOReport**（IOReport 的 GPU UT 通道读数恒为 0 / 非法值，实测不可用）。
 - **内存**：`host_statistics64` + `sysctl hw.memsize`。环长 B = (active+wired+compressed)/total（≈活动监视器「已用内存」）；尾段 = C − B，其中 C = (total−free−inactive−speculative)/total。颜色取 `sysctl kern.memorystatus_vm_pressure_level`（1 正常 / 2 警告 / 4 严重）。macOS 的 free 常年接近 0，所以**绝不能用 (total−free)/total 当占用率**（会永远显示 99%）。
-- **温度**（#08-4）：Apple Silicon **没有公开温度 API**，走 IOHID 温度传感器——`IOHIDEventSystemClient` 匹配 `PrimaryUsagePage=0xff00 / PrimaryUsage=0x05`，遍历全部 service 读 `IOHIDServiceClientCopyEvent(type=15)` 的 `IOHIDEventGetFloatValue(field=15<<16)`，取全传感器极值。M4 有 40 个节点（PMU tdie/tdev），空闲约 31–52°C。这些符号公开 SDK 无头文件，用 `@_silgen_name` 声明（同文件顶部），`CFRelease` 也要自己声明（Swift 不让直接调）。**关键：全扫约 42ms（每节点 CopyEvent ≈0.7ms），必须放后台队列**——`tempQueue.async` 每秒发起一次，`snapshot()` 主线程只读 `tempMin/tempMax` 缓存，正在采集时沿用上一轮值（用户拍板：发起频率 1s 不变、延迟数据延续到下一周期）。别改成主线程同步读，会每秒卡 42ms。
+- **温度**（#07-4）：Apple Silicon **没有公开温度 API**，走 IOHID 温度传感器——`IOHIDEventSystemClient` 匹配 `PrimaryUsagePage=0xff00 / PrimaryUsage=0x05`，遍历全部 service 读 `IOHIDServiceClientCopyEvent(type=15)` 的 `IOHIDEventGetFloatValue(field=15<<16)`，取全传感器极值。M4 有 40 个节点（PMU tdie/tdev），空闲约 31–52°C。这些符号公开 SDK 无头文件，用 `@_silgen_name` 声明（同文件顶部），`CFRelease` 也要自己声明（Swift 不让直接调）。**关键：全扫约 42ms（每节点 CopyEvent ≈0.7ms），必须放后台队列**——`tempQueue.async` 每秒发起一次，`snapshot()` 主线程只读 `tempMin/tempMax` 缓存，正在采集时沿用上一轮值（用户拍板：发起频率 1s 不变、延迟数据延续到下一周期）。别改成主线程同步读，会每秒卡 42ms。
 
 ## 4. 绘制（`RingIcon.swift`）
 

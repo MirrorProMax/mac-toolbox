@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// #08 系统监控的设置面板：四个图标各自一个开关。
+/// #07 系统监控的设置面板：四个图标各自一个开关。
 struct SystemMonitorSettings: View {
     @AppStorage(Preferences.systemMonitorCPUKey) private var cpu = Preferences.systemMonitorCPUDefault
     @AppStorage(Preferences.systemMonitorGPUKey) private var gpu = Preferences.systemMonitorGPUDefault
@@ -30,6 +30,9 @@ struct SystemMonitorSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text("温度在后台采样（每秒发起一次，全扫约 42ms，不阻塞界面）；CPU/GPU/内存合计约 0.05ms。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("圆环以动画平滑过渡到实际值，不会每秒硬跳；底层采样节奏不变。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
