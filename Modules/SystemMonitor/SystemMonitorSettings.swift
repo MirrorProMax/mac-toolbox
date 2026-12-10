@@ -29,11 +29,10 @@ private struct CPUMonitorSettings: View {
 
     var body: some View {
         Form {
-            GroupBox("#07-1  CPU 占用率") {
-                Toggle("在菜单栏显示", isOn: $enabled)
-                Text("环长表示占用率，绿低于 60%、橙 60–85%、红超过 85%")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            HStack {
+                Text("启用")
+                Spacer()
+                Toggle("", isOn: $enabled).labelsHidden()
             }
         }
         .formStyle(.grouped)
@@ -46,11 +45,10 @@ private struct GPUMonitorSettings: View {
 
     var body: some View {
         Form {
-            GroupBox("#07-2  GPU 占用率") {
-                Toggle("在菜单栏显示", isOn: $enabled)
-                Text("环长表示占用率，橙 70%、红 90% 才告警；桌面合成常占 40–50%")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            HStack {
+                Text("启用")
+                Spacer()
+                Toggle("", isOn: $enabled).labelsHidden()
             }
         }
         .formStyle(.grouped)
@@ -63,11 +61,10 @@ private struct RAMMonitorSettings: View {
 
     var body: some View {
         Form {
-            GroupBox("#07-3  内存压力") {
-                Toggle("在菜单栏显示", isOn: $enabled)
-                Text("环长表示已用内存，颜色表示压力，白尾是可回收部分；环满仍绿说明压力不大")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            HStack {
+                Text("启用")
+                Spacer()
+                Toggle("", isOn: $enabled).labelsHidden()
             }
         }
         .formStyle(.grouped)
@@ -80,11 +77,10 @@ private struct TemperatureMonitorSettings: View {
 
     var body: some View {
         Form {
-            GroupBox("#07-4  芯片温度") {
-                Toggle("在菜单栏显示", isOn: $enabled)
-                Text("彩色弧到最低温，白尾到最高温，颜色看最高温：绿低于 60°C、橙 60–80°C、红超过 80°C")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            HStack {
+                Text("启用")
+                Spacer()
+                Toggle("", isOn: $enabled).labelsHidden()
             }
         }
         .formStyle(.grouped)
