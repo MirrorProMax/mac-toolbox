@@ -3,6 +3,7 @@ import AppKit
 /// 单个 #07 指标的 helper App 宿主。四个独立进程，各自持有一个 NSStatusItem，
 /// 因此 macOS 把它们当四个独立 App 图标——可以各自 ⌘ 拖动排序、各自被系统隐藏。
 final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
+    private let mainAppBundleID = "com.example.mactoolbox.app"
     private let kind: IndicatorKind
     private let metrics: SystemMetrics
     private var item: NSStatusItem?
@@ -30,13 +31,21 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
             view.autoresizingMask = [.width, .height]
             view.onClick = { [weak self] in
                 guard let self else { return }
-                // 先激活主 App（没在跑则拉起），再发通知弹出 #07 设置对应页签。
-                NSWorkspace.shared.launchApplication(
-                    withBundleIdentifier: "com.example.mactoolbox.app",
-                    options: [], additionalEventParamDescriptor: nil, launchIdentifier: nil)
-                DistributedNotificationCenter.default().post(
-                    name: Notification.Name(StatusBridge.openSettingsNotification),
-                    object: String(self.kind.tabIndex))
+                // 主 App 正常在跑（helper 就是它拉起的）：只发通知弹 #07 小窗。
+                // 不能对已运行的 App 调 launchApplication——那会触发
+                // applicationShouldHandleReopen，额外弹一次「Mac 工具箱设置」大窗。
+                if NSRunningApplication.runningApplications(
+                    withBundleIdentifier: self.mainAppBundleID).isEmpty {
+                    // 异常兜底：主 App 崩溃留下孤儿 helper 时才拉起，等它注册通知后再发。
+                    NSWorkspace.shared.launchApplication(
+                        withBundleIdentifier: self.mainAppBundleID,
+                        options: [], additionalEventParamDescriptor: nil, launchIdentifier: nil)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                        self?.postOpenSettings()
+                    }
+                } else {
+                    self.postOpenSettings()
+                }
             }
             button.addSubview(view)
             self.clickView = view
@@ -49,6 +58,13 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    /// 通知主 App 弹 #07 设置浮窗，object 是要停留的页签序号（字符串）。
+    private func postOpenSettings() {
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(StatusBridge.openSettingsNotification),
+            object: String(kind.tabIndex))
     }
 
     private func applyVisibility() {
