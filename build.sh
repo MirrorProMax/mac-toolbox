@@ -171,10 +171,12 @@ if [ "$INCLUDES_STATUS" = "1" ]; then
     "$MOD/SystemMonitor/IndicatorKind.swift"
     "$MOD/SystemMonitor/RingIcon.swift"
     "$MOD/SystemMonitor/SystemMetrics.swift"
+    "$MOD/SystemMonitor/ProcessRanking.swift"
+    "$MOD/SystemMonitor/RankingView.swift"
     "$HELPER_SRC/main.swift"
     "$HELPER_SRC/StatusHelperDelegate.swift"
   )
-  HELPER_FW=(-framework AppKit -framework Foundation -framework IOKit -framework CoreGraphics)
+  HELPER_FW=(-framework AppKit -framework SwiftUI -framework Foundation -framework IOKit -framework CoreGraphics)
   compile_helper() {
     local arch="$1" out="$2"
     swiftc -O -target "$arch-apple-macosx$MIN_OS" "${HELPER_FW[@]}" "${HELPER_SOURCES[@]}" -o "$out"

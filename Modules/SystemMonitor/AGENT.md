@@ -50,3 +50,14 @@
 - GPU / 内存 / CPU / 温度阈值（温度 < 60 绿 / 60–80 橙 / > 80 红）都是用户拍板值，不要自行调整。
 - 温度环「彩色弧=最低温、白色尾段到最高温」是用户明确要求，不要改成单一平均温度。
 - 设置面板用户要求极简：每页只有一个「启用」标签 + 开关，不要加说明段 / GroupBox / 阈值文字；GPU 页例外地多一行用户明确要求的「取最近 N 次」输入，仍不要加说明段。
+
+## 6. 左键排行榜（`ProcessRanking.swift` / `RankingView.swift`）
+
+- **入口**：左键点圆环 → helper 自己弹排行窗（`RankingWindowController`，位于鼠标下方，关闭即停采样）；右键仍走分布式通知进主 App 的 #07 设置。不要再把左键接回 `launchApplication`，那会重复弹窗。
+- **数据源**：`proc_listpids` + `proc_pid_rusage(RUSAGE_INFO_V6)`，无 root、无 TCC 授权。按 bundle ID 聚合（读不到路径时退回进程名），Top 10、每秒刷新。
+  - **#07-1 CPU**：`ri_user_time + ri_system_time` 的 1 秒差值 / `mach_absolute_time` 差值。
+  - **#07-3 内存**：`ri_phys_footprint` 当前值，按 App 求和。
+  - **#07-4 温度**：用户要的是「app 的 12 小时功耗」，选的口径是**仿活动监视器的相对值**，不是 mWh。`ri_energy_nj` 差值累计进 72 个 10 分钟桶（最多 12 小时），再归一化成 0–100（最高 App = 100）。自启动起算、不落盘，helper 重启清零。Apple 的精确算法未公开，这是同口径近似，不要写成真实瓦时。
+  - **#07-2 GPU**：没有按进程的 GPU 数据源，按用户选择做**最近 30 秒整机利用率趋势曲线**，不做假排行。
+- 排行窗用 SwiftUI，helper 构建需链 SwiftUI 并编译 `ProcessRanking.swift` / `RankingView.swift`。采样在 `DispatchQueue(label:"toolbox.ranking", qos:.utility)`，发布回主线程。
+- **测试限制**：命令行工具沙箱会拦跨进程 `proc_pid_rusage`（自身 PID 正常，读别的 PID 会让进程在退出时 SIGABRT），所以不能用独立脚本验证排行输出；真实 helper 由主 App 拉起，不受该沙箱限制。

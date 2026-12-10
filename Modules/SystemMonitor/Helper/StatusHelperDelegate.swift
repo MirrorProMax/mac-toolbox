@@ -9,6 +9,7 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem?
     private var timer: Timer?
     private var clickView: HelperClickView?
+    private var rankingWC: RankingWindowController?
 
     init(kind: IndicatorKind) {
         self.kind = kind
@@ -25,28 +26,12 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         item.button?.setAccessibilityLabel(kind.label)
         self.item = item
 
-        // 左右键都打开主 App 的 #07 设置面板；透传 tabIndex 让它直接停在对应页签。
+        // 左键看排行，右键进 #07 设置；设置仍由主 App 统一管理。
         if let button = item.button {
             let view = HelperClickView(frame: button.bounds)
             view.autoresizingMask = [.width, .height]
-            view.onClick = { [weak self] in
-                guard let self else { return }
-                // 主 App 正常在跑（helper 就是它拉起的）：只发通知弹 #07 小窗。
-                // 不能对已运行的 App 调 launchApplication——那会触发
-                // applicationShouldHandleReopen，额外弹一次「Mac 工具箱设置」大窗。
-                if NSRunningApplication.runningApplications(
-                    withBundleIdentifier: self.mainAppBundleID).isEmpty {
-                    // 异常兜底：主 App 崩溃留下孤儿 helper 时才拉起，等它注册通知后再发。
-                    NSWorkspace.shared.launchApplication(
-                        withBundleIdentifier: self.mainAppBundleID,
-                        options: [], additionalEventParamDescriptor: nil, launchIdentifier: nil)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                        self?.postOpenSettings()
-                    }
-                } else {
-                    self.postOpenSettings()
-                }
-            }
+            view.onLeftClick = { [weak self] in self?.showRanking() }
+            view.onRightClick = { [weak self] in self?.openSettings() }
             button.addSubview(view)
             self.clickView = view
         }
@@ -58,6 +43,30 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    /// 左键：本 helper 自己弹排行窗，不惊动主 App。
+    private func showRanking() {
+        if rankingWC == nil { rankingWC = RankingWindowController(kind: kind) }
+        rankingWC?.show()
+    }
+
+    /// 右键：进主 App 的 #07 设置小窗。
+    private func openSettings() {
+        // 主 App 正常在跑（helper 就是它拉起的）：只发通知，不调 launchApplication，
+        // 否则会触发 applicationShouldHandleReopen 再弹一次「Mac 工具箱设置」大窗。
+        if NSRunningApplication.runningApplications(
+            withBundleIdentifier: mainAppBundleID).isEmpty {
+            // 异常兜底：主 App 崩溃留下孤儿 helper 时才拉起，等它注册通知后再发。
+            NSWorkspace.shared.launchApplication(
+                withBundleIdentifier: mainAppBundleID,
+                options: [], additionalEventParamDescriptor: nil, launchIdentifier: nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.postOpenSettings()
+            }
+        } else {
+            postOpenSettings()
+        }
     }
 
     /// 通知主 App 弹 #07 设置浮窗，object 是要停留的页签序号（字符串）。
@@ -110,9 +119,10 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// 覆盖在按钮上的透明视图：左右键都转发为同一个点击（打开设置）。
+/// 覆盖在按钮上的透明视图：左键排行，右键设置。
 private final class HelperClickView: NSView {
-    var onClick: (() -> Void)?
-    override func mouseDown(with event: NSEvent) { onClick?() }
-    override func rightMouseDown(with event: NSEvent) { onClick?() }
+    var onLeftClick: (() -> Void)?
+    var onRightClick: (() -> Void)?
+    override func mouseDown(with event: NSEvent) { onLeftClick?() }
+    override func rightMouseDown(with event: NSEvent) { onRightClick?() }
 }
