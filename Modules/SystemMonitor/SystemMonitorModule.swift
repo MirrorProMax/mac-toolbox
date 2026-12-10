@@ -14,7 +14,7 @@ final class SystemMonitorModule: ToolboxModule {
     let code = "07"
     let name = "系统监控"
     let symbolName = "gauge.medium"
-    let summary = "菜单栏用四个圆环图标分别显示 CPU、GPU 占用率、内存压力与芯片温度，可单独开关。"
+    let summary = "菜单栏用四个圆环显示 CPU、GPU、内存压力与芯片温度，可分别开关。"
     let capabilities: ModuleCapabilities = [.settings, .statusItem]
 
     let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(SystemMonitorSettings()) }
@@ -81,7 +81,7 @@ final class SystemMonitorModule: ToolboxModule {
         // #07-4 芯片温度
         StatusItemSpec(
             symbolName: "thermometer",
-            toolTip: "#07-4 芯片温度（彩色＝最低温，白色尾段到最高温）",
+            toolTip: "#07-4 芯片温度（彩色＝最低温，白尾＝最高温）",
             enabledKey: Preferences.systemMonitorTempKey,
             enabledDefault: Preferences.systemMonitorTempDefault,
             imageProvider: { appearance in

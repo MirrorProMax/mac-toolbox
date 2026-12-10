@@ -2,7 +2,7 @@
   "code": "07",
   "name": "系统监控",
   "symbol": "gauge.medium",
-  "summary": "菜单栏用四个圆环图标分别显示 CPU、GPU 占用率、内存压力与芯片温度（#07-1 / #07-2 / #07-3 / #07-4），可单独开关；呈现值以插值动画平滑过渡。",
+  "summary": "菜单栏用四个圆环显示 CPU、GPU、内存压力与芯片温度（#07-1 / #07-2 / #07-3 / #07-4），可分别开关。",
   "kind": "feature",
   "sources": [
     "SystemMonitorModule.swift",

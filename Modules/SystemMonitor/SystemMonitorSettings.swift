@@ -30,16 +30,8 @@ private struct CPUMonitorSettings: View {
     var body: some View {
         Form {
             GroupBox("#07-1  CPU 占用率") {
-                Toggle("菜单栏显示图标", isOn: $enabled)
-                Text("圆环长度 = 所有核心的 user+system+nice / 全部 tick。绿 < 60%，橙 60–85%，红 > 85%。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Section("通用说明") {
-                Text("圆环以动画平滑过渡到实际值，不会每秒硬跳；底层采样节奏不变。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("CPU / GPU / 内存三项合计约 0.05ms；温度全扫 40 个传感器约 42ms，在后台队列采样。")
+                Toggle("在菜单栏显示", isOn: $enabled)
+                Text("环长表示占用率，绿低于 60%、橙 60–85%、红超过 85%")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -55,8 +47,8 @@ private struct GPUMonitorSettings: View {
     var body: some View {
         Form {
             GroupBox("#07-2  GPU 占用率") {
-                Toggle("菜单栏显示图标", isOn: $enabled)
-                Text("圆环长度 = 设备利用率。阈值更高（橙 70% / 红 90%），因为桌面合成本身就常年占用 40–50%。")
+                Toggle("在菜单栏显示", isOn: $enabled)
+                Text("环长表示占用率，橙 70%、红 90% 才告警；桌面合成常占 40–50%")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -72,8 +64,8 @@ private struct RAMMonitorSettings: View {
     var body: some View {
         Form {
             GroupBox("#07-3  内存压力") {
-                Toggle("菜单栏显示图标", isOn: $enabled)
-                Text("圆环长度 = 内存占用率（B 口径），颜色 = 系统压力等级；末尾白色尾段 = 可回收部分。可能出现「环快满了仍是绿色」，说明压力不大。")
+                Toggle("在菜单栏显示", isOn: $enabled)
+                Text("环长表示已用内存，颜色表示压力，白尾是可回收部分；环满仍绿说明压力不大")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -89,8 +81,8 @@ private struct TemperatureMonitorSettings: View {
     var body: some View {
         Form {
             GroupBox("#07-4  芯片温度") {
-                Toggle("菜单栏显示图标", isOn: $enabled)
-                Text("彩色弧 = 最低温，白色尾段延伸到最高温；颜色按最高温（绿 < 60°C / 橙 60–80°C / 红 > 80°C）。后台每秒采集一次，不阻塞界面。")
+                Toggle("在菜单栏显示", isOn: $enabled)
+                Text("彩色弧到最低温，白尾到最高温，颜色看最高温：绿低于 60°C、橙 60–80°C、红超过 80°C")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
