@@ -23,16 +23,46 @@ struct SystemMonitorSettings: View {
     }
 }
 
+/// 开关由 @AppStorage 写入标准域（键不变），这里把四个值镜像到共享 plist，
+/// 四个 helper 每帧读取该文件决定显隐（无需跨进程通知）。
+private func setIndicator(_ kind: IndicatorKind, _ enabled: Bool) {
+    let standard = UserDefaults.standard
+    var values: [IndicatorKind: Bool] = [:]
+    for k in IndicatorKind.allCases {
+        values[k] = standard.object(forKey: k.preferenceKey) != nil
+            ? standard.bool(forKey: k.preferenceKey) : true
+    }
+    StatusBridge.writeAll(values)
+}
+
+private struct IndicatorToggle: View {
+    let kind: IndicatorKind
+    @AppStorage private var enabled: Bool
+
+    init(kind: IndicatorKind) {
+        self.kind = kind
+        _enabled = AppStorage(wrappedValue: true, kind.preferenceKey)
+    }
+
+    var body: some View {
+        Toggle("", isOn: Binding(
+            get: { enabled },
+            set: { newValue in
+                enabled = newValue
+                setIndicator(kind, newValue)
+            }
+        )).labelsHidden()
+    }
+}
+
 // MARK: - #07-1 CPU 占用率
 private struct CPUMonitorSettings: View {
-    @AppStorage(Preferences.systemMonitorCPUKey) private var enabled = Preferences.systemMonitorCPUDefault
-
     var body: some View {
         Form {
             HStack {
                 Text("启用")
                 Spacer()
-                Toggle("", isOn: $enabled).labelsHidden()
+                IndicatorToggle(kind: .cpu)
             }
         }
         .formStyle(.grouped)
@@ -41,14 +71,12 @@ private struct CPUMonitorSettings: View {
 
 // MARK: - #07-2 GPU 占用率
 private struct GPUMonitorSettings: View {
-    @AppStorage(Preferences.systemMonitorGPUKey) private var enabled = Preferences.systemMonitorGPUDefault
-
     var body: some View {
         Form {
             HStack {
                 Text("启用")
                 Spacer()
-                Toggle("", isOn: $enabled).labelsHidden()
+                IndicatorToggle(kind: .gpu)
             }
         }
         .formStyle(.grouped)
@@ -57,14 +85,12 @@ private struct GPUMonitorSettings: View {
 
 // MARK: - #07-3 内存压力
 private struct RAMMonitorSettings: View {
-    @AppStorage(Preferences.systemMonitorRAMKey) private var enabled = Preferences.systemMonitorRAMDefault
-
     var body: some View {
         Form {
             HStack {
                 Text("启用")
                 Spacer()
-                Toggle("", isOn: $enabled).labelsHidden()
+                IndicatorToggle(kind: .ram)
             }
         }
         .formStyle(.grouped)
@@ -73,14 +99,12 @@ private struct RAMMonitorSettings: View {
 
 // MARK: - #07-4 芯片温度
 private struct TemperatureMonitorSettings: View {
-    @AppStorage(Preferences.systemMonitorTempKey) private var enabled = Preferences.systemMonitorTempDefault
-
     var body: some View {
         Form {
             HStack {
                 Text("启用")
                 Spacer()
-                Toggle("", isOn: $enabled).labelsHidden()
+                IndicatorToggle(kind: .temp)
             }
         }
         .formStyle(.grouped)

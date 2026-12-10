@@ -5,7 +5,7 @@
 ## 1. 仓库定位
 
 - 本仓库是一个**面向开源**的 macOS 菜单栏 App，采用**宿主 + 可插拔模块**架构。
-- `App/` 是宿主层，**稳定不变**：只依赖 `ToolboxModule` 能力与 `ModuleCapabilities` 契约，不 import 任何具体模块。菜单、设置、独立图标、文件处理、扩展引导、生命周期各通道按能力过滤消费，全部遍历 `ModuleRegistry` 生成。
+- `App/` 是宿主层，**稳定不变**：只依赖 `ToolboxModule` 能力与 `ModuleCapabilities` 契约，不 import 任何具体模块。菜单、设置、独立图标、文件处理、扩展引导、生命周期各通道按能力过滤消费，全部遍历 `ModuleRegistry` 生成。唯一例外是 #07 的四个独立 helper 进程由 `App/StatusHelperHost.swift` 管理（多进程生命周期必须挂接在 App 启动 / 退出点）；仅打包 #07 时编译该文件并定义 `INCLUDE_STATUS_HELPERS`，其它模块禁止照此往宿主加专属代码。
 - 每个功能是一个独立目录 `Modules/<模块名>/`，自带 `manifest.json`（编号、名称、符号、源文件列表、资源、模块类名）。核心公共代码在 `Modules/Core/`，始终参与编译。
 - `build.sh` 扫描 manifest，`scripts/gen_modules.py` 收集选中模块源码并生成 `build/.generated/GeneratedModules.swift` 注册表（构建产物，不入库）。打包时用 `--modules 01,03` 指定要包含的模块；`Core` 自动包含。
 - **能力契约**：`App/ToolboxModule.swift` 的 `ModuleCapabilities` 定义六项能力：`.menu`（`MenuSpec`）、`.settings`（`SettingsSpec`）、`.fileHandling`（`FileHandlingSpec`）、`.statusItem`（`StatusItemSpec`）、`.browserExtension`（`BrowserExtensionSpec`）、`.lifecycle`（`LifecycleSpec`）。模块声明哪些能力就提供哪些 spec；复合模块声明多项即可。
@@ -13,7 +13,7 @@
 - **⚠️ 多能力查询**：`OptionSet.contains([.a, .b])` 要求「同时具备 a 和 b」，不是「任一」。`ModuleRegistry.modules(with:)` 内部统一用交集非空判断，单值和多值传入都正确；不要在别处直接用 `contains` 传多值。
 - **⚠️ 未授权时禁止轮询 Accessibility（硬性红线）**：macOS 15 对「未授权却访问其他 App 窗口」的反应是弹「设备控制和数据访问」对话框。任何高频（按帧 / 100ms 级）调用 `AXUIElement*` 的运行时，必须在 `AXIsProcessTrusted()` 为 false 时**完全不碰 AX API**，只保留一个 ≤1s 的 `AXIsProcessTrusted()` 状态探测，授权后再启动真正的轮询。启动与轮询过程中一律不调 `AXIsProcessTrustedWithOptions(prompt: true)`，授权框只由用户显式点击（设置里的「去授权」按钮 / 打开功能开关）触发并节流。违反这条会出现「点拒绝 → 一个轮询周期后再次弹窗」的无限刷屏。
 - **新增功能 = 加模块**：建目录 + `manifest.json` + 实现 `ToolboxModule` 的类（声明 `capabilities` 并提供对应 spec）。禁止为新增功能修改 `App/` 宿主代码；禁止在宿主里硬编码功能编号或类名。新增能力时先在 `ModuleCapabilities` 加一项，再在宿主侧补 consumer。
-- **功能编号**写在模块的 `manifest.json` 和模块类的 `code` 属性里（纯数字，如 `01`）；菜单与设置统一显示协议给出的 `displayCode`（带 # 前缀，如 `#01`）。#01–#07 已分配（#07 曾属于 HomePodConnect、2026-12-04 移除后于 2026-12-10 复用给系统监控；主编号可按用户决定复用，不再绝对禁止），#08 空出，新增从 #08 顺延。模块内并列的独立功能用**子功能编号**（`#01-1`、`#02-2` 等），只在源码与文档里区分，UI 不显示子编号（菜单 / 设置只显示主编号 `#01` / `#02`），不影响 `code` / 排序 / 偏好键。子功能移除后**编号紧凑重排**（2026-12-07 用户决定，推翻此前「子编号不复用」约定）。
+- **功能编号**写在模块的 `manifest.json` 和模块类的 `code` 属性里（纯数字，如 `01`）；菜单与设置统一显示协议给出的 `displayCode`（带 # 前缀，如 `#01`）。#01–#07 已分配（#07 曾属于 HomePodConnect、2026-12-04 移除后于 2026-12-10 复用给系统监控；主编号可按用户决定复用，不再绝对禁止），#08 空出，新增从 #08 顺延。模块内并列的独立功能用**子功能编号**（`#01-1`、`#02-2` 等），用于源码 / 文档 / 沟通，不影响 `code` / 排序 / 偏好键；菜单只显示主编号（`#01` / `#02`），设置面板可用带编号的标签页呈现（#07 的四个页签是 `1. CPU` / `2. GPU` / `3. 内存` / `4. 温度`）。子功能移除后**编号紧凑重排**（2026-12-07 用户决定，推翻此前「子编号不复用」约定）。
 - 文件类功能实现 `App/FileFeature.swift` 的 `FileFeature` 协议，在所属模块的 `FileHandlingSpec` 中提供，拖放容器自动列出。
 - **Safari 扩展内嵌**：`#05` 的 `.appex` 由 `build.sh` 编译后塞进 `Contents/PlugIns/`，工具箱自身即容器 App。签名分层：扩展 ad-hoc（Safari「允许未签名扩展」识别），容器用固定自签名证书。**容器绝对不能带 `com.apple.developer.web-extension` entitlement**——那是受限 entitlement，自签名带上会被系统拒绝启动（Launch failed 163）；本地开发靠 Safari 开发者设置里的「允许未签名扩展」开关，无需 Apple 开发者账号。选择性打包不含 `05` 时不内嵌。
 - **跨模块共用代码必须放 `Modules/Core/`**（如窗口操作 `WindowManager`、配置 `Preferences`、设置面板公共 UI `SettingsUI.swift`、菜单项工厂 `MenuItemFactory.swift`、DDC/按键/音频引擎 `DDCController` / `KeyMonitor` / `NativeLevel` / `MediaLevelService`）。禁止在 feature 模块间直接互相引用，否则选择性打包会编译失败。新增设置面板前先看 `SettingsUI.swift` 是否已有可复用组件（`NumberRow` / `PermissionStatusView` / `integerFormatter` / `settingsUnitNote`）。
@@ -28,7 +28,7 @@
   - `Modules/SafariImageSaver/`（#05）— Safari Option+点击保存图片扩展
   - `Modules/EjectLock/`（#06）— 推出键锁屏（长按 K380 等外接键盘推出键锁屏，自带独立 HID 监听）
   - ~~`Modules/HomePodConnect/`~~ 已移除（2026-12-04）：AirPlay 设备只在投音活跃时出现在 CoreAudio 列表，HomePod 空闲时程序化切换无解。原 #07 编号已于 2026-12-10 复用给系统监控。
-  - `Modules/SystemMonitor/`（#07）— 系统监控：菜单栏四个圆环图标显示 CPU 占用 / GPU 占用 / 内存压力 / 芯片温度，各自独立开关。一个模块多图标走 `statusItemSpecs` 数组契约，动态圆环由宿主单 Timer 统一刷新；呈现值以插值动画平滑过渡（底层采样节奏不变）；温度走 IOHID 私有接口在后台队列采样（全扫约 42ms，不阻塞主线程）。
+  - `Modules/SystemMonitor/`（#07）— 系统监控：#07-1 CPU / #07-2 GPU / #07-3 内存压力 / #07-4 芯片温度，设置面板四个选项卡、每页一个「启用」开关。四个圆环是四个独立 helper App 的图标（独立 bundle ID + `autosaveName`，可各自 ⌘ 拖动排序），放在主 App 的 `Contents/Library/LoginItems/`，由 `App/StatusHelperHost.swift` 用 `Process` 拉起；开关真相源是共享 plist，不走 App Group、不走 `statusItemSpecs`。呈现值以插值动画平滑过渡（底层采样节奏不变）；温度走 IOHID 私有接口在后台队列采样（全扫约 42ms，不阻塞主线程）。详见模块 `AGENT.md`。
 
 ## 2. 脱敏红线（必须遵守）
 
@@ -81,6 +81,8 @@
 - **签名身份必须稳定**：`build.sh` 优先用本机固定自签名证书 `MacToolbox Local Signing`（由 `scripts/setup-signing.sh` 生成，私钥只进钥匙串、禁止入库），找不到时回退到改名前的 `MacToolkit Local Signing` 以保留已授予的 TCC 授权，最后才 ad-hoc。禁止把 ad-hoc 当默认发布方式——其 cdhash 每次构建都变，会让辅助功能等 TCC 授权静默失效、反复弹框；且 ad-hoc 构建过一次就可能让固定证书的旧授权失效，需要用户重新授权一次。CI / 发布时用 `SIGN_IDENTITY` 指定 Developer ID 证书。
 - **安装位置固定**：`build.sh` 构建后自动安装到 `/Applications/Mac 工具箱.app` 并替换旧实例。TCC 授权同时绑定签名身份与 App 路径，禁止让用户从 `build/` 等临时目录运行正式 App，否则路径变化会导致授权再次失效。
 - **重建后必定自动拉起**：`build.sh` 会先按**安装目录内的可执行路径前缀**（`/Applications/Mac 工具箱.app/Contents/MacOS/`）识别并 `pkill` 旧实例，安装后**无条件** `open -a` 重新拉起，并轮询 4 秒确认进程真的活着（`open` 返回 0 不代表没崩），失败则重试一次并提示看 `~/Library/Logs/DiagnosticReports`。需要静默构建时加 `--no-launch`。**不要改回按可执行文件名匹配**：改名后旧实例（如 `MacToolkit`）不会被新名字 `MacToolbox` 匹配到，会出现「新版本已安装、旧进程仍在跑」的假生效。**也不要改回「构建前在跑才启动」**：菜单栏 App 没有 Dock 图标，一旦某次 `open` 没成功，状态就会一路传递，之后每次构建都不再启动，用户只看到图标凭空消失。
+
+- **#07 helper 的选择性打包**：`build.sh` 先算 `INCLUDES_STATUS`（`all` 或包含 `07`），仅此时把 `App/StatusHelperHost.swift` 加入主 App 源码、传 `-D INCLUDE_STATUS_HELPERS`，并编译 / 内嵌 / 签名四个 helper App。`ToolboxAppDelegate` 里所有 helper 引用都包在 `#if INCLUDE_STATUS_HELPERS` 内：不含 07 时 `IndicatorKind` / `StatusBridge` 都不参与编译，否则 `--modules 01` 会因为找不到这两个符号直接编译失败。helper 用固定自签名证书 + 空 entitlements（开关走 plist，不用 App Group）；重装前按 `pgrep -f "StatusHelper-"` 杀旧进程，避免累积。
 
 ## 5. 发布前检查清单
 

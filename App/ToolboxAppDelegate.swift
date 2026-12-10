@@ -89,6 +89,15 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(showQuickSettings(_:)),
             name: .toolboxQuickSettingsRequest, object: nil)
 
+#if INCLUDE_STATUS_HELPERS
+        // #07 四个图标是独立 helper App：把开关值镜像到共享 plist 供它们读取，
+        // 拉起/回收 helper 进程，并接收图标点击弹出的 #07 设置请求。
+        StatusHelperHost.shared.start()
+        let dnc = DistributedNotificationCenter.default()
+        dnc.addObserver(self, selector: #selector(statusIconOpenSettings(_:)),
+                        name: Notification.Name(StatusBridge.openSettingsNotification), object: nil)
+#endif
+
         // 常规窗口被关闭（红点 / Cmd+W）时回收 .accessory 策略。
         // AppKit 只有 willClose 通知，触发时该窗口 isVisible 仍是 true，不能当作「还有
         // 可见窗口」的依据——否则误判导致不切回 accessory，Dock 运行指示灯一直亮着。
@@ -109,8 +118,25 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
             module.lifecycleSpec?.stop()
         }
         statusItemManager?.stop()
+#if INCLUDE_STATUS_HELPERS
+        StatusHelperHost.shared.stop()
+        DistributedNotificationCenter.default().removeObserver(self)
+#endif
         NotificationCenter.default.removeObserver(self)
     }
+
+#if INCLUDE_STATUS_HELPERS
+    /// #07 独立 helper 图标被点击：弹 #07 设置浮窗，并停在点中的那个页签。
+    @objc private func statusIconOpenSettings(_ note: Notification) {
+        // DistributedNotification 的 object 只能是字符串；兼容 NSNumber 以便进程内直接发。
+        let tab: Int? = (note.object as? NSNumber)?.intValue
+            ?? (note.object as? String).flatMap(Int.init)
+        if let tab {
+            UserDefaults.standard.set(tab, forKey: StatusBridge.settingsKey)
+        }
+        NotificationCenter.default.post(name: .toolboxQuickSettingsRequest, object: "07")
+    }
+#endif
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettings()

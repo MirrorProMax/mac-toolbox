@@ -107,8 +107,8 @@ protocol ToolboxModule: AnyObject {
     var settingsSpec: SettingsSpec? { get }
     var fileHandlingSpec: FileHandlingSpec? { get }
     var statusItemSpec: StatusItemSpec? { get }
-    /// 一个模块声明多个独立图标（#07 的 CPU / GPU / 内存三连）。默认把
-    /// `statusItemSpec` 包成单元素数组，因此单图标模块（#01）只需实现旧字段。
+    /// 一个模块声明多个独立图标。默认把 `statusItemSpec` 包成单元素数组，
+    /// 因此单图标模块（#01）只需实现旧字段。#07 的四个图标已拆成独立 helper App，不再用此字段。
     var statusItemSpecs: [StatusItemSpec] { get }
     var browserExtensionSpec: BrowserExtensionSpec? { get }
     var lifecycleSpec: LifecycleSpec? { get }

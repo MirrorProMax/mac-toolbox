@@ -30,6 +30,11 @@ private func cfRelease(_ object: UnsafeRawPointer?) -> Void
 final class SystemMetrics {
     static let shared = SystemMetrics()
 
+    /// 该实例负责采集的指标。主 App 内四个图标共用 shared（采全部）；
+    /// 四个独立 helper 各自只采自己那一项，避免每个进程都后台扫温度。
+    let focus: IndicatorKind?
+    init(focus: IndicatorKind? = nil) { self.focus = focus }
+
     struct Snapshot {
         /// CPU 总占用率 0...1（所有核的 user+system+nice / 全部 tick）。
         let cpu: Double
@@ -79,19 +84,20 @@ final class SystemMetrics {
     /// 温度采集间隔：与图标刷新同为 1s；上一轮读数在下一轮完成前持续呈现。
     private let tempInterval: TimeInterval = 1.0
 
-    private init() {}
 
     /// 取一次快照。0.4 秒内重复调用返回缓存，避免几个图标各采一次。
     /// 温度只读后台采集好的缓存（不阻塞），并按需发起下一轮后台采集。
     func snapshot() -> Snapshot {
-        requestTemperatureIfNeeded()
+        if focus == nil || focus == .temp { requestTemperatureIfNeeded() }
         if let cached, Date().timeIntervalSince(cachedAt) < cacheWindow { return cached }
-        let memory = sampleMemory()
-        let snapshot = Snapshot(cpu: sampleCPU(),
-                                gpu: sampleGPU(),
+        // focus 只采自己那一项：helper 拆分后每个进程只画一个圆环，不浪费别的指标。
+        let memory: (used: Double, total: Double) = (focus == nil || focus == .ram)
+            ? sampleMemory() : (used: 0, total: 0)
+        let snapshot = Snapshot(cpu: (focus == nil || focus == .cpu) ? sampleCPU() : 0,
+                                gpu: (focus == nil || focus == .gpu) ? sampleGPU() : 0,
                                 memoryUsed: memory.used,
                                 memoryTotal: memory.total,
-                                memoryPressure: samplePressure(),
+                                memoryPressure: (focus == nil || focus == .ram) ? samplePressure() : 1,
                                 tempMin: tempMin,
                                 tempMax: tempMax)
         cached = snapshot

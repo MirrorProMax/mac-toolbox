@@ -59,6 +59,12 @@ TARGET_ARCH="$(uname -m)"
 SAFARI_SRC="$MOD/SafariImageSaver/OptionClickSaver"
 SAFARI_APPEX="$CONTENTS/PlugIns/SafariExtension.appex"
 
+# #07 系统监控的四个圆环图标：各自是独立 helper App（独立 bundle ID），
+# 这样 macOS 27 才把它们当四个独立图标，允许各自 ⌘ 拖动排序 / 单独隐藏。
+HELPER_SRC="$MOD/SystemMonitor/Helper"
+HELPER_DIR="$CONTENTS/Library/LoginItems"
+HELPER_KINDS=(cpu gpu ram temp)
+
 echo "==> 解析模块清单（$MODULES_ARG）"
 python3 "$ROOT/scripts/gen_modules.py" \
   --modules "$MODULES_ARG" --out "$GEN" --root "$ROOT"
@@ -69,6 +75,20 @@ if [ "$MODULES_ARG" = "all" ]; then
   INCLUDES_SAFARI=1
 else
   case ",$MODULES_ARG," in *,05,*) INCLUDES_SAFARI=1 ;; esac
+fi
+
+# 本次是否包含 07（系统监控）——决定要不要编译 helper、挂宿主侧进程管理代码。
+# 必须在编译前算好：StatusHelperHost.swift 引用模块里的 IndicatorKind / StatusBridge，
+# 选择性打包不含 07 时两者都不参与编译，必须把宿主侧代码一起裁掉，否则 swiftc 直接失败。
+INCLUDES_STATUS=0
+if [ "$MODULES_ARG" = "all" ]; then
+  INCLUDES_STATUS=1
+else
+  case ",$MODULES_ARG," in *,07,*) INCLUDES_STATUS=1 ;; esac
+fi
+EXTRA_FLAGS=()
+if [ "$INCLUDES_STATUS" = "1" ]; then
+  EXTRA_FLAGS=(-D INCLUDE_STATUS_HELPERS)
 fi
 
 # App 宿主源码（固定）+ 生成注册表 + 各模块源码（来自清单）
@@ -88,6 +108,9 @@ SOURCES=(
 while IFS= read -r line; do
   [ -n "$line" ] && SOURCES+=("$line")
 done < "$GEN/sources.txt"
+if [ "$INCLUDES_STATUS" = "1" ]; then
+  SOURCES+=("$APP_SRC/StatusHelperHost.swift")
+fi
 
 FRAMEWORKS=(
   -framework AppKit -framework SwiftUI -framework CoreGraphics
@@ -101,7 +124,7 @@ mkdir -p "$BUILD"
 compile_one() {
   local arch="$1" out="$2"
   echo "==> 编译 Swift（$arch，macOS $MIN_OS+，${#SOURCES[@]} 个源文件）"
-  swiftc -O -target "$arch-apple-macosx$MIN_OS" "${FRAMEWORKS[@]}" "${SOURCES[@]}" -o "$out"
+  swiftc -O -target "$arch-apple-macosx$MIN_OS" "${FRAMEWORKS[@]}" "${EXTRA_FLAGS[@]}" "${SOURCES[@]}" -o "$out"
 }
 
 if [ "$ARCH_MODE" = "universal" ]; then
@@ -138,6 +161,48 @@ fi
 while IFS=$'\t' read -r src name; do
   [ -n "$src" ] && cp "$src" "$RESOURCES/$name"
 done < "$GEN/resources.tsv"
+
+# 内嵌 #07 的四个独立状态图标 helper App。四个进程共用一份二进制，靠 bundle ID
+# 尾缀决定画哪个圆环；每个 helper 的 Info.plist 有自己的 bundle ID + autosaveName
+# 由代码设置，macOS 因此视为四个独立图标，可各自 ⌘ 拖动排序。
+if [ "$INCLUDES_STATUS" = "1" ]; then
+  echo "==> 编译 #07 四个独立状态图标 helper"
+  HELPER_SOURCES=(
+    "$MOD/SystemMonitor/IndicatorKind.swift"
+    "$MOD/SystemMonitor/RingIcon.swift"
+    "$MOD/SystemMonitor/SystemMetrics.swift"
+    "$HELPER_SRC/main.swift"
+    "$HELPER_SRC/StatusHelperDelegate.swift"
+  )
+  HELPER_FW=(-framework AppKit -framework Foundation -framework IOKit -framework CoreGraphics)
+  compile_helper() {
+    local arch="$1" out="$2"
+    swiftc -O -target "$arch-apple-macosx$MIN_OS" "${HELPER_FW[@]}" "${HELPER_SOURCES[@]}" -o "$out"
+  }
+  if [ "$ARCH_MODE" = "universal" ]; then
+    mkdir -p "$BUILD/.universal"
+    compile_helper arm64 "$BUILD/.universal/helper-arm64"
+    compile_helper x86_64 "$BUILD/.universal/helper-x86_64"
+    lipo -create -output "$BUILD/StatusHelper" "$BUILD/.universal/helper-arm64" "$BUILD/.universal/helper-x86_64"
+  else
+    compile_helper "$TARGET_ARCH" "$BUILD/StatusHelper"
+  fi
+
+  mkdir -p "$HELPER_DIR"
+  for KIND in "${HELPER_KINDS[@]}"; do
+    APP="$HELPER_DIR/StatusHelper-$KIND.app"
+    INNER="$APP/Contents/MacOS"
+    mkdir -p "$INNER"
+    cp "$BUILD/StatusHelper" "$INNER/StatusHelper"
+    chmod +x "$INNER/StatusHelper"
+    sed -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/'"com.example.mactoolbox.status.$KIND"'/g' \
+        -e 's/$(PRODUCT_NAME)/'"状态图标-$KIND"'/g' \
+        -e 's/$(MARKETING_VERSION)/'"$VERSION"'/g' \
+        -e 's/$(CURRENT_PROJECT_VERSION)/'"$BUILD_VERSION"'/g' \
+        -e 's/$(MACOSX_DEPLOYMENT_TARGET)/'"$MIN_OS"'/g' \
+        "$HELPER_SRC/Info.plist" > "$APP/Contents/Info.plist"
+  done
+fi
 
 # 内嵌 Safari Web Extension（#05）：工具箱本身就是扩展容器，装一次 App 即可。
 if [ "$INCLUDES_SAFARI" = "1" ]; then
@@ -207,6 +272,16 @@ if [ "$INCLUDES_SAFARI" = "1" ]; then
   echo "==> 签名内嵌扩展（ad-hoc）"
   codesign --force --sign - --entitlements "$SAFARI_SRC/SafariExtension/SafariExtension.entitlements" "$APPEX"
 fi
+# #07 的 helper 用与主 App 同样的固定证书，保证签名身份稳定。
+# 开关值走共享 plist，helper 不需要 App Group entitlement。
+# 必须先签 helper，再签外层主 App（外层签名覆盖内层）。
+if [ "$INCLUDES_STATUS" = "1" ]; then
+  echo "==> 签名 #07 四个状态图标 helper"
+  for KIND in "${HELPER_KINDS[@]}"; do
+    codesign "${SIGN_ARGS[@]}" --entitlements "$HELPER_SRC/StatusHelper.entitlements" \
+      "$HELPER_DIR/StatusHelper-$KIND.app"
+  done
+fi
 codesign "${SIGN_ARGS[@]}" --entitlements "$APP_SRC/Toolbox.entitlements" "$APP_DIR"
 
 echo "==> designated requirement:"
@@ -222,6 +297,19 @@ if pgrep -f "$RUNNING_PATTERN" >/dev/null 2>&1; then
   # 等旧进程真正退出，避免 rm -rf 后 open 复用已删除的实例。
   for _ in $(seq 1 20); do
     pgrep -f "$RUNNING_PATTERN" >/dev/null 2>&1 || break
+    sleep 0.2
+  done
+fi
+# #07 的四个 helper 是独立进程，主 App 退出不会带走它们。
+# 重装前先杀掉旧 helper，否则用户看到的是旧二进制画的图标；新主 App 启动会重新拉起。
+# 注意：helper 命令行里是二进制路径（含中文「Mac 工具箱」），不是 bundle ID，
+# 必须按路径匹配；用 pgrep 取 PID 再 kill，避免 pkill -f 对中文路径匹配不稳。
+HELPER_PIDS=$(pgrep -f "StatusHelper-" 2>/dev/null || true)
+if [ -n "$HELPER_PIDS" ]; then
+  echo "==> 退出正在运行的旧 #07 helper"
+  kill $HELPER_PIDS 2>/dev/null || true
+  for _ in $(seq 1 10); do
+    pgrep -f "StatusHelper-" >/dev/null 2>&1 || break
     sleep 0.2
   done
 fi
