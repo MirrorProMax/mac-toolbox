@@ -96,7 +96,7 @@ enum RingIcon {
     /// #07-4 温度叠加环：每个测温点都从 12 点起点画自己的弧，弧长 = 该点绝对温度
     /// （0–100°C 量程），高温弧长、低温弧短；所有弧叠在一起，**温度降序绘制**——
     /// 最高温先画在底层、最低温最后画在顶层，短弧盖在长弧上，各层都露得出来。
-    /// 颜色只按温度排名取：最高温红 → 中位白 → 最低温绿，红白绿渐变按点数均分，
+    /// 颜色只按温度排名取：最高温橙 → 最低温白，橙白两色渐变按点数均分，
     /// 与绝对温度无关（用户 2026-12-11 定）。
     ///
     /// - temps: 各测温点摄氏度（传感器顺序），≤0 的无效读数会被剔除。
@@ -178,21 +178,16 @@ enum RingIcon {
         return .systemGreen
     }
 
-    /// #07-4 叠加环的排名色标：ratio=0（最高温）红、0.5 白、1（最低温）绿，中间线性插值。
+    /// #07-4 叠加环的排名色标（两色）：ratio=0（最高温）橙 → 1（最低温）白，线性插值。
     /// 只取决于测温点在排序中的相对位置，与绝对温度无关。
     static func rankColor(_ ratio: Double) -> NSColor {
-        let red = NSColor.systemRed.usingColorSpace(.deviceRGB) ?? .systemRed
+        let orange = NSColor.systemOrange.usingColorSpace(.deviceRGB) ?? .systemOrange
         let white = NSColor.white.usingColorSpace(.deviceRGB) ?? .white
-        let green = NSColor.systemGreen.usingColorSpace(.deviceRGB) ?? .systemGreen
-        func mix(_ a: NSColor, _ b: NSColor, _ t: Double) -> NSColor {
-            NSColor(deviceRed: a.redComponent + (b.redComponent - a.redComponent) * t,
-                    green: a.greenComponent + (b.greenComponent - a.greenComponent) * t,
-                    blue: a.blueComponent + (b.blueComponent - a.blueComponent) * t,
-                    alpha: 1)
-        }
         let r = min(1, max(0, ratio))
-        if r <= 0.5 { return mix(red, white, r * 2) }
-        return mix(white, green, (r - 0.5) * 2)
+        return NSColor(deviceRed: orange.redComponent + (white.redComponent - orange.redComponent) * r,
+                       green: orange.greenComponent + (white.greenComponent - orange.greenComponent) * r,
+                       blue: orange.blueComponent + (white.blueComponent - orange.blueComponent) * r,
+                       alpha: 1)
     }
 
     /// 内存按系统压力等级着色（1 正常 / 2 警告 / 4 严重）。
