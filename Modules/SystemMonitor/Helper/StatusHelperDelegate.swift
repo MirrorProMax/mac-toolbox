@@ -8,8 +8,8 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
     private let metrics: SystemMetrics
     private var item: NSStatusItem?
     /// 低频采样：只发现数值变化 + 兜底读可见性，不重绘。
-    /// 四项统一每秒一次（用户 2026-12-11 定，视觉上每秒最多变一次）。
-    private let sampleInterval: TimeInterval = 1.0
+    /// 四项统一每 5 秒一次（用户 2026-12-11 定，进一步降低轮询频率省电）。
+    private let sampleInterval: TimeInterval = 5.0
     private var sampleTimer: Timer?
     /// 数值变化时才存在的短动画 timer（10fps × 5 帧 = 0.5s），静止时绝不创建。
     private var animationTimer: Timer?
@@ -95,9 +95,9 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         if enabled { tick() }
     }
 
-    /// 低频轮询（四项统一 1 次/秒）：只判断开关和「采样值是否变化」。
+    /// 低频轮询（四项统一 5 秒 1 次）：只判断开关和「采样值是否变化」。
     /// 开关仍以共享 plist 为真相源（分布式通知在不同签名的进程间可能被拦截），
-    /// 只是从每帧 30 次降到 1 次/秒，开关响应最多慢 1 秒。
+    /// 从每帧 30 次降到 5 秒 1 次，开关响应最多慢 5 秒。
     private func tick() {
         item?.isVisible = StatusBridge.isEnabled(kind)
         guard let button = item?.button, item?.isVisible == true else { return }
