@@ -9,7 +9,7 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem?
     private var timer: Timer?
     private var clickView: HelperClickView?
-    private var rankingWC: RankingWindowController?
+    private var rankingPopover: RankingPopoverController?
 
     init(kind: IndicatorKind) {
         self.kind = kind
@@ -30,7 +30,10 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         if let button = item.button {
             let view = HelperClickView(frame: button.bounds)
             view.autoresizingMask = [.width, .height]
-            view.onLeftClick = { [weak self] in self?.showRanking() }
+            view.onLeftClick = { [weak self] in
+                guard let button = self?.item?.button else { return }
+                self?.toggleRanking(anchor: button)
+            }
             view.onRightClick = { [weak self] in self?.openSettings() }
             button.addSubview(view)
             self.clickView = view
@@ -45,10 +48,10 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         self.timer = timer
     }
 
-    /// 左键：本 helper 自己弹排行窗，不惊动主 App。
-    private func showRanking() {
-        if rankingWC == nil { rankingWC = RankingWindowController(kind: kind) }
-        rankingWC?.show()
+    /// 左键：本 helper 自己弹排行 popover（无关闭按钮、点外部自动关），不惊动主 App。
+    private func toggleRanking(anchor: NSView) {
+        if rankingPopover == nil { rankingPopover = RankingPopoverController(kind: kind) }
+        rankingPopover?.toggle(relativeTo: anchor)
     }
 
     /// 右键：进主 App 的 #07 设置小窗。

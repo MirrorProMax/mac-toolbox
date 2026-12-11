@@ -79,46 +79,36 @@ struct RankingView: View {
     }
 }
 
-/// 包装成 NSWindowController，窗口关闭即停止采样，不让 helper 常驻无谓地读进程。
-final class RankingWindowController: NSWindowController {
+/// 左键点圆环弹出的排行详情：用 NSPopover（无标题栏 / 关闭按钮，点外部自动关闭）。
+/// popover 关闭即停止采样，不让 helper 常驻无谓地读进程。
+final class RankingPopoverController: NSObject, NSPopoverDelegate {
     private let model: ProcessRanking
+    private let popover = NSPopover()
     private var started = false
 
     init(kind: IndicatorKind) {
-        let model = ProcessRanking(kind: kind)
-        self.model = model
-        let window = NSWindow(contentViewController: NSHostingController(rootView: RankingView(model: model)))
-        window.styleMask = [.titled, .closable]
-        window.level = .floating
-        window.isReleasedWhenClosed = false
-        window.title = "\(kind.label) 排行"
-        super.init(window: window)
-        window.delegate = self
+        self.model = ProcessRanking(kind: kind)
+        super.init()
+        popover.contentViewController = NSHostingController(
+            rootView: RankingView(model: model))
+        popover.contentSize = NSSize(width: 420, height: 520)
+        popover.behavior = .transient   // 点 popover 外部任意处自动关闭
+        popover.delegate = self
     }
 
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    func show() {
-        if !started {
-            model.start()
-            started = true
+    /// 相对菜单栏按钮弹出（箭头指向按钮）。重复点同一个图标则关闭，避免叠加。
+    func toggle(relativeTo anchor: NSView) {
+        if started {
+            popover.close()
+            return
         }
-        guard let window else { return }
-        let size = NSSize(width: 420, height: 520)
-        window.setContentSize(size)
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let x = min(max(mouse.x - size.width / 2, visible.minX + 8), visible.maxX - size.width - 8)
-        let y = min(max(mouse.y - size.height - 12, visible.minY + 8), visible.maxY - size.height - 8)
-        window.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
-        showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        model.start()
+        started = true
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
     }
-}
 
-extension RankingWindowController: NSWindowDelegate {
-    func windowWillClose(_ notification: Notification) {
+    // MARK: NSPopoverDelegate
+    func popoverDidClose(_ notification: Notification) {
         model.stop()
         started = false
     }

@@ -55,12 +55,12 @@
 
 ## 6. 左键排行榜（`ProcessRanking.swift` / `RankingView.swift`）
 
-- **入口**：左键点圆环 → helper 自己弹排行窗（`RankingWindowController`，位于鼠标下方，关闭即停采样）；右键仍走分布式通知进主 App 的 #07 设置。不要再把左键接回 `launchApplication`，那会重复弹窗。
+- **入口**：左键点圆环 → helper 自己弹排行详情 **popover**（`RankingPopoverController`，相对菜单栏按钮弹出；`behavior = .transient` 无标题栏 / 关闭按钮、点外部任意处自动关闭；重复点同一图标 toggle 关闭）；关闭即停采样；右键仍走分布式通知进主 App 的 #07 设置。不要再把左键接回 `launchApplication`，那会重复弹窗。_popover 化于 2026-12-11 用户定_。
 - **数据源**：`proc_listpids` + `proc_pidinfo(PROC_PIDTASKINFO)`（CPU/内存）+ `proc_pid_rusage(RUSAGE_INFO_V6)` 的 `ri_energy_nj`（能耗），无 root、无 TCC 授权。按 bundle ID 聚合（读不到路径时退回进程名），Top 10、每秒刷新。
   - **#07-1 CPU**：`pti_total_user + pti_total_system` 的 1 秒差值 / `mach_absolute_time` 差值。⚠️ **Apple Silicon 上这是 Mach tick 不是纳秒**（实测 timebase=125/3≈41.7），但占用率是**比值**（分子分母同为 tick），timebase 自动抵消，**不要乘 timebase 也不要除 1e9**——2026-12-11 曾误加 `/1e9` 导致占用率缩小约 1e9 倍。只有把 tick 当"秒"展示时才需 `mach_timebase_info` 转换。
   - **#07-3 内存**：`pti_resident_size`（常驻集）当前值，按 App 求和。口径与旧 `ri_phys_footprint` 略异，数值通常略小。
   - **#07-4 温度**：窗口标题「能耗影响排行」。`ri_energy_nj` 是内核 per-process CPU 硬件 DPE counter 估算（纳焦），**与活动监视器 Energy Impact / 12 hr Power 同源**（但活动监视器 0–100 相对值算法未公开且综合 CPU/GPU/磁盘/网络，第三方拿不到完全相同的数）。取纳焦差值累计进 72 个 10 分钟桶（最多 12 小时），归一化成 0–100 相对值（最高 App = 100）。自启动起算、不落盘，helper 重启清零。不要写成真实功耗 / 瓦时。
   - **#07-2 GPU**：没有按进程的 GPU 数据源，按用户选择做**最近 30 秒整机利用率趋势曲线**，不做假排行。
-- 排行窗用 SwiftUI，helper 构建需链 SwiftUI 并编译 `ProcessRanking.swift` / `RankingView.swift`。采样在 `DispatchQueue(label:"toolbox.ranking", qos:.utility)`，发布回主线程。
+- 排行详情用 SwiftUI + `NSPopover` 承载，helper 构建需链 SwiftUI 并编译 `ProcessRanking.swift` / `RankingView.swift`。采样在 `DispatchQueue(label:"toolbox.ranking", qos:.utility)`，发布回主线程。popover 关闭走 `NSPopoverDelegate.popoverDidClose` 停采样（旧版靠 `NSWindowDelegate.windowWillClose`，popover 化后不再有 window）。
 - ⚠️ **`proc_pid_rusage` 调用方式（血泪坑，2026-12-11 两次踩）**：`rusage_info_t` 是 `void *`，必须 `withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) } }`，让内核写入 464 字节结构体本体。**绝不能**写成 `var raw: UnsafeMutableRawPointer? = UnsafeMutableRawPointer(infoPointer); proc_pid_rusage(pid, flavor, &raw)`——那样内核把 464 字节写进 8 字节栈变量 → 栈溢出 → `__stack_chk_fail` → SIGABRT → helper 进程被杀、**左键点 CPU/RAM/TMP 图标后图标消失**（08:36 三份 StatusHelper 崩溃报告即此因）。正确写法实测遍历全部 PID EXIT=0、499 个读到能耗，成功率与 `proc_pidinfo` 一致（article: nosleeplab.com/notes/per-app-power-apple-silicon-mach-ticks-ri-energy-nj）。曾误判为"macOS 27 禁止跨进程读"而降级成 CPU 近似，已纠正。
 - **测试提示**：两个 API 在命令行工具里都可直接验证（需 `dangerouslyDisableSandbox`）；pid 1 会 EPERM，属正常。`proc_pid_rusage` 与 `proc_pidinfo` 在实测中成功 PID 集基本一致。
