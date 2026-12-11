@@ -2,7 +2,13 @@ import Foundation
 
 /// #07 状态图标左键排行榜的数据源。
 /// 只被四个独立 helper 编译：每个 helper 只展示自己那一项，每秒采一次所有进程。
-/// CPU / 内存取当前值；能耗影响按「自启动以来、最多 12 小时」滚动，输出 0–100 相对值。
+/// CPU / 内存取当前值；TMP 栏的「能耗影响」按「自启动以来、最多 12 小时」的 CPU 时间累计滚动，输出 0–100 相对值。
+///
+/// ⚠️ 数据源：2026-12-11 从 `proc_pid_rusage(RUSAGE_INFO_V6)` 换成 `proc_pidinfo(PROC_PIDTASKINFO)`。
+/// 原因：macOS 27 上 `proc_pid_rusage` 跨进程读会触发 `__stack_chk_fail` → SIGABRT（实测最小程序必崩，
+/// 崩溃栈见 DiagnosticReports/StatusHelper-2026-12-11-083657.ips），左键点 CPU/RAM/TMP 图标即杀掉 helper
+/// 进程 → 图标消失。`PROC_PIDTASKINFO` 实测遍历全部进程稳定退出。代价：没有 `ri_energy_nj` 能耗字段，
+/// TMP 栏改用 `pti_total_user + pti_total_system` 的 CPU 时间累计近似能耗影响（口径已变，见 AGENT.md）。
 final class ProcessRanking: ObservableObject {
     struct Entry: Identifiable {
         let id: String
@@ -21,7 +27,7 @@ final class ProcessRanking: ObservableObject {
     private let queue = DispatchQueue(label: "toolbox.ranking", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var lastWall = mach_absolute_time()
-    private var lastProc: [Int32: (ticks: UInt64, energy: UInt64)] = [:]
+    private var lastProc: [Int32: UInt64] = [:]  // pid → 上次累计 CPU 时间（纳秒）
     private var pathCache: [String: (key: String, name: String)] = [:]
     private var displayNames: [String: String] = [:]
 
@@ -71,39 +77,37 @@ final class ProcessRanking: ObservableObject {
         }
         guard count > 0 else { return }
 
-        let infoPointer = UnsafeMutablePointer<rusage_info_v6>.allocate(capacity: 1)
-        infoPointer.initialize(repeating: rusage_info_v6(), count: 1)
-        defer { infoPointer.deinitialize(count: 1); infoPointer.deallocate() }
-
-        var current: [Int32: (ticks: UInt64, energy: UInt64)] = [:]
+        var current: [Int32: UInt64] = [:]
         var cpuByApp: [String: Double] = [:]
         var memoryByApp: [String: UInt64] = [:]
         var energyByApp: [String: UInt64] = [:]
 
+        let taskInfoSize = Int32(MemoryLayout<proc_taskinfo>.size)
         for index in 0..<Int(count) / MemoryLayout<Int32>.size {
             let pid = pids[index]
             guard pid > 0 else { continue }
 
-            infoPointer.pointee = rusage_info_v6()
-            var raw: UnsafeMutableRawPointer? = UnsafeMutableRawPointer(infoPointer)
-            guard proc_pid_rusage(pid, Int32(RUSAGE_INFO_V6), &raw) == 0 else { continue }
-            let info = infoPointer.pointee
+            var info = proc_taskinfo()
+            let read = withUnsafeMutablePointer(to: &info) { ptr in
+                proc_pidinfo(pid, Int32(PROC_PIDTASKINFO), 0, ptr, taskInfoSize)
+            }
+            guard read == taskInfoSize else { continue }
 
             let path = executablePath(of: pid)
             let infoKey = appInfo(for: path.isEmpty ? processName(of: pid) : path)
             displayNames[infoKey.key] = infoKey.name
 
-            let ticks = info.ri_user_time &+ info.ri_system_time
-            let energy = info.ri_energy_nj
-            current[pid] = (ticks, energy)
+            // proc_taskinfo 的 CPU 时间是纳秒累计（pti_total_user + pti_total_system），
+            // 替代旧 rusage 的 tick 差值；内存用 pti_resident_size（常驻集，口径与旧 footprint 略异）。
+            let cpuNanos = info.pti_total_user &+ info.pti_total_system
+            current[pid] = cpuNanos
 
             if elapsed > 0, let previous = lastProc[pid] {
-                let deltaTicks = ticks >= previous.ticks ? ticks - previous.ticks : 0
-                let deltaEnergy = energy >= previous.energy ? energy - previous.energy : 0
-                cpuByApp[infoKey.key, default: 0] += Double(deltaTicks) / Double(elapsed)
-                energyByApp[infoKey.key, default: 0] += deltaEnergy
+                let deltaNanos = cpuNanos >= previous ? cpuNanos - previous : 0
+                cpuByApp[infoKey.key, default: 0] += Double(deltaNanos) / Double(elapsed) / 1_000_000_000
+                energyByApp[infoKey.key, default: 0] += deltaNanos
             }
-            memoryByApp[infoKey.key, default: 0] += info.ri_phys_footprint
+            memoryByApp[infoKey.key, default: 0] += info.pti_resident_size
         }
         lastProc = current
 
@@ -147,8 +151,10 @@ final class ProcessRanking: ObservableObject {
         return result
     }
 
-    // MARK: - 能耗影响（12 小时相对值）
+    // MARK: - 能耗影响近似（12 小时 CPU 时间相对值）
 
+    /// 2026-12-11 口径变更：旧版用 rusage 的 ri_energy_nj（真实能耗），
+    /// 换成 proc_pidinfo 后无能耗字段，改为累计 CPU 纳秒近似。名字保留 energy 避免大改结构。
     private func addEnergyToBucket(_ deltas: [String: UInt64]) {
         let index = Int(Date().timeIntervalSince1970 / bucketSeconds) % Self.bucketCount
         if index != currentBucket {

@@ -55,10 +55,11 @@
 ## 6. 左键排行榜（`ProcessRanking.swift` / `RankingView.swift`）
 
 - **入口**：左键点圆环 → helper 自己弹排行窗（`RankingWindowController`，位于鼠标下方，关闭即停采样）；右键仍走分布式通知进主 App 的 #07 设置。不要再把左键接回 `launchApplication`，那会重复弹窗。
-- **数据源**：`proc_listpids` + `proc_pid_rusage(RUSAGE_INFO_V6)`，无 root、无 TCC 授权。按 bundle ID 聚合（读不到路径时退回进程名），Top 10、每秒刷新。
-  - **#07-1 CPU**：`ri_user_time + ri_system_time` 的 1 秒差值 / `mach_absolute_time` 差值。
-  - **#07-3 内存**：`ri_phys_footprint` 当前值，按 App 求和。
-  - **#07-4 温度**：用户要的是「app 的 12 小时功耗」，选的口径是**仿活动监视器的相对值**，不是 mWh。`ri_energy_nj` 差值累计进 72 个 10 分钟桶（最多 12 小时），再归一化成 0–100（最高 App = 100）。自启动起算、不落盘，helper 重启清零。Apple 的精确算法未公开，这是同口径近似，不要写成真实瓦时。
+- **数据源**：`proc_listpids` + `proc_pidinfo(PROC_PIDTASKINFO)`，无 root、无 TCC 授权。按 bundle ID 聚合（读不到路径时退回进程名），Top 10、每秒刷新。
+  - ⚠️ **2026-12-11 换源**：旧版 `proc_pid_rusage(RUSAGE_INFO_V6)` 在 macOS 27.2.1 上跨进程读触发 `__stack_chk_fail` → SIGABRT（最小程序遍历全部 PID 必崩，崩在 `ProcessRanking.sample()`，崩溃报告 `DiagnosticReports/StatusHelper-2026-12-11-083657.ips`），表现是**左键点 CPU/RAM/TMP 图标后 helper 进程被杀、图标消失**；GPU 走趋势分支不调它所以没崩。`proc_pidinfo(PROC_PIDTASKINFO)` 实测遍历全部 760 个进程稳定退出（EXIT=0）。**禁止改回 `proc_pid_rusage`**。
+  - **#07-1 CPU**：`pti_total_user + pti_total_system`（纳秒）1 秒差值 / `mach_absolute_time` 差值 / 1e9 得到占用率。
+  - **#07-3 内存**：`pti_resident_size`（常驻集）当前值，按 App 求和。口径与旧 `ri_phys_footprint` 略异，数值通常略小，不要改回。
+  - **#07-4 温度**：窗口标题「CPU 耗时排行」。`proc_taskinfo` **没有能耗字段**（`ri_energy_nj` 只在 rusage），口径从真实能耗改为 **CPU 时间累计近似**：纳秒差值累计进 72 个 10 分钟桶（最多 12 小时），归一化成 0–100 相对值（最高 App = 100）。自启动起算、不落盘，helper 重启清零。窗内提示已同步为「CPU 时间相对值」，不要写成真实功耗 / 瓦时。
   - **#07-2 GPU**：没有按进程的 GPU 数据源，按用户选择做**最近 30 秒整机利用率趋势曲线**，不做假排行。
 - 排行窗用 SwiftUI，helper 构建需链 SwiftUI 并编译 `ProcessRanking.swift` / `RankingView.swift`。采样在 `DispatchQueue(label:"toolbox.ranking", qos:.utility)`，发布回主线程。
-- **测试限制**：命令行工具沙箱会拦跨进程 `proc_pid_rusage`（自身 PID 正常，读别的 PID 会让进程在退出时 SIGABRT），所以不能用独立脚本验证排行输出；真实 helper 由主 App 拉起，不受该沙箱限制。
+- **测试提示**：`proc_pidinfo(PROC_PIDTASKINFO)` 在命令行工具里可直接验证（`/tmp/pt.swift` 曾遍历 760 PID 全通过）；旧的 `proc_pid_rusage` 会被沙箱拦也会在真实 helper 里崩，两者都已实测，不要凭旧结论「命令行沙箱才拦、helper 不受影响」判断。
