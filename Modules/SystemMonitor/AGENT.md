@@ -31,7 +31,7 @@
 - **呈现层短动画（2026-12-11 定为「目标锁定 + 定时长缓动」）**：helper 的低频轮询只做两件事——读开关、比较采样值是否变化；**静止时零位图重绘**。**四项轮询统一 5s（2026-12-11 用户从 1s 一路拉长到 5s，进一步降低轮询频率省电；开关显隐响应也随之为最多 5 秒）**。底层采样由这个 tick 驱动，所以 CPU / GPU / 内存 / 温度的实际采样频率也一同降到每 5 秒一次。数值变化超过阈值（CPU 2%、GPU 2%、内存 0.8%、温度 0.4°C）才启动一次过渡：
   - **目标锁定（铁律）**：`beginDisplayAnimation()` 内采一次 `snapshot()` 锁定为 `animationTo`，同时记下当前呈现值 `animationFrom`，返回起点；helper **必须先画起点、再逐帧过渡**，绝不先画目标——先画目标再插值回起点就是「一进一退的抽搐」（2026-12-11 用户反馈，专业表述＝目标值漂移）。
   - **动画期间绝不调用 `snapshot()`**：`displaySnapshot()` 只对锁定的起止值做 smoothstep（`t*t*(3-2t)`）缓动，固定 `displayFrames = 5` 帧 × 0.1s = 0.5s；第 5 帧 `t=1` 精确等于目标并清除锁定，不需额外的 `settleDisplay()` 对齐。旧实现每帧重采样导致目标漂移，已废弃。
-  - **底层节奏随轮询**：四项采样都在 tick 里触发，轮询 5s → 采样也 5s 一次（`cacheWindow=0.4` / `gpuCacheWindow=1.0` / `tempInterval=1.0` 这些去抖上限都没变、只是不再成为瓶颈）；压力等级离散不插值。⚠️ GPU「3 次平均」现在等于最近 3 轮 ≈ 15 秒，不再是 3 秒；排行弹窗自己的 1s 采样不受轮询影响。
+  - **底层节奏随轮询**：四项采样都在 tick 里触发，轮询 5s → 采样也 5s 一次（`cacheWindow=0.4` / `gpuCacheWindow=1.0` / `tempInterval=1.0` 这些去抖上限都没变、只是不再成为瓶颈）；压力等级离散不插值。⚠️ GPU「3 次平均」现在等于最近 3 轮 ≈ 15 秒，不再是 3 秒；排行弹窗自己的 5s 采样不受图标轮询影响。
   - **为什么改**：四个 helper 原以 30fps 常驻重绘（合计 120 次/秒位图绘制），实测四进程合计 2332 mJ / 12s，是企业微信主进程（119 mJ）的约 20 倍。改事件驱动后四进程合计 296 mJ / 12s（约 -87%），工具箱整体已到企业微信同一量级。⚠️ 活动监视器「12 小时电源」是滚动 12 小时窗口，改造后不会立刻回落，需等旧数据滚出。
 - **⚠️ 前景色**用按钮 `effectiveAppearance`（`RingIcon.foreground(for:)`），不用 `NSApp.effectiveAppearance`：浅色模式 + 深色壁纸时菜单栏变暗，用 labelColor 会画黑字导致隐形。
 
@@ -59,13 +59,14 @@
 
 ## 6. 左键排行榜（`ProcessRanking.swift` / `RankingView.swift`）
 
-- **入口**：左键点圆环 → helper 自己弹排行详情 **popover**（`RankingPopoverController`，相对菜单栏按钮弹出；`behavior = .transient` 无标题栏 / 关闭按钮、点外部任意处自动关闭；重复点同一图标 toggle 关闭）；关闭即停采样；右键仍走分布式通知进主 App 的 #07 设置。不要再把左键接回 `launchApplication`，那会重复弹窗。_popover 化于 2026-12-11 用户定_。
+- **入口**：左键点圆环 → helper 自己弹排行详情 **popover**（`RankingPopoverController`，相对菜单栏按钮弹出；无标题栏 / 关闭按钮；重复点同一图标 toggle 关闭）；关闭即停采样；右键仍走分布式通知进主 App 的 #07 设置。不要再把左键接回 `launchApplication`，那会重复弹窗。_popover 化于 2026-12-11 用户定_。
+  - **⚠️ 点外部关闭必须靠全局鼠标监听，不能只靠 `.transient`（2026-12-11 用户反馈补）**：菜单栏 helper 是 accessory App（无主窗口、永不激活），`.transient` 的「点外部自动关闭」依赖常规 App 的激活状态切换，在 accessory 上不可靠——点其他 App / 桌面不会关。解法：`popover.show()` 后用 `NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown])` 监听本 App 之外的点击，触发即 `popover.close()`（回主线程）；`popoverDidClose` 里 `removeMonitor` 并停采样，`deinit` 再兜底移除。global monitor 只收别的 App 的点击，点自己 popover / 菜单栏按钮走 local 分发不触发，不会误关自己。`.transient` 仍保留作常规补充。
   - **⚠️ 跨进程互斥（2026-12-11 用户反馈补）**：四个 helper 是独立进程、各持一个 popover，`.transient` 只响应普通「点外部」，**点另一个进程的菜单栏图标不算点外部**，导致 A 开着时点 B，A 不自动关。解法：弹出前 `DistributedNotificationCenter` 广播 `StatusBridge.closeRankingNotification`（object = 发起方 `kind.rawValue`），其他 helper 的 `RankingPopoverController` 监听后 `popover.close()`（连带 `popoverDidClose` 停采样）；object 等于自己 kind 时过滤，避免自关。监听注册用 `queue: .main`（close 必须在主线程），`deinit` 移除 observer。不要退回只靠 `.transient`。
-- **数据源**：`proc_listpids` + `proc_pidinfo(PROC_PIDTASKINFO)`（CPU/内存）+ `proc_pid_rusage(RUSAGE_INFO_V6)` 的 `ri_energy_nj`（能耗），无 root、无 TCC 授权。按 bundle ID 聚合（读不到路径时退回进程名），Top 10、每秒刷新。
+- **数据源**：`proc_listpids` + `proc_pidinfo(PROC_PIDTASKINFO)`（CPU/内存）+ `proc_pid_rusage(RUSAGE_INFO_V6)` 的 `ri_energy_nj`（能耗），无 root、无 TCC 授权。按 bundle ID 聚合（读不到路径时退回进程名），Top 10、每 5 秒刷新（2026-12-11 用户嫌 1 秒太快改）。
   - **#07-1 CPU**：`pti_total_user + pti_total_system` 的 1 秒差值 / `mach_absolute_time` 差值。⚠️ **Apple Silicon 上这是 Mach tick 不是纳秒**（实测 timebase=125/3≈41.7），但占用率是**比值**（分子分母同为 tick），timebase 自动抵消，**不要乘 timebase 也不要除 1e9**——2026-12-11 曾误加 `/1e9` 导致占用率缩小约 1e9 倍。只有把 tick 当"秒"展示时才需 `mach_timebase_info` 转换。
   - **#07-3 内存**：`pti_resident_size`（常驻集）当前值，按 App 求和。口径与旧 `ri_phys_footprint` 略异，数值通常略小。
   - **#07-4 温度**：窗口标题「能耗影响排行」。`ri_energy_nj` 是内核 per-process CPU 硬件 DPE counter 估算（纳焦），**与活动监视器 Energy Impact / 12 hr Power 同源**（但活动监视器 0–100 相对值算法未公开且综合 CPU/GPU/磁盘/网络，第三方拿不到完全相同的数）。取纳焦差值累计进 72 个 10 分钟桶（最多 12 小时），归一化成 0–100 相对值（最高 App = 100）。自启动起算、不落盘，helper 重启清零。不要写成真实功耗 / 瓦时。
-  - **#07-2 GPU**：没有按进程的 GPU 数据源，按用户选择做**最近 30 秒整机利用率趋势曲线**，不做假排行。
+  - **#07-2 GPU**：没有按进程的 GPU 数据源，按用户选择做**最近 30 个点（5 秒/点 = 2.5 分钟）整机利用率趋势曲线**，不做假排行。
 - 排行详情用 SwiftUI + `NSPopover` 承载，helper 构建需链 SwiftUI 并编译 `ProcessRanking.swift` / `RankingView.swift`。采样在 `DispatchQueue(label:"toolbox.ranking", qos:.utility)`，发布回主线程。popover 关闭走 `NSPopoverDelegate.popoverDidClose` 停采样（旧版靠 `NSWindowDelegate.windowWillClose`，popover 化后不再有 window）。
 - ⚠️ **`proc_pid_rusage` 调用方式（血泪坑，2026-12-11 两次踩）**：`rusage_info_t` 是 `void *`，必须 `withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) } }`，让内核写入 464 字节结构体本体。**绝不能**写成 `var raw: UnsafeMutableRawPointer? = UnsafeMutableRawPointer(infoPointer); proc_pid_rusage(pid, flavor, &raw)`——那样内核把 464 字节写进 8 字节栈变量 → 栈溢出 → `__stack_chk_fail` → SIGABRT → helper 进程被杀、**左键点 CPU/RAM/TMP 图标后图标消失**（08:36 三份 StatusHelper 崩溃报告即此因）。正确写法实测遍历全部 PID EXIT=0、499 个读到能耗，成功率与 `proc_pidinfo` 一致（article: nosleeplab.com/notes/per-app-power-apple-silicon-mach-ticks-ri-energy-nj）。曾误判为"macOS 27 禁止跨进程读"而降级成 CPU 近似，已纠正。
 - **测试提示**：两个 API 在命令行工具里都可直接验证（需 `dangerouslyDisableSandbox`）；pid 1 会 EPERM，属正常。`proc_pid_rusage` 与 `proc_pidinfo` 在实测中成功 PID 集基本一致。
