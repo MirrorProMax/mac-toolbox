@@ -63,10 +63,10 @@ final class SystemMetrics {
     /// GPU 单独每秒采样一次：3 次平均 = 最近 3 秒，凑够后滚动。
     private let gpuCacheWindow: TimeInterval = 1.0
 
-    // MARK: - 呈现层平滑（插值动画）
+    // MARK: - 呈现层：目标锁定 + 定时长缓动
     //
-    // 底层节奏：GPU 每秒、温度每秒（后台）、CPU / 内存 0.4s 去抖。
-    // 这里只让「呈现值」在变化后的短动画里逼近「实际值」，不新增采样；静止后不再逐帧调用。
+    // 一个采样周期只锁定一个目标值，动画期间绝不再调用 snapshot()。
+    // 旧实现每帧重新采样，目标在动画途中漂移，视觉上表现为「抽搐」（2026-12-11 用户反馈）。
     private struct DisplayState {
         var cpu = 0.0
         var gpu = 0.0
@@ -74,11 +74,31 @@ final class SystemMetrics {
         var memoryTotal = 0.0
         var tempMin = 0.0
         var tempMax = 0.0
+
+        init(_ s: Snapshot) {
+            cpu = s.cpu
+            gpu = s.gpu
+            memoryUsed = s.memoryUsed
+            memoryTotal = s.memoryTotal
+            tempMin = s.tempMin
+            tempMax = s.tempMax
+        }
     }
+
+    /// 固定 5 帧 × 0.1s = 0.5s 走完一次过渡，落在 1s 采样周期内。
+    static let displayFrames = 5
     private var displayed: DisplayState?
-    private var lastDisplayAt = Date.distantPast
-    /// 指数平滑时间常数（秒）：约 3τ≈0.45s 收敛到 95%。只作用于呈现层，不改采样频率。
-    private let displayTau: TimeInterval = 0.15
+    /// 本轮动画的起点（锁定瞬间的呈现值）与目标（锁定瞬间采到的实际值）。
+    private var animationFrom: DisplayState?
+    private var animationTo: Snapshot?
+    private var animationFrame = 0
+
+    private func snapshot(from state: DisplayState, pressure: Int) -> Snapshot {
+        Snapshot(cpu: state.cpu, gpu: state.gpu,
+                 memoryUsed: state.memoryUsed, memoryTotal: state.memoryTotal,
+                 memoryPressure: pressure,
+                 tempMin: state.tempMin, tempMax: state.tempMax)
+    }
 
     // 温度单独在后台队列采集：全扫 40 节点约 42ms，不能占主线程。
     private let tempQueue = DispatchQueue(label: "toolbox.temp", qos: .utility)
@@ -111,53 +131,39 @@ final class SystemMetrics {
         return snapshot
     }
 
-    /// 呈现层快照：底层 `snapshot()` 照常采样，显示值按指数平滑逼近实际值。
-    /// 由圆环在「数值变化触发的短动画」里以 10fps 调用（3 帧后由 `settleDisplay()` 对齐）；
-    /// 静止时不调用，不产生位图重绘。压力等级是离散值，不插值。
+    /// 一个采样周期只采一次：把当前实际值锁定为本轮动画目标，返回动画起点的呈现值。
+    /// helper 必须从起点开始画，而不是先画目标再插值回去——那正是「抽搐」的来源。
+    func beginDisplayAnimation() -> Snapshot {
+        let target = snapshot()
+        animationTo = target
+        animationFrom = displayed ?? DisplayState(target)
+        animationFrame = 0
+        return displayed.map { snapshot(from: $0, pressure: target.memoryPressure) } ?? target
+    }
+
+    /// 过渡帧：朝锁定的目标做 smoothstep 缓动，全程不再采样，目标恒定。
+    /// 第 `displayFrames` 帧精确等于目标并清除锁定；静止期间不调用，零重绘。
+    /// 压力等级是离散值，不插值。
     func displaySnapshot() -> Snapshot {
-        let actual = snapshot()
-        let now = Date()
-        let dt = min(max(now.timeIntervalSince(lastDisplayAt), 0), 0.5)  // 限幅，防止休眠回来一次跳变过猛
-        lastDisplayAt = now
-
-        guard var shown = displayed else {
-            displayed = DisplayState(cpu: actual.cpu, gpu: actual.gpu,
-                                     memoryUsed: actual.memoryUsed, memoryTotal: actual.memoryTotal,
-                                     tempMin: actual.tempMin, tempMax: actual.tempMax)
-            return actual
-        }
-        let k = 1 - exp(-dt / displayTau)
-        func approach(_ current: Double, _ target: Double) -> Double {
-            current + (target - current) * k
-        }
-        shown.cpu         = approach(shown.cpu, actual.cpu)
-        shown.gpu         = approach(shown.gpu, actual.gpu)
-        shown.memoryUsed  = approach(shown.memoryUsed, actual.memoryUsed)
-        shown.memoryTotal = approach(shown.memoryTotal, actual.memoryTotal)
-        shown.tempMin     = approach(shown.tempMin, actual.tempMin)
-        shown.tempMax     = approach(shown.tempMax, actual.tempMax)
+        guard let to = animationTo, let from = animationFrom else { return snapshot() }
+        animationFrame += 1
+        let t = min(1.0, Double(animationFrame) / Double(Self.displayFrames))
+        let eased = t * t * (3 - 2 * t)   // smoothstep：首尾速度为 0，中段平滑
+        func lerp(_ a: Double, _ b: Double) -> Double { a + (b - a) * eased }
+        var shown = DisplayState(to)
+        shown.cpu         = lerp(from.cpu, to.cpu)
+        shown.gpu         = lerp(from.gpu, to.gpu)
+        shown.memoryUsed  = lerp(from.memoryUsed, to.memoryUsed)
+        shown.memoryTotal = lerp(from.memoryTotal, to.memoryTotal)
+        shown.tempMin     = lerp(from.tempMin, to.tempMin)
+        shown.tempMax     = lerp(from.tempMax, to.tempMax)
         displayed = shown
-
-        return Snapshot(cpu: shown.cpu, gpu: shown.gpu,
-                        memoryUsed: shown.memoryUsed, memoryTotal: shown.memoryTotal,
-                        memoryPressure: actual.memoryPressure,
-                        tempMin: shown.tempMin, tempMax: shown.tempMax)
-    }
-
-    /// 短动画开始前把时钟归零：停摆期间累积的 dt 会让第一帧直接跳到目标值，失去过渡感。
-    func beginDisplayAnimation() {
-        lastDisplayAt = Date()
-    }
-
-    /// 短动画结束后把呈现值对齐到当前实际值。
-    /// 0.3 秒 10fps 只能收敛约 86%，不对齐就会永远停在中间值（静止后不再重绘）。
-    func settleDisplay() -> Snapshot {
-        let actual = snapshot()
-        displayed = DisplayState(cpu: actual.cpu, gpu: actual.gpu,
-                                 memoryUsed: actual.memoryUsed, memoryTotal: actual.memoryTotal,
-                                 tempMin: actual.tempMin, tempMax: actual.tempMax)
-        lastDisplayAt = Date()
-        return actual
+        let result = snapshot(from: shown, pressure: to.memoryPressure)
+        if animationFrame >= Self.displayFrames {
+            animationTo = nil
+            animationFrom = nil
+        }
+        return result
     }
 
     // MARK: - 温度调度（后台采集，主线程只读缓存）

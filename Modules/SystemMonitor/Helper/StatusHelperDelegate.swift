@@ -105,10 +105,11 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         let actual = metrics.snapshot()
         if let lastDrawn, !Self.changed(actual, lastDrawn, kind: kind) { return }
 
-        // 数值变了：先按实际值画一帧，再启动约 0.3 秒的短过渡（10fps × 3 帧）。
-        metrics.beginDisplayAnimation()
+        // 数值变了：锁定本周期目标，从「当前显示值」开始过渡。
+        // 不先画目标——先画目标再插值回起点会造成一进一退的抽搐。
+        let start = metrics.beginDisplayAnimation()
         animationFrames = 0
-        draw(actual, on: button)
+        draw(start, on: button)
         let timer = Timer(timeInterval: 1.0 / 10, repeats: true) { [weak self] _ in
             self?.animateTick()
         }
@@ -119,11 +120,10 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
     private func animateTick() {
         animationFrames += 1
         guard let button = item?.button else { return }
-        // 最后一帧直接对齐实际值：0.3 秒插值只能收敛约 86%，静止后不再重绘，
-        // 不对齐就会永远停在中间值。
-        let s = animationFrames >= 3 ? metrics.settleDisplay() : metrics.displaySnapshot()
+        // 逐帧朝锁定目标插值，全程不再采样；第 5 帧精确到位。
+        let s = metrics.displaySnapshot()
         draw(s, on: button)
-        if animationFrames >= 3 {
+        if animationFrames >= SystemMetrics.displayFrames {
             animationTimer?.invalidate()
             animationTimer = nil
         }
