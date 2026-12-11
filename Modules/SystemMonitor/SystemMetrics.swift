@@ -51,8 +51,15 @@ final class SystemMetrics {
         /// 芯片最高温（摄氏度），全传感器中的最大值；读不到时为 0。
         let tempMax: Double
         /// 全部测温点的温度（摄氏度），保持 IOHID 传感器顺序；读不到时为空。
-        /// #07-4 叠加环用：每段弧长正比于该点温度。
+        /// #07-4 温度压力率用：对全部点求平均。
         let temps: [Double]
+        /// #07-4 温度压力率（E 方案，用户 2026-12-11 定）：N 个测温点之和 / (N×100)，
+        /// 即平均温度 / 100。单点极高会被其余低温点稀释，反映整体热压力；
+        /// N 动态取当前设备实际读到的测温点数量，不同机型自动适配。
+        var tempPressure: Double {
+            guard !temps.isEmpty else { return 0 }
+            return temps.reduce(0, +) / Double(temps.count) / 100
+        }
     }
 
     private var lastCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?

@@ -28,7 +28,7 @@
 - **⚠️ 自激循环坑**：`StatusHelperHost` 监听 `UserDefaults.didChangeNotification` 同步 plist；早期版本无条件写 group 域导致 didChange 自激循环、主线程卡死被 watchdog 杀（主 App 启动 ~1s 后消失且无 willTerminate）。现在写文件不触发 didChange，已消除。若以后改回写 UserDefaults，务必幂等（只在不同才写）。
 - **点击 helper 图标**：`HelperClickView` 左/右键发 `DistributedNotification`（name `StatusBridge.openSettingsNotification`，object = tabIndex 字符串），主 App 在 `ToolboxAppDelegate.statusIconOpenSettings(_:)` 里写 `settingsTab.07` 并弹 #07 设置浮窗。**不要对已运行的主 App 调 `NSWorkspace.launchApplication`**——它会触发 `applicationShouldHandleReopen` 再弹一次「Mac 工具箱设置」大窗，一次点击两个窗（2026-12-11 实测）。只在主 App 进程不存在（崩溃留下孤儿 helper）时才拉起，并延迟 1s 等通知观察器注册后再发。
 - **build.sh 交互**：退出旧实例时按 `pgrep -f "StatusHelper-"` 取 PID 逐个 kill（不按 bundle ID——helper 命令行是二进制路径，含中文「Mac 工具箱」，pkill -f 匹配不稳）。
-- **呈现层短动画（2026-12-11 定为「目标锁定 + 定时长缓动」）**：helper 的低频轮询只做两件事——读开关、比较采样值是否变化；**静止时零位图重绘**。**四项轮询统一 5s（2026-12-11 用户从 1s 一路拉长到 5s，进一步降低轮询频率省电；开关显隐响应也随之为最多 5 秒）**。底层采样由这个 tick 驱动，所以 CPU / GPU / 内存 / 温度的实际采样频率也一同降到每 5 秒一次。数值变化超过阈值（CPU 2%、GPU 2%、内存 0.8%、温度 0.4°C）才启动一次过渡：
+- **呈现层短动画（2026-12-11 定为「目标锁定 + 定时长缓动」）**：helper 的低频轮询只做两件事——读开关、比较采样值是否变化；**静止时零位图重绘**。**四项轮询统一 5s（2026-12-11 用户从 1s 一路拉长到 5s，进一步降低轮询频率省电；开关显隐响应也随之为最多 5 秒）**。底层采样由这个 tick 驱动，所以 CPU / GPU / 内存 / 温度的实际采样频率也一同降到每 5 秒一次。数值变化超过阈值（CPU 2%、GPU 2%、内存 0.8%、温度压力率 0.004 ≈ 平均温度 0.4°C）才启动一次过渡：
   - **目标锁定（铁律）**：`beginDisplayAnimation()` 内采一次 `snapshot()` 锁定为 `animationTo`，同时记下当前呈现值 `animationFrom`，返回起点；helper **必须先画起点、再逐帧过渡**，绝不先画目标——先画目标再插值回起点就是「一进一退的抽搐」（2026-12-11 用户反馈，专业表述＝目标值漂移）。
   - **动画期间绝不调用 `snapshot()`**：`displaySnapshot()` 只对锁定的起止值做 smoothstep（`t*t*(3-2t)`）缓动，固定 `displayFrames = 5` 帧 × 0.1s = 0.5s；第 5 帧 `t=1` 精确等于目标并清除锁定，不需额外的 `settleDisplay()` 对齐。旧实现每帧重采样导致目标漂移，已废弃。
   - **底层节奏随轮询**：四项采样都在 tick 里触发，轮询 5s → 采样也 5s 一次（`cacheWindow=0.4` / `gpuCacheWindow=1.0` / `tempInterval=1.0` 这些去抖上限都没变、只是不再成为瓶颈）；压力等级离散不插值。⚠️ GPU「3 次平均」现在等于最近 3 轮 ≈ 15 秒，不再是 3 秒；排行弹窗自己的 5s 采样不受图标轮询影响。
@@ -41,15 +41,16 @@
 - **CPU**：`host_processor_info(PROCESSOR_CPU_LOAD_INFO)`，所有核的 user+system+nice 之和 / 全部 tick；第一次调用无基准返回 0，靠 `&-` 防溢出。
 - **GPU**：遍历全部 `IOAccelerator` 条目，读 `PerformanceStatistics` 的 `Device Utilization %`（老机型回退 `GPU Activity(%)`），除以 100，取峰值。Apple Silicon 空闲基线约 48–50%（4K 输出更高），压测后十几秒回落——**是真实现象，别改成 IOReport**（其 GPU UT 通道读数恒 0 / 非法，实测不可用）。显示值再取最近 **N 次**原始读数的平均（默认 N=3，即最近 3 秒；设置页可在 1–10 次间改），`SystemMetrics.gpuSamples` 保留滑动窗口；第 3 次起是完整 3 秒滚动平均，前两次按已有样本显示、不让图标空着。次数从共享 plist 读，下轮采样生效。
 - **内存**：`host_statistics64` + `sysctl hw.memsize`。环长 B = (active+wired+compressed)/total（≈活动监视器「已用内存」）；尾段 = C − B，C = (total−free−inactive−speculative)/total。颜色取 `sysctl kern.memorystatus_vm_pressure_level`（1/2/4）。free 常年接近 0，**绝不能用 (total−free)/total**（永远 99%）。
-- **温度**（#07-4）：Apple Silicon **无公开温度 API**，走 IOHID 温度传感器——`IOHIDEventSystemClient` 匹配 `PrimaryUsagePage=0xff00 / PrimaryUsage=0x05`，遍历 service 读 `IOHIDServiceClientCopyEvent(type=15)` 的 `IOHIDEventGetFloatValue(field=15<<16)` 取每个节点温度。`sampleTemperature()` 返回**完整温度数组**（传感器顺序、剔除 ≤0 无效值），`tempMin/tempMax` 由数组求极值得到；叠加环用完整数组。M4 有 40 节点，空闲 31–52°C。公开 SDK 无头文件，用 `@_silgen_name` 声明（`CFRelease` 也要自己声明）。**全扫约 42ms，必须后台队列**：`tempQueue.async` 每秒一次，主线程只读缓存，采集期间沿用上一轮值（用户拍板：发起 1s 不变、延迟数据延续到下一周期）。别改主线程同步读。
+- **温度**（#07-4）：Apple Silicon **无公开温度 API**，走 IOHID 温度传感器——`IOHIDEventSystemClient` 匹配 `PrimaryUsagePage=0xff00 / PrimaryUsage=0x05`，遍历 service 读 `IOHIDServiceClientCopyEvent(type=15)` 的 `IOHIDEventGetFloatValue(field=15<<16)` 取每个节点温度。`sampleTemperature()` 返回**完整温度数组**（传感器顺序、剔除 ≤0 无效值），`tempMin/tempMax` 由数组求极值得到；`Snapshot.tempPressure`（E 方案）= 数组之和 /（count × 100）= 平均温度 / 100，N 动态取 `temps.count`。M4 有 40 节点，空闲 31–52°C。公开 SDK 无头文件，用 `@_silgen_name` 声明（`CFRelease` 也要自己声明）。**全扫约 42ms，必须后台队列**：`tempQueue.async` 每秒一次，主线程只读缓存，采集期间沿用上一轮值（用户拍板：发起 1s 不变、延迟数据延续到下一周期）。别改主线程同步读。
 
 ## 4. 绘制（`RingIcon.swift`）
 
 - 18×18pt，`@2x` 位图手绘（`NSBitmapImageRep`），环半径 7.5pt、线宽 2pt、起始角 90° 顺时针。
 - 轨道 = 前景色 22% 透明；主弧 = 压力色 / 温度色；尾段 = 前景色（内存用）；中间标签 = 窄体 6pt semibold compressed（"RAM" 宽 10.1pt；温度用 "TMP"）。
-- **#07-4 温度叠加环（`makeTemperatureArcs`，2026-12-11 用户最终定稿）**：每个测温点都从 12 点起点画弧，**弧长 = 绝对温度 / 100 × 360°**（高温面积大）；`valid` 按温度**降序**排列后绘制——最高温先画在底层、最低温最后画在顶层，短弧盖长弧、各层都露得出来。颜色 `rankColor(ratio)` 只按**温度排名**：index 0（最高温）橙 → 末位（最低温）白，橙白两色线性插值、按点数均分，**与绝对温度无关**（2026-12-11 用户把原三色「红白绿」改为两色「橙白」）。
-  - **画法演进（别走回头路）**：最初「40 段首尾相接各占一格」被用户明确否定——「任何一点差异都强制占用一点不是我的目的」；期间试过「每段按绝对温度取色（40 绿/60 白/80 红）」也被否——颜色要靠相对排名。当前唯一正确画法是上面的「同起点按绝对温度定弧长 + 降序叠加 + 排名色标」。色标也由三色「红→白→绿」改为两色「橙→白」（用户 2026-12-11 定），不要退回三色。更早的「最低温主弧 + 最高温白尾段」「每段自身沿弧白→绿渐变一遍」同样废弃。
-  - 传入 `temps` 数组（≤0 无效值剔除）；温度数组在 `DisplayState.temps` 里逐点参与 5 帧插值，长度变化时多出的点直接用目标值。
+- **#07-4 温度单圆环（E 方案「温度压力率」，2026-12-11 用户要求试用）**：helper 的 `.temp` 绘制分支调通用 `RingIcon.make(label:"TMP", fraction: s.tempPressure, tail: 0, color: color(forTemperature: 平均温度))`。`tempPressure` = `Snapshot.temps` 之和 /（count × 100）= 平均温度 / 100，N 动态取设备实际测温点数。单点极高被其余低温稀释、看出整体热压力。这是用户提出的 E 方案，替代了此前的多测温点叠加环。
+  - **叠加环代码保留但未调用**：`makeTemperatureArcs` + `rankColor` 仍在 `RingIcon.swift`，若用户试后不满意可直接把 `.temp` 分支切回去。切换点只有 `StatusHelperDelegate.draw` 一处 + `changed` 的 `.temp` 阈值（当前 `> 0.004` 压力率 ≈ 0.4℃）。
+  - **画法演进（别重复踩）**：E 方案之前历经「40 段首尾相接各占一格」（用户否：任一差异都强制占一格不是目的）→「同起点按绝对温度定弧长 + 降序叠加 + 排名色标橙白」。用户提出想看整体压力率后改 E 方案。更早的「最低温主弧 + 白尾段」「每段自身沿弧渐变」「每段按绝对温度取色」同样废弃。
+  - 温度数组在 `DisplayState.temps` 里逐点参与 5 帧插值，长度变化时多出的点直接用目标值；`tempPressure` 由插值后的数组算出，过渡平滑。实测平均温度多在 30–60℃，压力率约 0.3–0.6、环长期半满，阈值 < 60℃ 使颜色几乎恒绿——这是 E 方案的已知区分度短板，用户已知悉。
 - `image.isTemplate = false`（彩色图标，系统不接管着色）。
 
 ## 5. 已知取舍
@@ -57,7 +58,7 @@
 - 尾段（C−B）平时约 3% 弧长（1–2pt），用户已确认接受"看不见也没关系"。
 - 不做 tooltip 数值显示（中间只有标签，数值靠环目测）。
 - GPU / 内存 / CPU / 温度阈值（温度 < 60 绿 / 60–80 橙 / > 80 红）都是用户拍板值，不要自行调整。
-- 温度环「多测温点同起点叠加、**弧长由绝对温度定（高温面积大）**、按温度降序叠放（高温底层、低温顶层）、**颜色只按温度排名橙→白（两色）**」是用户 2026-12-11 最终定稿。不要退回三色「红白绿」或「首尾相接各占一格」「每段按绝对温度取色」「每段自身沿弧渐变」「最低温主弧 + 最高温白尾段」或单一平均温度。
+- 温度环当前是 E 方案「压力率单圆环」= 平均温度 / 100（用户 2026-12-11 要求试用），颜色阈值仍是温度 < 60 绿 / 60–80 橙 / > 80 红。若用户试后不满意要回退，把 `StatusHelperDelegate.draw` 的 `.temp` 分支切回 `makeTemperatureArcs`、`changed` 阈值切回 `abs(tempMax) > 0.4` 即可。不要退回三色「红白绿」或「首尾相接各占一格」等更早画法。
 - 设置面板用户要求极简：每页只有一个「启用」标签 + 开关，不要加说明段 / GroupBox / 阈值文字；GPU 页例外地多一行用户明确要求的「取最近 N 次」输入，仍不要加说明段。
 
 ## 6. 左键排行榜（`ProcessRanking.swift` / `RankingView.swift`）

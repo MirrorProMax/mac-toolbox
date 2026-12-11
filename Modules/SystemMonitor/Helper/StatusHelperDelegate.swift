@@ -138,7 +138,7 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         case .gpu: return abs(a.gpu - b.gpu) > 0.02
         case .ram: return abs(a.memoryUsed - b.memoryUsed) > 0.008
                     || a.memoryPressure != b.memoryPressure
-        case .temp: return abs(a.tempMax - b.tempMax) > 0.4
+        case .temp: return abs(a.tempPressure - b.tempPressure) > 0.004  // 压力率 0.004 ≈ 平均温度 0.4℃
         }
     }
 
@@ -159,9 +159,10 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
                                   color: RingIcon.color(forPressure: s.memoryPressure),
                                   foreground: RingIcon.foreground(for: button.effectiveAppearance))
         case .temp:
-            // 叠加环：每个测温点一段弧，弧长正比于该点温度，沿弧白→绿渐变。
-            image = RingIcon.makeTemperatureArcs(label: kind.label, temps: s.temps,
-                                                 foreground: RingIcon.foreground(for: button.effectiveAppearance))
+            // E 方案：温度压力率 = 平均温度 / 100，画成单圆环。颜色沿用绝对温度阈值口径。
+            image = RingIcon.make(label: kind.label, fraction: s.tempPressure, tail: 0,
+                                  color: RingIcon.color(forTemperature: s.tempPressure * 100),
+                                  foreground: RingIcon.foreground(for: button.effectiveAppearance))
         }
         button.image = image
         lastDrawn = s
