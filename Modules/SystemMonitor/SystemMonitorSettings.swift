@@ -24,7 +24,7 @@ struct SystemMonitorSettings: View {
 }
 
 /// @AppStorage 写入标准域（键不变），这里把四个开关值与 GPU 平均次数镜像到共享 plist。
-/// helper 每秒读该文件决定显隐；GPU helper 每次采样读次数，无需跨进程通知。
+/// helper 每 5 秒读该文件决定显隐；GPU helper 每次采样读次数，无需跨进程通知。
 private func syncBridge(gpuAverage: Int? = nil) {
     let standard = UserDefaults.standard
     var values: [IndicatorKind: Bool] = [:]

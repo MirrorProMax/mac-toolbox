@@ -55,7 +55,7 @@ final class StatusHelperHost {
             values[kind] = enabled
 
             // 只有「之前记录过状态」才算跃变；首次同步不补拉（紧接着 launchAll 会按序拉起）。
-            // 关→开且进程已死才补拉；在跑则什么都不做（图标由 helper 每秒读 plist 自动显隐）。
+            // 关→开且进程已死才补拉；在跑则什么都不做（图标由 helper 每 5 秒读 plist 自动显隐）。
             if let wasEnabled = lastVisibility[kind], enabled && !wasEnabled,
                processes[kind]?.isRunning != true {
                 toRelaunch.append(kind)

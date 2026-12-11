@@ -54,13 +54,13 @@ final class SystemMetrics {
 
     private var lastCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
     /// GPU 保留最近 N 次原始读数求平均（N 由 #07-2 设置页决定，默认 3 次）。
-    /// GPU 每秒采样一次，3 次就是最近 3 秒；只影响显示值，不改采样节奏。
+    /// GPU 采样由 helper 的 5s 轮询驱动，3 次就是最近约 15 秒；只影响显示值，不改采样节奏。
     private var gpuSamples: [Double] = []
     private var cached: Snapshot?
     private var cachedAt = Date.distantPast
     /// CPU / 内存的合并窗口；helper 拆分后每个进程只采自己那一项，这里只做本实例内的去抖。
     private let cacheWindow: TimeInterval = 0.4
-    /// GPU 单独每秒采样一次：3 次平均 = 最近 3 秒，凑够后滚动。
+    /// GPU 去抖上限 1s；实际采样由 helper 的 5s 轮询驱动（窗口不成为瓶颈）。
     private let gpuCacheWindow: TimeInterval = 1.0
 
     // MARK: - 呈现层：目标锁定 + 定时长缓动
@@ -85,7 +85,7 @@ final class SystemMetrics {
         }
     }
 
-    /// 固定 5 帧 × 0.1s = 0.5s 走完一次过渡，落在 1s 采样周期内。
+    /// 固定 5 帧 × 0.1s = 0.5s 走完一次过渡，落在 5s 采样周期内。
     static let displayFrames = 5
     private var displayed: DisplayState?
     /// 本轮动画的起点（锁定瞬间的呈现值）与目标（锁定瞬间采到的实际值）。
@@ -106,11 +106,11 @@ final class SystemMetrics {
     private var tempMax = 0.0
     private var tempLoading = false
     private var lastTempRequest = Date.distantPast
-    /// 温度采集间隔：与图标刷新同为 1s；上一轮读数在下一轮完成前持续呈现。
+    /// 温度采集节流上限 1s；实际由 helper 的 5s 轮询驱动（不会更快）。
     private let tempInterval: TimeInterval = 1.0
 
 
-    /// 取一次快照。GPU 每秒刷新，CPU / 内存 0.4s 去抖；温度只读后台缓存（不阻塞）。
+    /// 取一次快照（由 helper 的 5s 轮询驱动）。GPU 1s 去抖，CPU / 内存 0.4s 去抖；温度只读后台缓存（不阻塞）。
     func snapshot() -> Snapshot {
         if focus == nil || focus == .temp { requestTemperatureIfNeeded() }
         let now = Date()
