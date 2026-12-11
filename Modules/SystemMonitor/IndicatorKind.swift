@@ -66,6 +66,11 @@ enum StatusBridge {
     /// helper 图标被点击：发给主 App 请求打开 #07 设置面板，object = 指标的 tabIndex。
     static let openSettingsNotification = "com.example.mactoolbox.status.openSettings"
 
+    /// 排行 popover 跨进程互斥：任意 helper 弹出前广播此通知，其他 helper 收到即关自己的 popover。
+    /// 单点 .transient 不覆盖「点另一个进程的菜单栏图标」——AppKit 不认为那是「点外部」，
+    /// 所以 A 开着时点 B，A 不会自动关。object = 发起方的 kind.rawValue，用于过滤自己。
+    static let closeRankingNotification = "com.example.mactoolbox.status.closeRanking"
+
     /// 跨进程共享开关值用 plist 文件，不用 App Group：本机自签名（无 team ID）下
     /// App Group 容器不生效，UserDefaults(suiteName:) 会静默退回各自的标准域，四个
     /// helper 进程读不到主 App 写的值。固定路径的 plist 是所有进程都能读的真相源。
