@@ -31,8 +31,8 @@ struct RankingView: View {
 
     private var hint: String {
         switch model.kind {
-        case .cpu: return "最近 1 秒 · 按 App 聚合"
-        case .gpu: return "最近 30 秒 · 整机利用率"
+        case .cpu: return "最近 5 秒 · 按 App 聚合"
+        case .gpu: return "最近 2.5 分钟 · 整机利用率"
         case .ram: return "当前物理内存 · 按 App 聚合"
         case .temp: return "自启动起最多 12 小时 · 相对值 0–100"
         }
@@ -87,6 +87,10 @@ final class RankingPopoverController: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private var started = false
     private var closeObserver: NSObjectProtocol?
+    /// 菜单栏 App 是 accessory（无主窗口、永不激活），`.transient` 的「点外部关闭」
+    /// 依赖常规 App 的激活状态切换，在 accessory 上不可靠——点其他 App / 桌面不会关。
+    /// 用全局鼠标监听补上：监听到本 App 之外的点击就主动关（popover 自身点击不走 global monitor）。
+    private var outsideClickMonitor: Any?
 
     init(kind: IndicatorKind) {
         self.kind = kind
@@ -115,6 +119,25 @@ final class RankingPopoverController: NSObject, NSPopoverDelegate {
         if let closeObserver {
             DistributedNotificationCenter.default().removeObserver(closeObserver)
         }
+        removeOutsideClickMonitor()
+    }
+
+    private func installOutsideClickMonitor() {
+        guard outsideClickMonitor == nil else { return }
+        // global monitor 只收到「发生在别的 App / 桌面」的点击；
+        // 点自己的 popover 与菜单栏按钮走 local 分发，不会触发它，不会误关自己。
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self, self.started else { return }
+            // 关闭与停采样必须回主线程（popover 操作线程安全）。
+            DispatchQueue.main.async { self.popover.close() }
+        }
+    }
+
+    private func removeOutsideClickMonitor() {
+        if let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
     }
 
     /// 相对菜单栏按钮弹出（箭头指向按钮）。重复点同一个图标则关闭，避免叠加。
@@ -131,10 +154,12 @@ final class RankingPopoverController: NSObject, NSPopoverDelegate {
         model.start()
         started = true
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        installOutsideClickMonitor()
     }
 
     // MARK: NSPopoverDelegate
     func popoverDidClose(_ notification: Notification) {
+        removeOutsideClickMonitor()
         model.stop()
         started = false
     }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// #07 状态图标左键排行榜的数据源。
-/// 只被四个独立 helper 编译：每个 helper 只展示自己那一项，每秒采一次所有进程。
+/// 只被四个独立 helper 编译：每个 helper 只展示自己那一项，每 5 秒采一次所有进程。
 /// CPU / 内存取当前值；TMP 栏的「能耗影响」按「自启动以来、最多 12 小时」的内核能耗累计滚动，输出 0–100 相对值。
 ///
 /// 数据源（2026-12-11 定稿）：
@@ -23,7 +23,7 @@ final class ProcessRanking: ObservableObject {
     }
 
     @Published private(set) var entries: [Entry] = []
-    /// GPU 用：最近 30 次（30 秒）整机利用率。
+    /// GPU 用：最近 30 次（5 秒/次 = 2.5 分钟）整机利用率。
     @Published private(set) var gpuHistory: [Double] = []
     @Published private(set) var gpuCurrent = 0.0
 
@@ -51,7 +51,8 @@ final class ProcessRanking: ObservableObject {
         guard timer == nil else { return }
         sample()
         let source = DispatchSource.makeTimerSource(queue: queue)
-        source.schedule(deadline: .now() + 1, repeating: 1.0)
+        // 5 秒一次（用户 2026-12-11 定）：与图标轮询一致，降低排行采样的常驻开销。
+        source.schedule(deadline: .now() + 5, repeating: 5.0)
         source.setEventHandler { [weak self] in self?.sample() }
         source.resume()
         timer = source
