@@ -25,7 +25,7 @@ struct RankingView: View {
         case .cpu: return "CPU 占用排行"
         case .gpu: return "GPU 占用趋势"
         case .ram: return "内存占用排行"
-        case .temp: return "CPU 耗时排行"
+        case .temp: return "能耗影响排行"
         }
     }
 
@@ -34,7 +34,7 @@ struct RankingView: View {
         case .cpu: return "最近 1 秒 · 按 App 聚合"
         case .gpu: return "最近 30 秒 · 整机利用率"
         case .ram: return "当前物理内存 · 按 App 聚合"
-        case .temp: return "自启动起最多 12 小时 · CPU 时间相对值 0–100"
+        case .temp: return "自启动起最多 12 小时 · 相对值 0–100"
         }
     }
 

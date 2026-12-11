@@ -2,13 +2,18 @@ import Foundation
 
 /// #07 状态图标左键排行榜的数据源。
 /// 只被四个独立 helper 编译：每个 helper 只展示自己那一项，每秒采一次所有进程。
-/// CPU / 内存取当前值；TMP 栏的「能耗影响」按「自启动以来、最多 12 小时」的 CPU 时间累计滚动，输出 0–100 相对值。
+/// CPU / 内存取当前值；TMP 栏的「能耗影响」按「自启动以来、最多 12 小时」的内核能耗累计滚动，输出 0–100 相对值。
 ///
-/// ⚠️ 数据源：2026-12-11 从 `proc_pid_rusage(RUSAGE_INFO_V6)` 换成 `proc_pidinfo(PROC_PIDTASKINFO)`。
-/// 原因：macOS 27 上 `proc_pid_rusage` 跨进程读会触发 `__stack_chk_fail` → SIGABRT（实测最小程序必崩，
-/// 崩溃栈见 DiagnosticReports/StatusHelper-2026-12-11-083657.ips），左键点 CPU/RAM/TMP 图标即杀掉 helper
-/// 进程 → 图标消失。`PROC_PIDTASKINFO` 实测遍历全部进程稳定退出。代价：没有 `ri_energy_nj` 能耗字段，
-/// TMP 栏改用 `pti_total_user + pti_total_system` 的 CPU 时间累计近似能耗影响（口径已变，见 AGENT.md）。
+/// 数据源（2026-12-11 定稿）：
+/// - CPU / 内存：`proc_pidinfo(PROC_PIDTASKINFO)`，取 `pti_total_user + pti_total_system`、`pti_resident_size`（常驻集）。
+///   ⚠️ Apple Silicon 上 CPU 时间是 **Mach tick 不是纳秒**（timebase 125/3 ≈ 41.7），但占用率用
+///   deltaTicks / elapsed 的比值（分子分母同为 tick）即可，timebase 自动抵消——不要乘 timebase 或除 1e9。
+/// - 能耗：`proc_pid_rusage(RUSAGE_INFO_V6)` 的 `ri_energy_nj`（内核 per-process CPU 硬件 DPE counter 估算，纳焦），
+///   与活动监视器 Energy Impact / 12 hr Power 同源。⚠️ **调用方式极易写错**：`rusage_info_t` 是 `void *`，
+///   必须用 `withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: rusage_info_t?.self) { proc_pid_rusage(pid, flavor, $0) } }`
+///   让内核写入 464 字节结构体本体；若写成 `var raw: UnsafeMutableRawPointer? = ...; proc_pid_rusage(pid, flavor, &raw)`，
+///   内核会把 464 字节写进 8 字节栈变量 → 栈溢出 → `__stack_chk_fail` → SIGABRT → helper 被杀、图标消失
+///   （2026-12-11 08:36 三份 StatusHelper 崩溃报告正是此因）。正确写法实测遍历全部 PID EXIT=0、499 个读到能耗。
 final class ProcessRanking: ObservableObject {
     struct Entry: Identifiable {
         let id: String
@@ -27,7 +32,8 @@ final class ProcessRanking: ObservableObject {
     private let queue = DispatchQueue(label: "toolbox.ranking", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var lastWall = mach_absolute_time()
-    private var lastProc: [Int32: UInt64] = [:]  // pid → 上次累计 CPU 时间（纳秒）
+    /// pid → (上次 CPU 累计 Mach tick, 上次累计能耗纳焦)。两者都是累计值，本轮取差值。
+    private var lastProc: [Int32: (ticks: UInt64, energy: UInt64)] = [:]
     private var pathCache: [String: (key: String, name: String)] = [:]
     private var displayNames: [String: String] = [:]
 
@@ -77,7 +83,7 @@ final class ProcessRanking: ObservableObject {
         }
         guard count > 0 else { return }
 
-        var current: [Int32: UInt64] = [:]
+        var current: [Int32: (ticks: UInt64, energy: UInt64)] = [:]
         var cpuByApp: [String: Double] = [:]
         var memoryByApp: [String: UInt64] = [:]
         var energyByApp: [String: UInt64] = [:]
@@ -97,15 +103,20 @@ final class ProcessRanking: ObservableObject {
             let infoKey = appInfo(for: path.isEmpty ? processName(of: pid) : path)
             displayNames[infoKey.key] = infoKey.name
 
-            // proc_taskinfo 的 CPU 时间是纳秒累计（pti_total_user + pti_total_system），
-            // 替代旧 rusage 的 tick 差值；内存用 pti_resident_size（常驻集，口径与旧 footprint 略异）。
-            let cpuNanos = info.pti_total_user &+ info.pti_total_system
-            current[pid] = cpuNanos
+            // CPU 时间：Apple Silicon 上是 Mach tick。占用率 = deltaTicks / elapsed，
+            // 分子分母同为 Mach tick，timebase 自动抵消——不要再乘 timebase 或除 1e9，
+            // 否则占用率会被缩小约 1e9 倍（2026-12-11 曾引入此 bug）。
+            let cpuTicks = info.pti_total_user &+ info.pti_total_system
+            // 能耗：内核 per-process CPU 硬件 DPE counter 估算（纳焦），与活动监视器同源。
+            // ⚠️ 必须让内核写入 464 字节结构体本体（见文件头注释），否则栈溢出崩溃。
+            let energy = Self.energyNanojoules(pid: pid) ?? 0
+            current[pid] = (cpuTicks, energy)
 
             if elapsed > 0, let previous = lastProc[pid] {
-                let deltaNanos = cpuNanos >= previous ? cpuNanos - previous : 0
-                cpuByApp[infoKey.key, default: 0] += Double(deltaNanos) / Double(elapsed) / 1_000_000_000
-                energyByApp[infoKey.key, default: 0] += deltaNanos
+                let deltaTicks = cpuTicks >= previous.ticks ? cpuTicks - previous.ticks : 0
+                cpuByApp[infoKey.key, default: 0] += Double(deltaTicks) / Double(elapsed)
+                let deltaEnergy = energy >= previous.energy ? energy - previous.energy : 0
+                energyByApp[infoKey.key, default: 0] &+= deltaEnergy
             }
             memoryByApp[infoKey.key, default: 0] += info.pti_resident_size
         }
@@ -113,6 +124,18 @@ final class ProcessRanking: ObservableObject {
 
         addEnergyToBucket(energyByApp)
         publish(cpu: cpuByApp, memory: memoryByApp)
+    }
+
+    /// 读取进程累计 CPU 能耗（纳焦）。RUSAGE_INFO_V6 的 ri_energy_nj。
+    /// 正确写法：withMemoryRebound 把结构体指针转成 void** 传给内核，让内核往 464 字节本体写入。
+    private static func energyNanojoules(pid: Int32) -> UInt64? {
+        var info = rusage_info_v6()
+        let rc = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, Int32(RUSAGE_INFO_V6), $0)
+            }
+        }
+        return rc == 0 ? info.ri_energy_nj : nil
     }
 
     // MARK: - 进程信息
@@ -151,10 +174,9 @@ final class ProcessRanking: ObservableObject {
         return result
     }
 
-    // MARK: - 能耗影响近似（12 小时 CPU 时间相对值）
+    // MARK: - 能耗影响（12 小时内核能耗相对值）
 
-    /// 2026-12-11 口径变更：旧版用 rusage 的 ri_energy_nj（真实能耗），
-    /// 换成 proc_pidinfo 后无能耗字段，改为累计 CPU 纳秒近似。名字保留 energy 避免大改结构。
+    /// 传进来的是 ri_energy_nj 的纳焦累计（本轮采样增量），累计进 10 分钟桶。
     private func addEnergyToBucket(_ deltas: [String: UInt64]) {
         let index = Int(Date().timeIntervalSince1970 / bucketSeconds) % Self.bucketCount
         if index != currentBucket {
