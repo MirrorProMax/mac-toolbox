@@ -81,8 +81,10 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         IgnoredAppsStore.shared.reload()
 
         // 独立图标由宿主统一管理；模块只声明 StatusItemSpec。
+        // 创建时机放在 #07 helper 之后：NSStatusBar 把新图标插到最左，窗口复位
+        // （#01-2，由本管理器创建）只有晚于四个圆环入栏，才会排在它们左侧。
+        // 目标从左到右：窗口复位 → CPU → GPU → RAM → TMP → 工具箱（2026-12-11 用户定）。
         statusItemManager = StatusItemManager()
-        statusItemManager?.start()
 
         // 独立图标右键 → 该模块的设置浮窗（如右键 #01-2 复位按钮直接看 #01-2 设置）。
         NotificationCenter.default.addObserver(
@@ -97,6 +99,12 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(self, selector: #selector(statusIconOpenSettings(_:)),
                         name: Notification.Name(StatusBridge.openSettingsNotification), object: nil)
 #endif
+
+        // helper 进程异步入栏，延迟一小段再创建宿主独立图标，确保窗口复位排最左。
+        // 1.2s 覆盖四个 helper 从 Process.run() 到 NSStatusItem 上屏的时间。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            self?.statusItemManager?.start()
+        }
 
         // 常规窗口被关闭（红点 / Cmd+W）时回收 .accessory 策略。
         // AppKit 只有 willClose 通知，触发时该窗口 isVisible 仍是 true，不能当作「还有

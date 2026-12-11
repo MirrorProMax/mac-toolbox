@@ -50,7 +50,9 @@ final class StatusHelperHost {
     private func launchAll() {
         // Bundle.main.bundleURL 形如 .../Mac 工具箱.app/；helper 在 Contents/Library/LoginItems/。
         let dir = Bundle.main.bundleURL.appendingPathComponent(helpersDir)
-        for kind in IndicatorKind.allCases {
+        // NSStatusBar 把新图标插到最左，所以要让屏幕从左到右是设置页顺序
+        // （CPU→GPU→RAM→TMP），必须倒序拉起（TMP→RAM→GPU→CPU）。2026-12-11 用户定。
+        for kind in IndicatorKind.allCases.reversed() {
             let binary = dir.appendingPathComponent("StatusHelper-\(kind.rawValue).app")
                 .appendingPathComponent("Contents/MacOS/StatusHelper")
             guard FileManager.default.fileExists(atPath: binary.path) else {
