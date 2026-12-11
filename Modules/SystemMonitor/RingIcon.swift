@@ -93,8 +93,11 @@ enum RingIcon {
         return image
     }
 
-    /// #07-4 温度叠加环：每个测温点画一段弧，弧长正比于该点温度，按传入顺序
-    /// 首尾相接绕满一圈；每段自身沿弧从白渐变到绿，段与段的「绿→白」跳变天然分隔各点。
+    /// #07-4 温度叠加环：每个测温点都从 12 点起点画自己的弧，弧长 = 该点绝对温度
+    /// （0–100°C 量程），高温弧长、低温弧短；所有弧叠在一起，**温度降序绘制**——
+    /// 最高温先画在底层、最低温最后画在顶层，短弧盖在长弧上，各层都露得出来。
+    /// 颜色只按温度排名取：最高温红 → 中位白 → 最低温绿，红白绿渐变按点数均分，
+    /// 与绝对温度无关（用户 2026-12-11 定）。
     ///
     /// - temps: 各测温点摄氏度（传感器顺序），≤0 的无效读数会被剔除。
     /// - foreground: 轨道与标签底色（黑 / 白，由菜单栏外观决定）。
@@ -127,34 +130,22 @@ enum RingIcon {
         foreground.withAlphaComponent(0.22).setStroke()
         track.stroke()
 
-        let valid = temps.filter { $0 > 0 }
-        let total = valid.reduce(0, +)
-        if total > 0 {
-            let white = NSColor.white.usingColorSpace(.deviceRGB) ?? .white
-            let green = NSColor.systemGreen.usingColorSpace(.deviceRGB) ?? .systemGreen
-            // 每段沿弧细分成小段，取中点色做插值——18pt 圆环上 4 步足够呈现渐变，
-            // 也避免细分数过大导致相邻小段抗锯齿糊成一团。
-            let steps = 4
-            var angle = startAngle
-            for temp in valid {
-                let sweep = 360 * temp / total
+        let valid = temps.filter { $0 > 0 }.sorted(by: >)   // 降序：最高温先画在底层
+        let count = valid.count
+        if count > 0 {
+            for (index, temp) in valid.enumerated() {
+                let fraction = min(1, max(0, temp / 100))
+                let sweep = 360 * fraction
                 if sweep < 0.01 { continue }
-                for step in 0..<steps {
-                    let midT = (Double(step) + 0.5) / Double(steps)
-                    let a0 = angle - sweep * CGFloat(step) / CGFloat(steps)
-                    let a1 = angle - sweep * CGFloat(step + 1) / CGFloat(steps)
-                    let arc = NSBezierPath()
-                    arc.appendArc(withCenter: center, radius: radius,
-                                  startAngle: a0, endAngle: a1, clockwise: true)
-                    arc.lineWidth = lineWidth
-                    arc.lineCapStyle = .butt
-                    NSColor(deviceRed: white.redComponent + (green.redComponent - white.redComponent) * midT,
-                            green: white.greenComponent + (green.greenComponent - white.greenComponent) * midT,
-                            blue: white.blueComponent + (green.blueComponent - white.blueComponent) * midT,
-                            alpha: 1).setStroke()
-                    arc.stroke()
-                }
-                angle -= sweep
+                // 颜色按排名：index 0（最高温）= 红，末位（最低温）= 绿，中间白。
+                let ratio = count > 1 ? Double(index) / Double(count - 1) : 0
+                let arc = NSBezierPath()
+                arc.appendArc(withCenter: center, radius: radius,
+                              startAngle: startAngle, endAngle: startAngle - sweep, clockwise: true)
+                arc.lineWidth = lineWidth
+                arc.lineCapStyle = .butt
+                Self.rankColor(ratio).setStroke()
+                arc.stroke()
             }
         }
 
@@ -185,6 +176,23 @@ enum RingIcon {
         if celsius >= 80 { return .systemRed }
         if celsius >= 60 { return .systemOrange }
         return .systemGreen
+    }
+
+    /// #07-4 叠加环的排名色标：ratio=0（最高温）红、0.5 白、1（最低温）绿，中间线性插值。
+    /// 只取决于测温点在排序中的相对位置，与绝对温度无关。
+    static func rankColor(_ ratio: Double) -> NSColor {
+        let red = NSColor.systemRed.usingColorSpace(.deviceRGB) ?? .systemRed
+        let white = NSColor.white.usingColorSpace(.deviceRGB) ?? .white
+        let green = NSColor.systemGreen.usingColorSpace(.deviceRGB) ?? .systemGreen
+        func mix(_ a: NSColor, _ b: NSColor, _ t: Double) -> NSColor {
+            NSColor(deviceRed: a.redComponent + (b.redComponent - a.redComponent) * t,
+                    green: a.greenComponent + (b.greenComponent - a.greenComponent) * t,
+                    blue: a.blueComponent + (b.blueComponent - a.blueComponent) * t,
+                    alpha: 1)
+        }
+        let r = min(1, max(0, ratio))
+        if r <= 0.5 { return mix(red, white, r * 2) }
+        return mix(white, green, (r - 0.5) * 2)
     }
 
     /// 内存按系统压力等级着色（1 正常 / 2 警告 / 4 严重）。
