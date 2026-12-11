@@ -12,7 +12,7 @@
 macOS 27 把同一 App 的多个菜单栏图标视为一组，⌘ 拖动会一起动。因此四个圆环拆成四个独立 helper App，bundle ID 为 `com.example.mactoolbox.status.{cpu|gpu|ram|temp}`；系统视作四个独立图标，可各自 ⌘ 拖动排序、各自隐藏，位置由各自 `autosaveName` 记住。
 
 - helper 放在主 App 的 `Contents/Library/LoginItems/StatusHelper-{kind}.app`，由主 App 用 `Process` 拉起 / 回收；四个进程共用一份二进制，靠 bundle ID 尾缀决定画哪个圆环。
-- 开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`，helper 每帧读取决定显隐；本机自签名（无 team ID）下 App Group 容器不生效，不要改回 App Group。
+- 开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`，helper 每 0.5s 读取决定显隐；本机自签名（无 team ID）下 App Group 容器不生效，不要改回 App Group。
 - 点击图标（左 / 右键）激活主 App，弹出 #07 设置面板并停在对应页签。
 - 设置面板只有四个选项卡，每页一个「启用」开关，开关偏好键为 `systemMonitorCPU` / `systemMonitorGPU` / `systemMonitorRAM` / `systemMonitorTemp`；GPU 页另有「取最近 N 次」输入（默认 3 次，范围 1–10），偏好键 `systemMonitorGPUAverage`，同样镜像到共享 plist。
 
@@ -36,7 +36,7 @@ macOS 27 把同一 App 的多个菜单栏图标视为一组，⌘ 拖动会一�
 - 内存环末尾有一段前景色尾段 = 可回收的边缘部分，通常很细。
 - 温度环借用「主弧 + 尾段」结构：彩色主弧 = 最低温（量程 0–100°C），白色尾段从最低温延伸到最高温，一眼能同时看到最冷和最热两个点；颜色按最高温（绿 < 60°C / 橙 60–80°C / 红 > 80°C）。
 - 环中间的标签用窄体 6pt；前景色跟随菜单栏按钮的实际外观（黑 / 白），因为系统浅色模式下菜单栏可能因深色壁纸自动变暗。
-- 圆环以动画平滑过渡到实际值：GPU 每秒采样一次（CPU / 内存 0.4s 去抖、温度 1s 后台），显示值按指数平滑（时间常数 0.15s，约 0.45s 收敛）以 30fps 逐帧逼近，每次采样后约 0.45s 贴合、不会硬跳。内存压力等级是离散值，不参与插值。
+- 圆环只在采样值变化超过阈值时才做约 0.3 秒短动画（10fps × 3 帧），静止时零重绘：GPU 每秒采样一次（CPU / 内存 0.4s 去抖、温度 1s 后台），阈值 CPU 2% / GPU 2% / 内存 0.8% / 温度 0.4°C；显示值按指数平滑（时间常数 0.15s），末帧直接对齐实际值。内存压力等级是离散值，不参与插值。这样四个 helper 从合计 2332 mJ/12s 降到 296 mJ/12s。
 
 ## 隐私与权限
 

@@ -66,7 +66,7 @@ final class SystemMetrics {
     // MARK: - 呈现层平滑（插值动画）
     //
     // 底层节奏：GPU 每秒、温度每秒（后台）、CPU / 内存 0.4s 去抖。
-    // 这里只让「呈现值」逐帧逼近「实际值」，每次采样后约 0.45s 贴合，不新增采样。
+    // 这里只让「呈现值」在变化后的短动画里逼近「实际值」，不新增采样；静止后不再逐帧调用。
     private struct DisplayState {
         var cpu = 0.0
         var gpu = 0.0
@@ -111,8 +111,9 @@ final class SystemMetrics {
         return snapshot
     }
 
-    /// 呈现层快照：底层 `snapshot()` 照常采样，显示值按指数平滑逐帧逼近实际值。
-    /// 由圆环以 30fps 调用；相邻帧实际值不变时继续缓动，直到贴合。压力等级是离散值，不插值。
+    /// 呈现层快照：底层 `snapshot()` 照常采样，显示值按指数平滑逼近实际值。
+    /// 由圆环在「数值变化触发的短动画」里以 10fps 调用（3 帧后由 `settleDisplay()` 对齐）；
+    /// 静止时不调用，不产生位图重绘。压力等级是离散值，不插值。
     func displaySnapshot() -> Snapshot {
         let actual = snapshot()
         let now = Date()

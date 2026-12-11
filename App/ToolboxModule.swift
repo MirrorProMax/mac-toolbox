@@ -44,7 +44,7 @@ struct StatusItemSpec {
     /// 开关变化通知，宿主监听后即时刷新图标。
     let changeNotification: Notification.Name?
     /// 动态图标提供者：非 nil 时宿主按 refreshInterval 定时调用它更新图标图像
-    /// （#07 的圆环以 30fps 重绘做插值动画用它）。参数是菜单栏按钮的 effectiveAppearance——
+    /// （#07 圆环短动画曾用它，现已拆成独立 helper，主 App 不再使用）。参数是菜单栏按钮的 effectiveAppearance——
     /// 菜单栏可能在系统浅色模式下因深色壁纸自动变暗，与 NSApp 外观不一致，
     /// 必须用按钮自己的外观来选前景色。返回 nil 表示本轮保持原图。
     let imageProvider: ((NSAppearance?) -> NSImage?)?

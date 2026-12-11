@@ -11,7 +11,7 @@ import SwiftUI
 /// 四个图标各是独立 helper App（各自 bundle ID），所以 macOS 视为四个独立菜单栏图标，
 /// 可各自 ⌘ 拖动排序、各自被系统隐藏。本模块只保留 #07 的设置面板；图标由
 /// `App/StatusHelperHost.swift` 拉起，helper 源码在 `Modules/SystemMonitor/Helper/`。
-/// 圆环以 30fps 重绘，呈现值由 `SystemMetrics.displaySnapshot()` 缓动，底层采样节奏不变。
+/// 圆环只在采样值变化时做约 0.3 秒短动画（10fps），静止时零重绘；呈现值由 `SystemMetrics.displaySnapshot()` 缓动，底层采样节奏不变。
 final class SystemMonitorModule: ToolboxModule, StatusHelperProvider {
     let code = "07"
     let name = "系统监控"
