@@ -12,7 +12,7 @@
 macOS 27 把同一 App 的多个菜单栏图标视为一组，⌘ 拖动会一起动。因此四个圆环拆成四个独立 helper App，bundle ID 为 `com.example.mactoolbox.status.{cpu|gpu|ram|temp}`；系统视作四个独立图标，可各自 ⌘ 拖动排序、各自隐藏，位置由各自 `autosaveName` 记住。
 
 - helper 放在主 App 的 `Contents/Library/LoginItems/StatusHelper-{kind}.app`，由主 App 用 `Process` 拉起 / 回收；四个进程共用一份二进制，靠 bundle ID 尾缀决定画哪个圆环。
-- 开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`，helper 每 0.5s 读取决定显隐；本机自签名（无 team ID）下 App Group 容器不生效，不要改回 App Group。
+- 开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`，helper 按采样间隔读取决定显隐（CPU 1s、其余 0.5s）；本机自签名（无 team ID）下 App Group 容器不生效，不要改回 App Group。
 - 点击图标（左 / 右键）激活主 App，弹出 #07 设置面板并停在对应页签。
 - 设置面板只有四个选项卡，每页一个「启用」开关，开关偏好键为 `systemMonitorCPU` / `systemMonitorGPU` / `systemMonitorRAM` / `systemMonitorTemp`；GPU 页另有「取最近 N 次」输入（默认 3 次，范围 1–10），偏好键 `systemMonitorGPUAverage`，同样镜像到共享 plist。
 
