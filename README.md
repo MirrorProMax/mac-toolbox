@@ -107,7 +107,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 #06 推出键锁屏：长按罗技 K380 等外接键盘的推出 / Eject 键（默认 1 秒）即锁屏，时长可在设置里调整（200~10000 毫秒），按住不放只锁一次、短按不锁。自带独立 HID 监听，`--modules 06` 单独打包即可使用。锁屏优先调用 `login.framework` 的 `SACLockScreenImmediate`（动态查找，缺失回退 ⌘⌃Q，回退需辅助功能）。
 
-**#07 系统监控**：菜单栏四个圆环分别显示 CPU 占用率、GPU 占用率、内存压力和芯片温度，默认全开、各有独立开关；设置里四个选项卡对应 #07-1~#07-4，点图标直接打开对应页。四个图标是四个独立 helper App（bundle ID `com.example.mactoolbox.status.{cpu|gpu|ram|temp}`），放在主 App 的 `Contents/Library/LoginItems/`，由主 App 用 `Process` 拉起；开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`（本机自签名下 App Group 不生效）。圆环只在采样值变化超过阈值时锁定目标、做 0.5 秒短动画（10fps × 5 帧，静止时零重绘），GPU 每秒采样一次并取最近 3 次平均（次数可在设置页改成 1–10 次），温度在后台队列采样。左键圆环看排行（CPU / 内存 / 能耗影响，每 5 秒刷新），GPU 看 2.5 分钟趋势；点外部自动关；右键进 #07 设置。详细约定见 `Modules/SystemMonitor/AGENT.md`。
+**#07 系统监控**：菜单栏四个圆环分别显示 CPU 占用率、GPU 占用率、内存压力和芯片温度，默认全开、各有独立开关；设置里四个选项卡对应 #07-1~#07-4，点图标直接打开对应页。四个图标是四个独立 helper App（bundle ID `com.example.mactoolbox.status.{cpu|gpu|ram|temp}`），放在主 App 的 `Contents/Library/LoginItems/`，由主 App 用 `Process` 拉起；开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`（本机自签名下 App Group 不生效）。圆环只在采样值变化超过阈值时锁定目标、做 0.5 秒短动画（10fps × 5 帧，静止时零重绘），四项每 5 秒轮询一次，GPU 取最近 3 次平均（约 15 秒，次数可在设置页改成 1–10 次），温度在后台队列采样。左键圆环看排行（CPU / 内存 / 能耗影响，每 5 秒刷新），GPU 看 2.5 分钟趋势；点外部自动关；右键进 #07 设置。详细约定见 `Modules/SystemMonitor/AGENT.md`。
 
 **设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 #01~#07 的面板只放各自模块的「是否启用」开关与业务参数（#01 / #02 / #07 内部都用标签页分子功能）。新增模块时，App 层设置无需新增任何项目。
 
