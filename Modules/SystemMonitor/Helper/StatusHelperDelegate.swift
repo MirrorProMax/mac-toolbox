@@ -11,7 +11,7 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
     /// 四项统一每秒一次（用户 2026-12-11 定，视觉上每秒最多变一次）。
     private let sampleInterval: TimeInterval = 1.0
     private var sampleTimer: Timer?
-    /// 数值变化时才存在的短动画 timer（10fps × 3 帧 ≈ 0.3s），静止时绝不创建。
+    /// 数值变化时才存在的短动画 timer（10fps × 5 帧 = 0.5s），静止时绝不创建。
     private var animationTimer: Timer?
     private var animationFrames = 0
     /// 上次真正画到图标上的实际值，用于判断「有没有变化」。
@@ -50,7 +50,7 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         applyVisibility()
 
         // 事件驱动绘制：低频轮询只用来发现「采样值变了」和兜底读开关；
-        // 真正的位图重绘只在变化后的 0.3 秒短动画里发生，静止时 0 次/秒。
+        // 真正的位图重绘只在变化后的 0.5 秒短动画里发生，静止时 0 次/秒。
         let timer = Timer(timeInterval: sampleInterval, repeats: true) { [weak self] _ in
             self?.tick()
         }

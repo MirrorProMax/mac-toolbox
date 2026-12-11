@@ -28,7 +28,10 @@
 - **⚠️ 自激循环坑**：`StatusHelperHost` 监听 `UserDefaults.didChangeNotification` 同步 plist；早期版本无条件写 group 域导致 didChange 自激循环、主线程卡死被 watchdog 杀（主 App 启动 ~1s 后消失且无 willTerminate）。现在写文件不触发 didChange，已消除。若以后改回写 UserDefaults，务必幂等（只在不同才写）。
 - **点击 helper 图标**：`HelperClickView` 左/右键发 `DistributedNotification`（name `StatusBridge.openSettingsNotification`，object = tabIndex 字符串），主 App 在 `ToolboxAppDelegate.statusIconOpenSettings(_:)` 里写 `settingsTab.07` 并弹 #07 设置浮窗。**不要对已运行的主 App 调 `NSWorkspace.launchApplication`**——它会触发 `applicationShouldHandleReopen` 再弹一次「Mac 工具箱设置」大窗，一次点击两个窗（2026-12-11 实测）。只在主 App 进程不存在（崩溃留下孤儿 helper）时才拉起，并延迟 1s 等通知观察器注册后再发。
 - **build.sh 交互**：退出旧实例时按 `pgrep -f "StatusHelper-"` 取 PID 逐个 kill（不按 bundle ID——helper 命令行是二进制路径，含中文「Mac 工具箱」，pkill -f 匹配不稳）。
-- **呈现层短动画（2026-12-11 改为事件驱动，降耗）**：helper 的低频轮询只做两件事——读开关、比较采样值是否变化；**静止时零位图重绘**。**四项轮询统一 1s（2026-12-11 用户嫌 0.5s 看起来像实时，要求视觉上每秒变一次）**。数值变化超过阈值（CPU 2%、GPU 2%、内存 0.8%、温度 0.4°C）才启动约 0.3 秒的短动画（10fps × 3 帧），调 `SystemMetrics.displaySnapshot()` 做指数平滑（`displayTau = 0.15s`，停摆后由 `beginDisplayAnimation()` 归零时钟，避免第一帧直接跳到目标）。第 3 帧用 `settleDisplay()` 把呈现值对齐实际值——0.3 秒只能收敛约 86%，不对齐就会永远停在中间值（静止后不再重绘）。**底层节奏不变**：GPU 每秒采样、CPU / 内存 0.4s 去抖、温度每秒后台采；压力等级离散不插值。
+- **呈现层短动画（2026-12-11 定为「目标锁定 + 定时长缓动」）**：helper 的低频轮询只做两件事——读开关、比较采样值是否变化；**静止时零位图重绘**。**四项轮询统一 1s（用户嫌 0.5s 看起来像实时，要求视觉上每秒变一次）**。数值变化超过阈值（CPU 2%、GPU 2%、内存 0.8%、温度 0.4°C）才启动一次过渡：
+  - **目标锁定（铁律）**：`beginDisplayAnimation()` 内采一次 `snapshot()` 锁定为 `animationTo`，同时记下当前呈现值 `animationFrom`，返回起点；helper **必须先画起点、再逐帧过渡**，绝不先画目标——先画目标再插值回起点就是「一进一退的抽搐」（2026-12-11 用户反馈，专业表述＝目标值漂移）。
+  - **动画期间绝不调用 `snapshot()`**：`displaySnapshot()` 只对锁定的起止值做 smoothstep（`t*t*(3-2t)`）缓动，固定 `displayFrames = 5` 帧 × 0.1s = 0.5s；第 5 帧 `t=1` 精确等于目标并清除锁定，不需额外的 `settleDisplay()` 对齐。旧实现每帧重采样导致目标漂移，已废弃。
+  - **底层节奏不变**：GPU 每秒采样、CPU / 内存 0.4s 去抖、温度每秒后台采；压力等级离散不插值。
   - **为什么改**：四个 helper 原以 30fps 常驻重绘（合计 120 次/秒位图绘制），实测四进程合计 2332 mJ / 12s，是企业微信主进程（119 mJ）的约 20 倍。改事件驱动后四进程合计 296 mJ / 12s（约 -87%），工具箱整体已到企业微信同一量级。⚠️ 活动监视器「12 小时电源」是滚动 12 小时窗口，改造后不会立刻回落，需等旧数据滚出。
 - **⚠️ 前景色**用按钮 `effectiveAppearance`（`RingIcon.foreground(for:)`），不用 `NSApp.effectiveAppearance`：浅色模式 + 深色壁纸时菜单栏变暗，用 labelColor 会画黑字导致隐形。
 
