@@ -60,6 +60,7 @@
 ## 6. 左键排行榜（`ProcessRanking.swift` / `RankingView.swift`）
 
 - **入口**：左键点圆环 → helper 自己弹排行详情 **popover**（`RankingPopoverController`，相对菜单栏按钮弹出；`behavior = .transient` 无标题栏 / 关闭按钮、点外部任意处自动关闭；重复点同一图标 toggle 关闭）；关闭即停采样；右键仍走分布式通知进主 App 的 #07 设置。不要再把左键接回 `launchApplication`，那会重复弹窗。_popover 化于 2026-12-11 用户定_。
+  - **⚠️ 跨进程互斥（2026-12-11 用户反馈补）**：四个 helper 是独立进程、各持一个 popover，`.transient` 只响应普通「点外部」，**点另一个进程的菜单栏图标不算点外部**，导致 A 开着时点 B，A 不自动关。解法：弹出前 `DistributedNotificationCenter` 广播 `StatusBridge.closeRankingNotification`（object = 发起方 `kind.rawValue`），其他 helper 的 `RankingPopoverController` 监听后 `popover.close()`（连带 `popoverDidClose` 停采样）；object 等于自己 kind 时过滤，避免自关。监听注册用 `queue: .main`（close 必须在主线程），`deinit` 移除 observer。不要退回只靠 `.transient`。
 - **数据源**：`proc_listpids` + `proc_pidinfo(PROC_PIDTASKINFO)`（CPU/内存）+ `proc_pid_rusage(RUSAGE_INFO_V6)` 的 `ri_energy_nj`（能耗），无 root、无 TCC 授权。按 bundle ID 聚合（读不到路径时退回进程名），Top 10、每秒刷新。
   - **#07-1 CPU**：`pti_total_user + pti_total_system` 的 1 秒差值 / `mach_absolute_time` 差值。⚠️ **Apple Silicon 上这是 Mach tick 不是纳秒**（实测 timebase=125/3≈41.7），但占用率是**比值**（分子分母同为 tick），timebase 自动抵消，**不要乘 timebase 也不要除 1e9**——2026-12-11 曾误加 `/1e9` 导致占用率缩小约 1e9 倍。只有把 tick 当"秒"展示时才需 `mach_timebase_info` 转换。
   - **#07-3 内存**：`pti_resident_size`（常驻集）当前值，按 App 求和。口径与旧 `ri_phys_footprint` 略异，数值通常略小。
