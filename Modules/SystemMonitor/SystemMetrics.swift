@@ -50,6 +50,9 @@ final class SystemMetrics {
         let tempMin: Double
         /// 芯片最高温（摄氏度），全传感器中的最大值；读不到时为 0。
         let tempMax: Double
+        /// 全部测温点的温度（摄氏度），保持 IOHID 传感器顺序；读不到时为空。
+        /// #07-4 叠加环用：每段弧长正比于该点温度。
+        let temps: [Double]
     }
 
     private var lastCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
@@ -74,6 +77,8 @@ final class SystemMetrics {
         var memoryTotal = 0.0
         var tempMin = 0.0
         var tempMax = 0.0
+        /// #07-4 叠加环的每个测温点呈现值，逐点与动画目标做插值。
+        var temps: [Double] = []
 
         init(_ s: Snapshot) {
             cpu = s.cpu
@@ -82,6 +87,7 @@ final class SystemMetrics {
             memoryTotal = s.memoryTotal
             tempMin = s.tempMin
             tempMax = s.tempMax
+            temps = s.temps
         }
     }
 
@@ -97,13 +103,15 @@ final class SystemMetrics {
         Snapshot(cpu: state.cpu, gpu: state.gpu,
                  memoryUsed: state.memoryUsed, memoryTotal: state.memoryTotal,
                  memoryPressure: pressure,
-                 tempMin: state.tempMin, tempMax: state.tempMax)
+                 tempMin: state.tempMin, tempMax: state.tempMax, temps: state.temps)
     }
 
     // 温度单独在后台队列采集：全扫 40 节点约 42ms，不能占主线程。
     private let tempQueue = DispatchQueue(label: "toolbox.temp", qos: .utility)
     private var tempMin = 0.0
     private var tempMax = 0.0
+    /// 全部测温点温度（传感器顺序），#07-4 叠加环用；主线程只读这份缓存。
+    private var temps: [Double] = []
     private var tempLoading = false
     private var lastTempRequest = Date.distantPast
     /// 温度采集节流上限 1s；实际由 helper 的 5s 轮询驱动（不会更快）。
@@ -125,7 +133,8 @@ final class SystemMetrics {
                                 memoryTotal: memory.total,
                                 memoryPressure: (focus == nil || focus == .ram) ? samplePressure() : 1,
                                 tempMin: tempMin,
-                                tempMax: tempMax)
+                                tempMax: tempMax,
+                                temps: temps)
         cached = snapshot
         cachedAt = now
         return snapshot
@@ -157,6 +166,10 @@ final class SystemMetrics {
         shown.memoryTotal = lerp(from.memoryTotal, to.memoryTotal)
         shown.tempMin     = lerp(from.tempMin, to.tempMin)
         shown.tempMax     = lerp(from.tempMax, to.tempMax)
+        // 温度数组逐点插值：传感器数量固定，长度偶有变化时多出的点直接用目标值。
+        let count = min(from.temps.count, to.temps.count)
+        shown.temps = (0..<count).map { lerp(from.temps[$0], to.temps[$0]) }
+        if to.temps.count > count { shown.temps.append(contentsOf: to.temps[count...]) }
         displayed = shown
         let result = snapshot(from: shown, pressure: to.memoryPressure)
         if animationFrame >= Self.displayFrames {
@@ -176,16 +189,18 @@ final class SystemMetrics {
         tempLoading = true
         tempQueue.async { [weak self] in
             guard let self else { return }
-            let (lo, hi) = self.sampleTemperature()
-            self.tempMin = lo
-            self.tempMax = hi
+            let values = self.sampleTemperature()
+            self.temps = values
+            self.tempMin = values.min() ?? 0
+            self.tempMax = values.max() ?? 0
             self.tempLoading = false
         }
     }
 
-    /// 全扫 IOHID 温度传感器取极值。约 42ms，只在后台队列调用。
-    private func sampleTemperature() -> (min: Double, max: Double) {
-        guard let client = iohidCreate(nil) else { return (0, 0) }
+    /// 全扫 IOHID 温度传感器，返回每个测温点的摄氏度（保持传感器顺序）。
+    /// 约 42ms，只在后台队列调用；无效读数（≤0）剔除，避免叠加环出现 0 长度段。
+    private func sampleTemperature() -> [Double] {
+        guard let client = iohidCreate(nil) else { return [] }
         defer { cfRelease(client) }
         let page: Int32 = 0xff00       // kHIDPage_AppleVendor
         let usage: Int32 = 0x05        // kHIDUsage_AppleVendor_TemperatureSensor
@@ -194,20 +209,19 @@ final class SystemMetrics {
             "PrimaryUsage" as CFString: NSNumber(value: usage),
         ] as CFDictionary
         iohidSetMatching(client, matching)
-        guard let services = iohidCopyServices(client) else { return (0, 0) }
+        guard let services = iohidCopyServices(client) else { return [] }
         defer { cfRelease(services) }
 
-        var low = Double.infinity
-        var high = 0.0
+        var values: [Double] = []
         for index in 0..<cfArrayCount(services) {
             guard let service = cfArrayValue(services, index) else { continue }
             guard let event = iohidCopyEvent(service, 15, 0, 0) else { continue }
             // kIOHIDEventTypeTemperature = 15；字段 base = type << 16。
             let value = iohidGetFloat(event, UInt32(15 << 16))
             cfRelease(event)
-            if value > 0 { low = min(low, value); high = max(high, value) }
+            if value > 0 { values.append(value) }
         }
-        return low.isFinite ? (low, high) : (0, 0)
+        return values
     }
 
     // MARK: - CPU

@@ -159,11 +159,9 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
                                   color: RingIcon.color(forPressure: s.memoryPressure),
                                   foreground: RingIcon.foreground(for: button.effectiveAppearance))
         case .temp:
-            let low = min(1, max(0, s.tempMin / 100))
-            let high = min(1, max(0, s.tempMax / 100))
-            image = RingIcon.make(label: kind.label, fraction: low, tail: max(0, high - low),
-                                  color: RingIcon.color(forTemperature: s.tempMax),
-                                  foreground: RingIcon.foreground(for: button.effectiveAppearance))
+            // 叠加环：每个测温点一段弧，弧长正比于该点温度，沿弧白→绿渐变。
+            image = RingIcon.makeTemperatureArcs(label: kind.label, temps: s.temps,
+                                                 foreground: RingIcon.foreground(for: button.effectiveAppearance))
         }
         button.image = image
         lastDrawn = s

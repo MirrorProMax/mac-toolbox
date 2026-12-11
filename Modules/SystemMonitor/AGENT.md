@@ -41,12 +41,13 @@
 - **CPU**：`host_processor_info(PROCESSOR_CPU_LOAD_INFO)`，所有核的 user+system+nice 之和 / 全部 tick；第一次调用无基准返回 0，靠 `&-` 防溢出。
 - **GPU**：遍历全部 `IOAccelerator` 条目，读 `PerformanceStatistics` 的 `Device Utilization %`（老机型回退 `GPU Activity(%)`），除以 100，取峰值。Apple Silicon 空闲基线约 48–50%（4K 输出更高），压测后十几秒回落——**是真实现象，别改成 IOReport**（其 GPU UT 通道读数恒 0 / 非法，实测不可用）。显示值再取最近 **N 次**原始读数的平均（默认 N=3，即最近 3 秒；设置页可在 1–10 次间改），`SystemMetrics.gpuSamples` 保留滑动窗口；第 3 次起是完整 3 秒滚动平均，前两次按已有样本显示、不让图标空着。次数从共享 plist 读，下轮采样生效。
 - **内存**：`host_statistics64` + `sysctl hw.memsize`。环长 B = (active+wired+compressed)/total（≈活动监视器「已用内存」）；尾段 = C − B，C = (total−free−inactive−speculative)/total。颜色取 `sysctl kern.memorystatus_vm_pressure_level`（1/2/4）。free 常年接近 0，**绝不能用 (total−free)/total**（永远 99%）。
-- **温度**（#07-4）：Apple Silicon **无公开温度 API**，走 IOHID 温度传感器——`IOHIDEventSystemClient` 匹配 `PrimaryUsagePage=0xff00 / PrimaryUsage=0x05`，遍历 service 读 `IOHIDServiceClientCopyEvent(type=15)` 的 `IOHIDEventGetFloatValue(field=15<<16)` 取极值。M4 有 40 节点，空闲 31–52°C。公开 SDK 无头文件，用 `@_silgen_name` 声明（`CFRelease` 也要自己声明）。**全扫约 42ms，必须后台队列**：`tempQueue.async` 每秒一次，主线程只读缓存，采集期间沿用上一轮值（用户拍板：发起 1s 不变、延迟数据延续到下一周期）。别改主线程同步读。
+- **温度**（#07-4）：Apple Silicon **无公开温度 API**，走 IOHID 温度传感器——`IOHIDEventSystemClient` 匹配 `PrimaryUsagePage=0xff00 / PrimaryUsage=0x05`，遍历 service 读 `IOHIDServiceClientCopyEvent(type=15)` 的 `IOHIDEventGetFloatValue(field=15<<16)` 取每个节点温度。`sampleTemperature()` 返回**完整温度数组**（传感器顺序、剔除 ≤0 无效值），`tempMin/tempMax` 由数组求极值得到；叠加环用完整数组。M4 有 40 节点，空闲 31–52°C。公开 SDK 无头文件，用 `@_silgen_name` 声明（`CFRelease` 也要自己声明）。**全扫约 42ms，必须后台队列**：`tempQueue.async` 每秒一次，主线程只读缓存，采集期间沿用上一轮值（用户拍板：发起 1s 不变、延迟数据延续到下一周期）。别改主线程同步读。
 
 ## 4. 绘制（`RingIcon.swift`）
 
 - 18×18pt，`@2x` 位图手绘（`NSBitmapImageRep`），环半径 7.5pt、线宽 2pt、起始角 90° 顺时针。
-- 轨道 = 前景色 22% 透明；主弧 = 压力色 / 温度色；尾段 = 前景色（内存与温度共用，温度表示最高温）；中间标签 = 窄体 6pt semibold compressed（"RAM" 宽 10.1pt；温度用 "TMP"）。
+- 轨道 = 前景色 22% 透明；主弧 = 压力色 / 温度色；尾段 = 前景色（内存用）；中间标签 = 窄体 6pt semibold compressed（"RAM" 宽 10.1pt；温度用 "TMP"）。
+- **#07-4 温度叠加环（`makeTemperatureArcs`，2026-12-11 用户选定「进度弧叠圈」）**：每个测温点一段弧，弧长 = 该点温度 / 总和 × 360°，按传感器顺序首尾相接绕满一圈；每段沿弧细分成 4 小步、从 `NSColor.white` 插值到 `systemGreen`，段与段的「绿→白」跳变天然分隔各点。传入 `temps` 数组（≤0 无效值剔除），不再用「最低温主弧 + 最高温白尾段」的旧画法。温度数组在 `DisplayState.temps` 里逐点参与 5 帧插值，长度变化时多出的点直接用目标值。
 - `image.isTemplate = false`（彩色图标，系统不接管着色）。
 
 ## 5. 已知取舍
@@ -54,7 +55,7 @@
 - 尾段（C−B）平时约 3% 弧长（1–2pt），用户已确认接受"看不见也没关系"。
 - 不做 tooltip 数值显示（中间只有标签，数值靠环目测）。
 - GPU / 内存 / CPU / 温度阈值（温度 < 60 绿 / 60–80 橙 / > 80 红）都是用户拍板值，不要自行调整。
-- 温度环「彩色弧=最低温、白色尾段到最高温」是用户明确要求，不要改成单一平均温度。
+- 温度环「多测温点叠加、每段白→绿渐变、弧长正比于该点温度」是用户 2026-12-11 明确选定的画法（进度弧叠圈），不要退回「最低温主弧 + 最高温白尾段」或改成单一平均温度。18pt 上 40 段偏密是预期效果，用户已知悉。
 - 设置面板用户要求极简：每页只有一个「启用」标签 + 开关，不要加说明段 / GroupBox / 阈值文字；GPU 页例外地多一行用户明确要求的「取最近 N 次」输入，仍不要加说明段。
 
 ## 6. 左键排行榜（`ProcessRanking.swift` / `RankingView.swift`）

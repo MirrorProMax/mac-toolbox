@@ -93,6 +93,86 @@ enum RingIcon {
         return image
     }
 
+    /// #07-4 温度叠加环：每个测温点画一段弧，弧长正比于该点温度，按传入顺序
+    /// 首尾相接绕满一圈；每段自身沿弧从白渐变到绿，段与段的「绿→白」跳变天然分隔各点。
+    ///
+    /// - temps: 各测温点摄氏度（传感器顺序），≤0 的无效读数会被剔除。
+    /// - foreground: 轨道与标签底色（黑 / 白，由菜单栏外观决定）。
+    static func makeTemperatureArcs(label: String, temps: [Double],
+                                    foreground: NSColor) -> NSImage {
+        let scale: CGFloat = 2
+        let image = NSImage(size: size)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+                                         pixelsWide: Int(size.width * scale),
+                                         pixelsHigh: Int(size.height * scale),
+                                         bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return image }
+        rep.size = size
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        defer { NSGraphicsContext.restoreGraphicsState() }
+
+        let center = NSPoint(x: size.width / 2, y: size.height / 2)
+        let radius: CGFloat = 7.5
+        let lineWidth: CGFloat = 2
+        let startAngle: CGFloat = 90
+
+        // 轨道底圈：始终画满，表示 100% 的刻度。
+        let track = NSBezierPath()
+        track.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
+        track.lineWidth = lineWidth
+        foreground.withAlphaComponent(0.22).setStroke()
+        track.stroke()
+
+        let valid = temps.filter { $0 > 0 }
+        let total = valid.reduce(0, +)
+        if total > 0 {
+            let white = NSColor.white.usingColorSpace(.deviceRGB) ?? .white
+            let green = NSColor.systemGreen.usingColorSpace(.deviceRGB) ?? .systemGreen
+            // 每段沿弧细分成小段，取中点色做插值——18pt 圆环上 4 步足够呈现渐变，
+            // 也避免细分数过大导致相邻小段抗锯齿糊成一团。
+            let steps = 4
+            var angle = startAngle
+            for temp in valid {
+                let sweep = 360 * temp / total
+                if sweep < 0.01 { continue }
+                for step in 0..<steps {
+                    let midT = (Double(step) + 0.5) / Double(steps)
+                    let a0 = angle - sweep * CGFloat(step) / CGFloat(steps)
+                    let a1 = angle - sweep * CGFloat(step + 1) / CGFloat(steps)
+                    let arc = NSBezierPath()
+                    arc.appendArc(withCenter: center, radius: radius,
+                                  startAngle: a0, endAngle: a1, clockwise: true)
+                    arc.lineWidth = lineWidth
+                    arc.lineCapStyle = .butt
+                    NSColor(deviceRed: white.redComponent + (green.redComponent - white.redComponent) * midT,
+                            green: white.greenComponent + (green.greenComponent - white.greenComponent) * midT,
+                            blue: white.blueComponent + (green.blueComponent - white.blueComponent) * midT,
+                            alpha: 1).setStroke()
+                    arc.stroke()
+                }
+                angle -= sweep
+            }
+        }
+
+        // 环中间的标签，与普通圆环一致。
+        let font = NSFont.systemFont(ofSize: 6, weight: .semibold, width: .compressed)
+        let text = NSAttributedString(string: label, attributes: [
+            .font: font,
+            .foregroundColor: foreground,
+        ])
+        let textSize = text.size()
+        text.draw(at: NSPoint(x: center.x - textSize.width / 2,
+                              y: center.y - textSize.height / 2))
+
+        image.addRepresentation(rep)
+        image.isTemplate = false
+        return image
+    }
+
     /// 百分比类指标：< warn 绿、< critical 橙、否则红。
     static func color(for value: Double, warn: Double, critical: Double) -> NSColor {
         if value >= critical { return .systemRed }
