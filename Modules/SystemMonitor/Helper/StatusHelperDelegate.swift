@@ -7,7 +7,13 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
     private let kind: IndicatorKind
     private let metrics: SystemMetrics
     private var item: NSStatusItem?
-    private var timer: Timer?
+    /// 低频采样：只发现数值变化 + 兜底读可见性，不重绘。
+    private var sampleTimer: Timer?
+    /// 数值变化时才存在的短动画 timer（10fps × 3 帧 ≈ 0.3s），静止时绝不创建。
+    private var animationTimer: Timer?
+    private var animationFrames = 0
+    /// 上次真正画到图标上的实际值，用于判断「有没有变化」。
+    private var lastDrawn: SystemMetrics.Snapshot?
     private var clickView: HelperClickView?
     private var rankingPopover: RankingPopoverController?
 
@@ -41,11 +47,13 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
 
         applyVisibility()
 
-        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+        // 事件驱动绘制：低频轮询只用来发现「采样值变了」和兜底读开关；
+        // 真正的位图重绘只在变化后的 0.3 秒短动画里发生，静止时 0 次/秒。
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.tick()
         }
         RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        self.sampleTimer = timer
     }
 
     /// 左键：本 helper 自己弹排行 popover（无关闭按钮、点外部自动关），不惊动主 App。
@@ -85,12 +93,54 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         if enabled { tick() }
     }
 
+    /// 0.5s 低频轮询：只判断开关和「采样值是否变化」。
+    /// 开关仍以共享 plist 为真相源（分布式通知在不同签名的进程间可能被拦截），
+    /// 只是从每帧 30 次降到 2 次/秒，开关响应最多慢 0.5 秒。
     private func tick() {
-        // 每帧读一次开关（一次 bool 读取极廉价），不依赖跨进程通知是否送达——
-        // 分布式通知在不同签名的进程间可能被系统拦截，这里以共享 plist 为真相源。
         item?.isVisible = StatusBridge.isEnabled(kind)
         guard let button = item?.button, item?.isVisible == true else { return }
-        let s = metrics.displaySnapshot()
+        guard animationTimer == nil else { return }   // 正在过渡，不重复启动
+        let actual = metrics.snapshot()
+        if let lastDrawn, !Self.changed(actual, lastDrawn, kind: kind) { return }
+
+        // 数值变了：先按实际值画一帧，再启动约 0.3 秒的短过渡（10fps × 3 帧）。
+        metrics.beginDisplayAnimation()
+        animationFrames = 0
+        draw(actual, on: button)
+        let timer = Timer(timeInterval: 1.0 / 10, repeats: true) { [weak self] _ in
+            self?.animateTick()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        animationTimer = timer
+    }
+
+    private func animateTick() {
+        animationFrames += 1
+        guard let button = item?.button else { return }
+        // 最后一帧直接对齐实际值：0.3 秒插值只能收敛约 86%，静止后不再重绘，
+        // 不对齐就会永远停在中间值。
+        let s = animationFrames >= 3 ? metrics.settleDisplay() : metrics.displaySnapshot()
+        draw(s, on: button)
+        if animationFrames >= 3 {
+            animationTimer?.invalidate()
+            animationTimer = nil
+        }
+    }
+
+    /// 各指标只看自己那一列；阈值按显示精度取，避免 0.1% 的抖动反复触发动画。
+    private static func changed(_ a: SystemMetrics.Snapshot, _ b: SystemMetrics.Snapshot,
+                                kind: IndicatorKind) -> Bool {
+        switch kind {
+        // CPU 空闲时也常在几个百分点间抖动，阈值放宽到 2%，避免无意义的反复过渡。
+        case .cpu: return abs(a.cpu - b.cpu) > 0.02
+        case .gpu: return abs(a.gpu - b.gpu) > 0.02
+        case .ram: return abs(a.memoryUsed - b.memoryUsed) > 0.008
+                    || a.memoryPressure != b.memoryPressure
+        case .temp: return abs(a.tempMax - b.tempMax) > 0.4
+        }
+    }
+
+    private func draw(_ s: SystemMetrics.Snapshot, on button: NSStatusBarButton) {
         let image: NSImage
         switch kind {
         case .cpu:
@@ -114,10 +164,12 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
                                   foreground: RingIcon.foreground(for: button.effectiveAppearance))
         }
         button.image = image
+        lastDrawn = s
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        timer?.invalidate()
+        sampleTimer?.invalidate()
+        animationTimer?.invalidate()
         if let item { NSStatusBar.system.removeStatusItem(item) }
     }
 }

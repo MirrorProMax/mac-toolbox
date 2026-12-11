@@ -143,6 +143,22 @@ final class SystemMetrics {
                         tempMin: shown.tempMin, tempMax: shown.tempMax)
     }
 
+    /// 短动画开始前把时钟归零：停摆期间累积的 dt 会让第一帧直接跳到目标值，失去过渡感。
+    func beginDisplayAnimation() {
+        lastDisplayAt = Date()
+    }
+
+    /// 短动画结束后把呈现值对齐到当前实际值。
+    /// 0.3 秒 10fps 只能收敛约 86%，不对齐就会永远停在中间值（静止后不再重绘）。
+    func settleDisplay() -> Snapshot {
+        let actual = snapshot()
+        displayed = DisplayState(cpu: actual.cpu, gpu: actual.gpu,
+                                 memoryUsed: actual.memoryUsed, memoryTotal: actual.memoryTotal,
+                                 tempMin: actual.tempMin, tempMax: actual.tempMax)
+        lastDisplayAt = Date()
+        return actual
+    }
+
     // MARK: - 温度调度（后台采集，主线程只读缓存）
 
     /// 每秒最多发起一次后台温度采集；采集期间沿用上一轮读数。
