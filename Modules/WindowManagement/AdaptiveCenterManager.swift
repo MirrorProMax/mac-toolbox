@@ -47,7 +47,8 @@ import Dispatch
 ///    （不居中、不补偿、不磁吸、不震动、不写位置），且**保持轮询状态** ——
 ///    退出调度中心回到原窗口时不会被误判为「首次激活」而居中。
 ///    判定统一走 `WindowManager.isIgnoredByArea(_:for:)`，按功能取各自的阈值：
-///    自适应居中用「忽略自适应居中的窗口面积」，手动复位用「忽略复位的窗口面积」；0 = 不启用。
+///    自适应居中用「忽略自适应居中的窗口面积」，自动复位（#01-3）用「忽略复位的窗口面积」；
+///    手动点复位按钮（#01-2）不看面积阈值，显式点击一律尝试复位（2026-12-11）；0 = 不启用。
 /// 9. **系统边缘动画会话内一律不写窗口几何**：双击上 / 下边缘（改高度）或左 / 右边缘
 ///    （改宽度）后由系统自己跑的「把一端顶到边」动画，特征是「光标已松开 + 尺寸逐轮变化」。
 ///    这段会话内**整个轮询不写 AXPosition / AXSize**，而不是只跳过某个分支的 y ——
@@ -341,8 +342,9 @@ final class AdaptiveCenterManager {
     /// 取当前焦点窗口；系统浮层、被忽略的 App、以及（未列入列表的）小窗口都返回 nil。
     /// 先在应用级判一次，保证鼠标事件路径（磁吸 / 震动）在浮层期间同样不参与；
     /// 鼠标路径也必须跳过小窗口，否则调度中心里仍会写位置 / 误震动。
-    /// 与手动复位共用 `WindowManager.isIgnoredByArea(_:for:)`，这里只传 `.adaptiveCenter`：
-    /// 阈值与「忽略复位的窗口面积」互相独立，避免两条路径口径漂移。
+    /// 面积判定走 `WindowManager.isIgnoredByArea(_:for:)`，这里只传 `.adaptiveCenter`。
+    /// 「忽略自适应居中的窗口面积」与「忽略复位的窗口面积」互相独立；后者现在只约束
+    /// 自动复位（#01-3），手动点复位按钮（#01-2）不看面积阈值（2026-12-11）。
     private func trackedWindow() -> AXUIElement? {
         if isExcludedFocusedApp() { return nil }
         guard let window = WindowManager.focusedWindow(), !isExcludedApp(window) else { return nil }

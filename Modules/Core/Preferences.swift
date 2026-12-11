@@ -86,6 +86,7 @@ enum Preferences {
     /// 「忽略自适应居中的窗口面积」阈值（宽×高，逻辑分辨率² / 点²；0 = 不启用该规则）。
     static let ignoreAdaptiveCenterAreaKey = "ignoreAdaptiveCenterArea"
     /// 「忽略复位的窗口面积」阈值（宽×高，逻辑分辨率² / 点²；0 = 不启用该规则）。
+    /// 只约束自动复位（#01-3 激活对齐）；手动点复位按钮（#01-2）不看此阈值。
     static let ignoreResetAreaKey = "ignoreResetArea"
     /// 旧版单一「最小窗口面积」键：仅用于启动时把已有设置迁移到上面两个新键，值保持不变。
     static let legacyMinimumWindowAreaKey = "minimumWindowArea"

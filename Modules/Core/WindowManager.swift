@@ -57,13 +57,13 @@ struct WindowManager {
         AXUIElementGetPid(window, &pid)
         let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
 
-        // 三态模式记录统一管理（2026-12-07 起替代旧例外列表的 skipReset）：
-        // 有记录 → 记录说了算（忽略态直接跳过；宽 / 窄态豁免面积规则）；
-        // 无记录 → 面积规则照旧。
-        if let record = Preferences.appModeRecordIfPresent(for: bundleID) {
-            guard record != .ignored else { return }
-        } else {
-            guard !isIgnoredByArea(frame, for: .reset) else { return }
+        // 三态模式记录：只有用户显式选了「忽略」的 App 才跳过复位。
+        // 手动点复位是明确意图，面积小也要尝试复位——2026-12-11 用户要求：
+        // 小窗口若没触发自动复位（#01-3 也受面积阈值挡着），手动点时仍应复位。
+        // 因此手动路径不再看「忽略复位的窗口面积」阈值；该阈值只约束自动复位（#01-3）。
+        // 宽 / 窄态记录不影响是否复位（只决定目标布局），无需在这里判断。
+        if let record = Preferences.appModeRecordIfPresent(for: bundleID), record == .ignored {
+            return
         }
 
         // 找到窗口中心所在的屏幕。
@@ -158,8 +158,9 @@ struct WindowManager {
     // MARK: - 按面积忽略窗口
 
     /// 该窗口是否因面积被指定功能路径忽略：面积（宽×高）不超过该功能对应的阈值。
-    /// - 自适应居中 → 「忽略自适应居中的窗口面积」
-    /// - 手动复位   → 「忽略复位的窗口面积」
+    /// - 自适应居中（#01-1） → 「忽略自适应居中的窗口面积」
+    /// - 自动复位（#01-3 激活对齐） → 「忽略复位的窗口面积」
+    /// - 手动复位（#01-2 点按钮） → 不看面积阈值，显式点击一律尝试复位（2026-12-11）
     /// 判定用 AX 读到的逻辑尺寸（点 pt），与设置项单位一致；阈值 `0` = 不启用该规则。
     /// iPhone 镜像主窗口 326×719 = 234_394 是默认阈值的基准；调度中心缩略窗口、
     /// 系统小浮层、最小化窗口等同属这一类。

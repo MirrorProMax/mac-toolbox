@@ -53,7 +53,7 @@
 | `adaptiveCenterStepPtKey`（落盘键名仍是 `adaptiveCenterStepPx`） | `100`pt | **仅 #01-1 离散居中**（首次激活/跨屏/磁吸）：PositionChaser 每帧推进的距离（纯位置 1:1，不 ×2），范围 0~1000，**0 = 瞬移**。与 #01-2 步长完全独立（见 Core/WindowManager 两套 chaser） |
 | `adaptiveCenterAnimationKey` | `true` | **仅 #01-1 离散居中的「居中动画」开关**：关闭后离散居中直接瞬移到目标（不启动 PositionChaser），#01-1 其余功能不受影响 |
 | `hapticStrengthKey` | `.light`(0) | #01-1 磁吸震动，默认轻；`HapticStrength` rawValue 是持久化契约不可改 |
-| `ignoreResetAreaKey` / `ignoreAdaptiveCenterAreaKey` | `240000` | 两功能各自独立的面积阈值（≤ 阈值跳过，0 = 不启用） |
+| `ignoreResetAreaKey` / `ignoreAdaptiveCenterAreaKey` | `240000` | 两功能各自独立的面积阈值（≤ 阈值跳过，0 = 不启用）。`ignoreResetArea` **只约束自动复位（#01-3）**；手动点复位（#01-2）绕过它（2026-12-11 用户要求） |
 | `snapRatioPercentKey` | `8` | #01-1 中心磁吸范围占可见区宽/高的百分比，clamp 1~20 |
 | `ignoredAppsKey` | 见下 | `[IgnoredApp]` JSON；默认含 iPhone 镜像 `com.apple.ScreenContinuity`，仅勾 `skipReset` |
 
@@ -68,7 +68,8 @@
 
 ### WindowManager（#01-1/#01-2 共用）
 - 主入口 `adjustCurrentWindow()`（#01-2 点图标）、`targetFrame(for:frame:visible:screen:margin:)`（记忆模式目标布局）、`applyLayout(_:to:mode:bundleID:)`。
-- 读：`focusedWindow()`、`getFrame()`、`readStableFrame`（同步阻塞、0.8s/25ms，**只用于显式动作**，禁止进常驻轮询）。
+- **手动复位绕过面积门槛（2026-12-11 用户要求，不可回退）**：`adjustCurrentWindow()` 的唯一跳过条件是 App 模式记录为「忽略」——手动点复位是明确意图，小窗口（面积 ≤ `ignoreResetArea` 阈值）也要尝试复位；此前「无模式记录时按面积 `return`」的门槛已删除。「忽略复位的窗口面积」阈值现在**只约束自动复位（#01-3 激活对齐，`ReopenRealignment`）**。两道独立保护仍在：忽略态 App 跳过、与屏幕等大的桌面窗口跳过（防把 Finder 桌面拖走）。
+- 读：`focusedWindow()`、`getFrame()`、`judgingFrame()`、`readStableFrame`（同步阻塞、0.8s/25ms，**只用于显式动作**，禁止进常驻轮询）。
 - 写：`setPosition`（#01-1 自适应居中只用它，永不写尺寸）；`setFrame` / 动画里的 `writeAXSize` 只由 #01-2 复位使用。**没有 `setVerticalFill` / `setHorizontalFill`**（贴边补齐已移除，它曾把窗口拉到上下/左右铺满）。
 - **按轴独立可拉伸探测（2026-12-08）**：`applyFrame` 入口用 `resizableAxes()`（原 `canResize` 整窗一刀切已废弃）横向 / 纵向分别 ±4pt 双向探测——横向只写宽度、纵向只写高度。某轴拉不动（如「设置」宽度固定但高度可变）就把该轴的尺寸 + 位置都写回 from 当前值（既不拉伸也不平移，避免固定宽窗口被拽到目标 x 挪位），另一轴照常；两轴都拉不动才整体跳过。做法是构造 `resolvedTo` 裁剪目标帧后透传给下游 `setFrame`/`setTarget`/`recenterToActual`，固定轴的收尾居中自然以 from 为锚。探测每轴写回原尺寸清残留。
   - ⚠️ **步长必须 ≥ 4pt，不能用 ±1pt**：AX 上报的窗口帧是整数化的，真实宽度 740.5 会报成 741；此时写 742 / 740 都能「对上」（740 就是真实宽度）→ 固定宽度窗口被判成可拉伸 → 把它的 x 拽向目标位置，用户看到「打开设置 App 往左飘一下」。4pt 压过 0.5pt 的整数化误差上界。代价：真正可拉伸的窗口会有一次 4pt 抖动，只在显式动作路径发生。
