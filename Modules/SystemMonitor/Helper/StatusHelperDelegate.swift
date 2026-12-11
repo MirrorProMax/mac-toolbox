@@ -8,6 +8,8 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
     private let metrics: SystemMetrics
     private var item: NSStatusItem?
     /// 低频采样：只发现数值变化 + 兜底读可见性，不重绘。
+    /// CPU 视觉上每秒才变一次，其余三项 0.5s（用户 2026-12-11 定）。
+    private var sampleInterval: TimeInterval { kind == .cpu ? 1.0 : 0.5 }
     private var sampleTimer: Timer?
     /// 数值变化时才存在的短动画 timer（10fps × 3 帧 ≈ 0.3s），静止时绝不创建。
     private var animationTimer: Timer?
@@ -49,7 +51,7 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
 
         // 事件驱动绘制：低频轮询只用来发现「采样值变了」和兜底读开关；
         // 真正的位图重绘只在变化后的 0.3 秒短动画里发生，静止时 0 次/秒。
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: sampleInterval, repeats: true) { [weak self] _ in
             self?.tick()
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -93,9 +95,9 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         if enabled { tick() }
     }
 
-    /// 0.5s 低频轮询：只判断开关和「采样值是否变化」。
+    /// 低频轮询（CPU 1 次/秒，其余 2 次/秒）：只判断开关和「采样值是否变化」。
     /// 开关仍以共享 plist 为真相源（分布式通知在不同签名的进程间可能被拦截），
-    /// 只是从每帧 30 次降到 2 次/秒，开关响应最多慢 0.5 秒。
+    /// 只是从每帧 30 次降到 1–2 次/秒，开关响应最多慢 1 秒。
     private func tick() {
         item?.isVisible = StatusBridge.isEnabled(kind)
         guard let button = item?.button, item?.isVisible == true else { return }
