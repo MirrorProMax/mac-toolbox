@@ -25,6 +25,14 @@ struct ModuleCapabilities: OptionSet {
     static let lifecycle = ModuleCapabilities(rawValue: 1 << 5)
 }
 
+/// 模块是否贡献「独立 helper App 的菜单栏图标」（如 #07 的四个圆环）。
+/// 宿主据此在按编号推导图标生成顺序时，知道 helper 图标属于哪个模块——
+/// 改编号时只需改模块 `code`，顺序自动跟随，无需改调度代码。
+protocol StatusHelperProvider: AnyObject {
+    /// 本模块贡献的 helper 图标数量，用于估算它们入栏所需时间。
+    var helperIndicatorCount: Int { get }
+}
+
 /// 「独立菜单栏图标」能力的声明。图标由宿主的 StatusItemManager 统一创建 / 移除。
 struct StatusItemSpec {
     let symbolName: String

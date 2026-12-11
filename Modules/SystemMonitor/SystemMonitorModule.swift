@@ -12,11 +12,13 @@ import SwiftUI
 /// 可各自 ⌘ 拖动排序、各自被系统隐藏。本模块只保留 #07 的设置面板；图标由
 /// `App/StatusHelperHost.swift` 拉起，helper 源码在 `Modules/SystemMonitor/Helper/`。
 /// 圆环以 30fps 重绘，呈现值由 `SystemMetrics.displaySnapshot()` 缓动，底层采样节奏不变。
-final class SystemMonitorModule: ToolboxModule {
+final class SystemMonitorModule: ToolboxModule, StatusHelperProvider {
     let code = "07"
     let name = "系统监控"
     let symbolName = "gauge.medium"
     let summary = "菜单栏用四个圆环显示 CPU、GPU、内存压力与芯片温度，可分别开关、单独排序。"
+    /// 供宿主按编号推导图标生成顺序时估算 helper 入栏耗时；改图标数要同步这里。
+    let helperIndicatorCount = 4
 
     // 图标已拆到独立 helper App，本模块不再声明 statusItem 能力。
     let capabilities: ModuleCapabilities = [.settings]
