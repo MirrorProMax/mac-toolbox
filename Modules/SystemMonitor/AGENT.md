@@ -47,10 +47,11 @@
 
 - 18×18pt，`@2x` 位图手绘（`NSBitmapImageRep`），环半径 7.5pt、线宽 2pt、起始角 90° 顺时针。
 - 轨道 = 前景色 22% 透明；主弧 = 压力色 / 温度色；尾段 = 前景色（内存用）；中间标签 = 窄体 6pt semibold compressed（"RAM" 宽 10.1pt；温度用 "TMP"）。
-- **#07-4 温度单圆环（E 方案「温度压力率」，2026-12-11 用户要求试用）**：helper 的 `.temp` 绘制分支调通用 `RingIcon.make(label:"TMP", fraction: s.tempPressure, tail: 0, color: color(forTemperature: 平均温度))`。`tempPressure` = `Snapshot.temps` 之和 /（count × 100）= 平均温度 / 100，N 动态取设备实际测温点数。单点极高被其余低温稀释、看出整体热压力。这是用户提出的 E 方案，替代了此前的多测温点叠加环。
-  - **叠加环代码保留但未调用**：`makeTemperatureArcs` + `rankColor` 仍在 `RingIcon.swift`，若用户试后不满意可直接把 `.temp` 分支切回去。切换点只有 `StatusHelperDelegate.draw` 一处 + `changed` 的 `.temp` 阈值（当前 `> 0.004` 压力率 ≈ 0.4℃）。
-  - **画法演进（别重复踩）**：E 方案之前历经「40 段首尾相接各占一格」（用户否：任一差异都强制占一格不是目的）→「同起点按绝对温度定弧长 + 降序叠加 + 排名色标橙白」。用户提出想看整体压力率后改 E 方案。更早的「最低温主弧 + 白尾段」「每段自身沿弧渐变」「每段按绝对温度取色」同样废弃。
-  - 温度数组在 `DisplayState.temps` 里逐点参与 5 帧插值，长度变化时多出的点直接用目标值；`tempPressure` 由插值后的数组算出，过渡平滑。实测平均温度多在 30–60℃，压力率约 0.3–0.6、环长期半满，阈值 < 60℃ 使颜色几乎恒绿——这是 E 方案的已知区分度短板，用户已知悉。
+- **#07-4 温度双环（2026-12-12 用户定，E 方案增强）**：`RingIcon.makeTemperatureWithPeak(label:"TMP", pressure: s.tempPressure, peak: s.tempMax/100, color: 按平均温阈值, foreground)`。**双层同心圆弧叠加**：底层 = 最高温环，`fraction = tempMax / 100`，用 `foreground`（不透明），先画、位于 z 轴下一层；上层 = 平均温压力率环，`fraction = tempPressure = temps 之和/(count×100) = 平均温度/100`，按绝对温度阈值着色，后画盖住底层前半段。平均温 ≤ 最高温，所以底层尾部露出一段，即「单点峰值超出整体平均」的部分——用户要的是「看整体压力的同时顺便看到最高温」。**颜色是中性色不是彩色**：峰值环用 `foreground`（深色菜单栏→白、浅色→黑），刻意与上层彩色（绿/橙/红）区分；必须跟随 `effectiveAppearance`，不要用纯 `.white`——浅色菜单栏上会隐形（同前景色铁律）。
+  - **变化检测**：`changed` 的 `.temp` 阈值同时看平均压力率与最高温——`abs(tempPressure) > 0.004` 或 `abs(tempMax) > 0.4`（都是 0.4℃ 精度），任一超限才重绘。
+  - **回退**：叠加环旧代码 `makeTemperatureArcs` + `rankColor` 仍在 `RingIcon.swift` 未调用，E 方案单环则是 `RingIcon.make(fraction: tempPressure)`。若要回退其中一层，改 `StatusHelperDelegate.draw` 的 `.temp` 分支 + `changed` 阈值即可。
+  - **画法演进（别重复踩）**：双环之前是 E 方案「压力率单圆环」（2026-12-11），再往前历经「40 段首尾相接各占一格」（用户否）→「同起点按绝对温度定弧长 + 降序叠加 + 排名色标橙白」。更早的「最低温主弧 + 白尾段」「每段自身沿弧渐变」「每段按绝对温度取色」同样废弃。
+  - 温度数组在 `DisplayState.temps` 里逐点参与 5 帧插值，`tempPressure` 由插值后的数组算出；`tempMax` 也逐帧插值，两层环过渡都平滑。实测平均温 30–60℃、压力率 0.3–0.6，而最高温更高，底层尾段因此可见——这正是加双环的原因（单环恒绿半满、区分度低）。
 - `image.isTemplate = false`（彩色图标，系统不接管着色）。
 
 ## 5. 已知取舍
@@ -58,7 +59,7 @@
 - 尾段（C−B）平时约 3% 弧长（1–2pt），用户已确认接受"看不见也没关系"。
 - 不做 tooltip 数值显示（中间只有标签，数值靠环目测）。
 - GPU / 内存 / CPU / 温度阈值（温度 < 60 绿 / 60–80 橙 / > 80 红）都是用户拍板值，不要自行调整。
-- 温度环当前是 E 方案「压力率单圆环」= 平均温度 / 100（用户 2026-12-11 要求试用），颜色阈值仍是温度 < 60 绿 / 60–80 橙 / > 80 红。若用户试后不满意要回退，把 `StatusHelperDelegate.draw` 的 `.temp` 分支切回 `makeTemperatureArcs`、`changed` 阈值切回 `abs(tempMax) > 0.4` 即可。不要退回三色「红白绿」或「首尾相接各占一格」等更早画法。
+- 温度环当前是「双环」（2026-12-12 用户定）：上层彩色 = 平均温压力率（整体热压力），底层中性色 = 最高温 / 100（单点峰值），阈值仍是温度 < 60 绿 / 60–80 橙 / > 80 红（按平均温着色）。若用户试后不满意：回退到 E 方案单环把 `.temp` 分支换成 `RingIcon.make(fraction: tempPressure)`、`changed` 只留压力率阈值；再回退到叠加环则换 `makeTemperatureArcs`、`changed` 用 `abs(tempMax) > 0.4`。不要退回三色「红白绿」或「首尾相接各占一格」等更早画法。
 - 设置面板用户要求极简：每页只有一个「启用」标签 + 开关，不要加说明段 / GroupBox / 阈值文字；GPU 页例外地多一行用户明确要求的「取最近 N 次」输入，仍不要加说明段。
 
 ## 6. 左键排行榜（`ProcessRanking.swift` / `RankingView.swift`）
