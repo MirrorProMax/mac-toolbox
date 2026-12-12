@@ -138,7 +138,10 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
         case .gpu: return abs(a.gpu - b.gpu) > 0.02
         case .ram: return abs(a.memoryUsed - b.memoryUsed) > 0.008
                     || a.memoryPressure != b.memoryPressure
-        case .temp: return abs(a.tempPressure - b.tempPressure) > 0.004  // 压力率 0.004 ≈ 平均温度 0.4℃
+        // 双环：平均温（上层彩色）与最高温（底层中性色）任一变化超阈值都要重绘。
+        // 两者都按 0.4℃ 精度：压力率 0.004 ≈ 0.4℃，tempMax 直接 0.4℃。
+        case .temp: return abs(a.tempPressure - b.tempPressure) > 0.004
+                    || abs(a.tempMax - b.tempMax) > 0.4
         }
     }
 
@@ -159,10 +162,14 @@ final class StatusHelperDelegate: NSObject, NSApplicationDelegate {
                                   color: RingIcon.color(forPressure: s.memoryPressure),
                                   foreground: RingIcon.foreground(for: button.effectiveAppearance))
         case .temp:
-            // E 方案：温度压力率 = 平均温度 / 100，画成单圆环。颜色沿用绝对温度阈值口径。
-            image = RingIcon.make(label: kind.label, fraction: s.tempPressure, tail: 0,
-                                  color: RingIcon.color(forTemperature: s.tempPressure * 100),
-                                  foreground: RingIcon.foreground(for: button.effectiveAppearance))
+            // 双环：上层彩色 = 平均温度压力率（整体热压力），底层中性色 = 最高温 / 100。
+            // 平均温 ≤ 最高温，底层尾部露出的那段即「单点峰值超出平均」的部分。
+            // 上层颜色沿用绝对温度阈值口径（按平均温着色）。
+            let foreground = RingIcon.foreground(for: button.effectiveAppearance)
+            image = RingIcon.makeTemperatureWithPeak(
+                label: kind.label, pressure: s.tempPressure, peak: s.tempMax / 100,
+                color: RingIcon.color(forTemperature: s.tempPressure * 100),
+                foreground: foreground)
         }
         button.image = image
         lastDrawn = s
