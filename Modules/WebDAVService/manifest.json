@@ -1,16 +1,16 @@
 {
   "code": "08",
-  "name": "WebDAV 服务",
-  "symbol": "externaldrive.connected.to.line.below",
-  "summary": "在本机启动 HTTPS WebDAV 服务，账号密码手动配置；自签证书可刷新、导出与隔空投送。",
+  "name": "网页文件服务",
+  "symbol": "globe",
+  "summary": "iPhone Safari 直接访问：HTTPS + 账号密码 + URL 令牌，可浏览、上传、下载、删除文件；自签证书可刷新、导出与隔空投送。",
   "kind": "feature",
   "sources": [
-    "WebDAVPreferences.swift",
+    "WebFilePreferences.swift",
     "WebDAVCertificate.swift",
-    "WebDAVServer.swift",
-    "WebDAVSettings.swift",
-    "WebDAVModule.swift"
+    "WebFileServer.swift",
+    "WebFileSettings.swift",
+    "WebFileModule.swift"
   ],
   "resources": [],
-  "moduleClass": "WebDAVModule"
+  "moduleClass": "WebFileModule"
 }

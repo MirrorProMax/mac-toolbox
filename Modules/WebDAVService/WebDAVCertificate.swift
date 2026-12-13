@@ -97,10 +97,10 @@ enum WebDAVCertificate {
             "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "3650",
             "-config", configURL.path, "-keyout", keyURL.path, "-out", certURL.path
         ])
-        WebDAVPreferences.resetPassphrase()
+        WebFilePreferences.resetPassphrase()
         _ = try run("/usr/bin/openssl", [
             "pkcs12", "-export", "-inkey", keyURL.path, "-in", certURL.path,
-            "-out", p12URL.path, "-passout", "pass:\(WebDAVPreferences.p12Passphrase)",
+            "-out", p12URL.path, "-passout", "pass:\(WebFilePreferences.p12Passphrase)",
             "-name", commonName
         ])
     }
@@ -112,7 +112,7 @@ enum WebDAVCertificate {
         }
         let data = try Data(contentsOf: p12URL)
         var imported: CFArray?
-        let options = ["passphrase": WebDAVPreferences.p12Passphrase] as CFDictionary
+        let options = ["passphrase": WebFilePreferences.p12Passphrase] as CFDictionary
         let status = SecPKCS12Import(data as CFData, options, &imported)
         guard status == errSecSuccess,
               let items = imported as? [[String: Any]],

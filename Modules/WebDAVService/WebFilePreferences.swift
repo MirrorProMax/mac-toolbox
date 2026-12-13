@@ -1,7 +1,8 @@
 import Foundation
 
-/// #08 WebDAV 服务的偏好键。模块私有，不放 Core——只有本模块读写。
-enum WebDAVPreferences {
+/// #08 网页文件服务的偏好。枚举名改过，但落盘键保留 `webdav*` 历史写法——
+/// 改键等于改数据地址，会让已保存的账号、端口、目录静默丢失。
+enum WebFilePreferences {
     static let enabledKey = "webdavEnabled"
     static let enabledDefault = false
 
@@ -16,6 +17,9 @@ enum WebDAVPreferences {
 
     static let rootPathKey = "webdavRootPath"
     static let p12PassphraseKey = "webdavP12Passphrase"
+
+    /// URL 访问令牌：路径第一段，和账号密码构成双因素。
+    static let accessTokenKey = "webdavAccessToken"
 
     static var enabled: Bool {
         get { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? enabledDefault }
@@ -54,6 +58,22 @@ enum WebDAVPreferences {
                 ?? FileManager.default.homeDirectoryForCurrentUser
         }
         set { UserDefaults.standard.set(newValue.path, forKey: rootPathKey) }
+    }
+
+    /// 访问令牌，首次读取时自动生成。只存本机，源码里不写死。
+    static var accessToken: String {
+        get {
+            if let token = UserDefaults.standard.string(forKey: accessTokenKey), !token.isEmpty { return token }
+            return regenerateToken()
+        }
+        set { UserDefaults.standard.set(newValue, forKey: accessTokenKey) }
+    }
+
+    @discardableResult
+    static func regenerateToken() -> String {
+        let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        UserDefaults.standard.set(token, forKey: accessTokenKey)
+        return token
     }
 
     /// P12 本地保护口令。随机生成后只存本机 UserDefaults，源码里不写死。

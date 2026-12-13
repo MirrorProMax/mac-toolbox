@@ -2,29 +2,31 @@ import SwiftUI
 import AppKit
 
 /// 设置面板的本地状态。命令行 swiftc 下 @State 宏不可用，统一用 ObservableObject。
-final class WebDAVSettingsState: ObservableObject {
-    static let shared = WebDAVSettingsState()
+final class WebFileSettingsState: ObservableObject {
+    static let shared = WebFileSettingsState()
 
     @Published var certSummary = ""
     @Published var rootPath = ""
+    @Published var token = ""
     @Published var notice = ""
 
     private init() { refresh() }
 
     func refresh() {
         certSummary = WebDAVCertificate.summary()
-        rootPath = WebDAVPreferences.rootURL.path
+        rootPath = WebFilePreferences.rootURL.path
+        token = WebFilePreferences.accessToken
     }
 }
 
-struct WebDAVSettings: View {
-    @AppStorage(WebDAVPreferences.enabledKey) private var enabled = WebDAVPreferences.enabledDefault
-    @AppStorage(WebDAVPreferences.portKey) private var port = WebDAVPreferences.portDefault
-    @AppStorage(WebDAVPreferences.usernameKey) private var username = WebDAVPreferences.usernameDefault
-    @AppStorage(WebDAVPreferences.passwordKey) private var password = WebDAVPreferences.passwordDefault
+struct WebFileSettings: View {
+    @AppStorage(WebFilePreferences.enabledKey) private var enabled = WebFilePreferences.enabledDefault
+    @AppStorage(WebFilePreferences.portKey) private var port = WebFilePreferences.portDefault
+    @AppStorage(WebFilePreferences.usernameKey) private var username = WebFilePreferences.usernameDefault
+    @AppStorage(WebFilePreferences.passwordKey) private var password = WebFilePreferences.passwordDefault
 
-    @ObservedObject private var server = WebDAVServer.shared
-    @ObservedObject private var state = WebDAVSettingsState.shared
+    @ObservedObject private var server = WebFileServer.shared
+    @ObservedObject private var state = WebFileSettingsState.shared
 
     private let portFormatter = integerFormatter(min: 1, max: 65535)
 
@@ -32,7 +34,7 @@ struct WebDAVSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             GroupBox("服务") {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("启用 WebDAV 服务（HTTPS）", isOn: $enabled)
+                    Toggle("启用网页文件服务（HTTPS）", isOn: $enabled)
                         .onChange(of: enabled) { _, newValue in
                             newValue ? server.start() : server.stop()
                         }
@@ -47,17 +49,37 @@ struct WebDAVSettings: View {
                         .onChange(of: port) { _, _ in
                             if server.running { server.restart() }
                         }
+                }
+                .padding(8)
+            }
+
+            GroupBox("Safari 访问地址") {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("连接地址")
-                        Spacer()
                         Text(server.serverURL)
                             .font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
+                        Spacer()
                         Button("复制") {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(server.serverURL, forType: .string)
                         }
                     }
+                    HStack {
+                        Text("访问令牌")
+                        Spacer()
+                        TextField("令牌", text: $state.token)
+                            .textFieldStyle(.roundedBorder).frame(width: 260)
+                            .font(.system(.caption, design: .monospaced))
+                            .onChange(of: state.token) { _, newValue in
+                                WebFilePreferences.accessToken = newValue
+                            }
+                        Button("重新生成") {
+                            state.token = WebFilePreferences.regenerateToken()
+                        }
+                    }
+                    Text("用 iPhone Safari 打开上面的地址 → 输入下面账号密码（可让钥匙串记住）→ 浏览、下载、上传、删除、新建文件夹。令牌在网址里，等于第二重密钥，别发到群里。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(8)
             }
@@ -92,7 +114,7 @@ struct WebDAVSettings: View {
                         Spacer()
                         Button("选择…") { chooseRoot() }
                     }
-                    Text("客户端看到的根目录就是这个文件夹。默认使用「下载」文件夹。")
+                    Text("浏览器里看到的根目录就是这个文件夹。默认使用「下载」文件夹。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(8)
@@ -108,7 +130,7 @@ struct WebDAVSettings: View {
                         Button("导出到本机…") { WebDAVCertificate.export() }
                         Button("隔空投送到 iPhone") { WebDAVCertificate.airdrop() }
                     }
-                    Text("刷新会用当前所有网卡地址重新签发自签证书（含 VPN 地址）。证书只在本机，不入库；私钥从不导出。")
+                    Text("刷新会用当前所有网卡地址重新签发自签证书（含 VPN 地址）。证书只在本机，不入库；私钥从不导出。Safari 首次打开需安装证书并开启完全信任。")
                         .font(.caption).foregroundStyle(.secondary)
                     if !state.notice.isEmpty {
                         Text(state.notice).font(.caption).foregroundStyle(.green)
@@ -116,9 +138,6 @@ struct WebDAVSettings: View {
                 }
                 .padding(8)
             }
-
-            Text("注意：Apple「文件」App 不支持 WebDAV，无法直接连本服务。请用支持 WebDAV 的第三方 App（FileBrowser、Documents、FE 文件精灵等）连接；自签证书需在客户端确认信任。")
-                .font(.caption).foregroundStyle(.orange)
 
             Spacer()
         }
@@ -130,10 +149,10 @@ struct WebDAVSettings: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.directoryURL = WebDAVPreferences.rootURL
+        panel.directoryURL = WebFilePreferences.rootURL
         panel.begin { reply in
             guard reply == .OK, let url = panel.url else { return }
-            WebDAVPreferences.rootURL = url
+            WebFilePreferences.rootURL = url
             state.refresh()
         }
     }
