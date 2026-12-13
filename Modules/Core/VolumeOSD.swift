@@ -190,10 +190,22 @@ private final class VolumeOSDView: NSView {
             wave.stroke()
         }
 
+        // 百分比数字右对齐到胶囊右侧固定边距。先按「最宽文本 100%」反推进度条右端，
+        // 保证位数最多时也留出固定间距；进度条右端固定，不随百分比位数跳变。
+        let value = NSString(string: "\(percent)%")
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 18, weight: .semibold),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = value.size(withAttributes: attrs)
+        let numberRight = bounds.width - 16
+        let numberGap: CGFloat = 16
+        let widestNumber = NSString(string: "100%").size(withAttributes: attrs).width
+
         // 分段音量格（16 段，对齐 macOS 原生 OSD 概念）：已点亮为白，未点亮为半透明白。
         let segments = 16
         let trackX = iconX + iconSize + 12
-        let trackRight = bounds.width - 64
+        let trackRight = numberRight - widestNumber - numberGap
         let trackWidth = trackRight - trackX
         let gap: CGFloat = 3
         let segWidth = (trackWidth - gap * CGFloat(segments - 1)) / CGFloat(segments)
@@ -208,14 +220,8 @@ private final class VolumeOSDView: NSView {
             NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
         }
 
-        // 百分比数字。
-        let value = NSString(string: "\(percent)%")
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 18, weight: .semibold),
-            .foregroundColor: NSColor.white,
-        ]
-        let size = value.size(withAttributes: attrs)
-        value.draw(at: NSPoint(x: bounds.width - 16 - size.width, y: midY - size.height / 2),
+        // 数字画在最上层，右边缘对齐 numberRight。
+        value.draw(at: NSPoint(x: numberRight - size.width, y: midY - size.height / 2),
                    withAttributes: attrs)
     }
 }
