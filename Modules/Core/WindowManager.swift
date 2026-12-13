@@ -772,7 +772,12 @@ struct WindowManager {
     /// 单轴 ±4pt 双向探测。只改目标轴的尺寸，另一轴保持原值；回读时同时看两轴：
     /// 目标轴变了 = 该轴可拉伸；**另一轴也跟着同向变了** = 这个窗口在按宽高比联动缩放
     /// （内容约束窗口，实测 QuickTime 写 483×955 实得 483×858），交给 `aspectFit` 走等比路径。
+    /// - ⚠️ 探测写入必须「位置 + 尺寸一起写」（2026-12-13）：有些 App（实测 WorkBuddy）拒绝
+    ///   「只写 AXSize、位置不动」的写入，却接受「位置 + 尺寸一次写入」（真实 `setFrame` 即如此）。
+    ///   只写尺寸会让这类窗口纵向被误判为「固定」，applyFrame 把目标高度裁回当前值 →
+    ///   点复位表现「左右收了、上下没动」。位置按探测后尺寸翻转、保持下沿锚定，探测完立即写回原帧。
     private static func probeAxis(_ window: AXUIElement, frame: CGRect, axis: ProbeAxis) -> ProbeResult {
+        let axOrigin = flipY(frame).origin
         let original = flipY(frame).size
         for delta in [probeDelta, -probeDelta] {
             var probed = original
@@ -780,6 +785,14 @@ struct WindowManager {
             guard let probeVal = AXValueCreate(.cgSize, &probed) else {
                 return ProbeResult(resizable: true, coupled: false)
             }
+            // 位置 + 尺寸一起写（先 position 后 size，与 setFrame 一致）。
+            // 位置必须按「探测后的尺寸」翻转——保持窗口下沿（Cocoa origin.y）锚定不动：
+            // WorkBuddy 这类窗口把下沿钉在 Dock 上沿，若沿用原尺寸的 AX 原点，下沿会被
+            // 挪动 delta → 写入被拒 → 误判该轴固定（实测 ±4pt 全部失败）。
+            let probeAX = flipY(CGRect(origin: frame.origin, size: probed))
+            var pos = probeAX.origin
+            let probePos = AXValueCreate(.cgPoint, &pos)
+            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, probePos! as CFTypeRef)
             guard AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, probeVal) == .success else {
                 // 该方向写入被拒（固定尺寸或被夹断），试另一方向。
                 continue
@@ -805,8 +818,12 @@ struct WindowManager {
                 }
             }
             // 无论结果都写回原尺寸：清掉探测残留；不可拉伸时写入本就被夹回，无副作用。
+            // 同样位置 + 尺寸一起写——否则只写尺寸对这类 App 会被拒，残留的 ±4pt 清不掉。
             var restore = original
-            if let origVal = AXValueCreate(.cgSize, &restore) {
+            var restorePos = axOrigin
+            if let origVal = AXValueCreate(.cgSize, &restore),
+               let origPos = AXValueCreate(.cgPoint, &restorePos) {
+                AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, origPos as CFTypeRef)
                 AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, origVal)
             }
             if result.resizable { return result }
