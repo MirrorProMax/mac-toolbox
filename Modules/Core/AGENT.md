@@ -31,6 +31,7 @@
 | `NativeLevel.swift` | 亮度 / 音量按 DDC 百分比步进、档位仅作状态展示、亮度平滑追赶、静音恢复、按百分比直写、实际值落定通知 | #02-1 #02-2 #02-3 |
 | `VolumeOSD.swift` | 音量落定时在目标显示器顶部正中显示「灵动岛」风格胶囊浮层（深色药丸 + 喇叭 + 16 段音量格 + 百分比，顶部滑入/淡出；设计参考 MewNotch/boring.notch/Ledge），工具箱吞掉音量键系统原生 OSD 不出现；开关 `Preferences.volumeOSDEnabled`。**只有首次显示播入场动画**：音量瞬时写入，连发每 50~140ms 调一次 show，每次重播 0.22s 滑入会被拽回起点→闪烁；连续更新走 `isVisible` 分支就地刷新+续期，淡出 completion 用 `generation` 守卫防中途误关 | #02-2 |
 | `BrightnessOSD.swift` | 亮度 OSD，样式/动画机制与 `VolumeOSD` 一致（深色胶囊 + 太阳图标 + 16 段亮度格 + 百分比），开关 `Preferences.brightnessOSDEnabled`。**触发时机不同**：由 `NativeLevel.writeValue` 在**目标值设定时**调用、显示目标百分比——亮度默认走平滑追赶，连发时只在追上目标那一刻才落定，若照搬音量的「落定触发」会导致按住键全程 OSD 不刷新、松手才弹一次。显示百分比 = 目标 DDC 值 / 该屏 max | #02-1 |
+| `OSDCoordinator.swift` | 音量 / 亮度 OSD 互斥：两者 show 都在 main 队列开头 `claim`，后来者立即同步 `dismiss()` 另一方（不排队，避免两个 show 连续入队导致双方互相收起）；自然淡出后 `release`。同一时间屏幕上只有一个胶囊 | #02-1 #02-2 |
 | `LevelKeyEngine.swift` | 按键手感：单击 ±1、连发节奏、按下瞬间锁定目标显示器、到顶停写；看门狗支持 HID 硬件按住状态续期 | #02-1 #02-2 |
 | `KeyMonitor.swift` | CGEventTap 捕获 Apple 键盘亮度/音量/静音键（keycode 144/145/160/161/158），`restart()` 供唤醒重建 | #02-1 #02-2 |
 | `HIDKeyMonitor.swift` | IOHIDManager 捕获 K380 等 Consumer Control 键（usage 0x6F/0x70/0xE9/0xEA/0xE2），维护 `heldUsages` 硬件按下状态供引擎看门狗续期，`restart()` 供唤醒重建 | #02-1 #02-2 |

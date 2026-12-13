@@ -21,6 +21,7 @@
 - #02-1「显示亮度 OSD」开关（2026-12-13，默认开）：`onChange` 调 `Preferences.setBrightnessOSDEnabled(value)`。`Core/BrightnessOSD.swift` 在亮度**目标值设定时**（`NativeLevel.writeValue`，非落定时——亮度平滑追赶连发时落定会滞后）于目标屏顶部正中弹灵动岛风格胶囊（太阳 + 16 段亮度格 + 目标百分比，滑入/淡出），每次显示现读偏好，关掉即不弹。工具箱吞掉亮度键后 macOS 原生亮度提示不出现，别指望系统提示。
 - #02-2 开关必须调 `Preferences.setVolumeEnabled(value)` 发通知。（HomePod 切回 UI 已随功能移除。）
 - #02-2「显示音量 OSD」开关必须调 `Preferences.setVolumeOSDEnabled(value)`（默认开）：`Core/VolumeOSD.swift` 在音量落定时于目标屏幕顶部正中弹一个「灵动岛」风格深色胶囊浮层（喇叭 + 16 段音量格 + 真实 DDC 百分比，顶部滑入/淡出），每次显示现读该偏好，关掉即不弹。工具箱吞掉音量键后 macOS 原生 OSD 不会出现，别指望系统提示。
+- **两个 OSD 互斥（2026-12-13 用户要求）**：`Core/OSDCoordinator.swift` 保证同一时间屏幕上只有一个胶囊。音量和亮度的 `show` 在 main 队列开头各自 `claim`，后来者**同步**收起另一方（`dismiss()` 不排队，避免两个 show 连续入队后互相收起导致两个都不显示）；自然淡出后 `release`。不要为了「两个都看得到」把互斥去掉——同时调音量+亮度会互相遮挡。
 - #02-3 任一配置变化统一走 `Preferences.notifyHAConfigChanged()`。端口填 **1883**（8123 是 HA 网页端口，设置页已有橙色警告）。
 
 ## 3. 核心算法（在 `Modules/Core/`，本模块只负责开关与 UI）

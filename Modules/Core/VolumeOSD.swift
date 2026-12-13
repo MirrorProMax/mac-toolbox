@@ -28,6 +28,8 @@ final class VolumeOSD {
         guard Preferences.volumeOSDEnabled else { return }
         let value = min(100, Swift.max(0, percent))
         DispatchQueue.main.async { [self] in
+            // 音量 / 亮度 OSD 互斥：后来者立即收起另一方，避免两个胶囊互相遮挡。
+            OSDCoordinator.shared.claim(.volume)
             self.hideWork?.cancel()
             self.generation &+= 1
             let gen = self.generation
@@ -59,6 +61,17 @@ final class VolumeOSD {
             self.hideWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + self.visibleFor, execute: work)
         }
+    }
+
+    /// 被另一个 OSD 抢占时立即收起。不经过淡出动画，也不反向通知协调器，避免来回互踢。
+    /// 私有方法只在主线程被调用（由 OSDCoordinator 的 claim 派发）。
+    func dismiss() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        hideWork?.cancel()
+        generation &+= 1
+        guard isVisible else { return }
+        panel?.orderOut(nil)
+        isVisible = false
     }
 
     private func ensurePanel() -> NSPanel {
@@ -126,6 +139,7 @@ final class VolumeOSD {
             guard let self, self.generation == gen else { return }
             panel.orderOut(nil)
             self.isVisible = false
+            OSDCoordinator.shared.release(.volume)
         }
     }
 }

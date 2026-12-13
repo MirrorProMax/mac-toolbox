@@ -21,6 +21,7 @@
     "NativeLevel.swift",
     "VolumeOSD.swift",
     "BrightnessOSD.swift",
+    "OSDCoordinator.swift",
     "LevelKeyEngine.swift",
     "KeyMonitor.swift",
     "HIDKeyMonitor.swift",
