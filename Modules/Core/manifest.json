@@ -20,6 +20,7 @@
     "DisplayAudioGate.swift",
     "NativeLevel.swift",
     "VolumeOSD.swift",
+    "BrightnessOSD.swift",
     "LevelKeyEngine.swift",
     "KeyMonitor.swift",
     "HIDKeyMonitor.swift",

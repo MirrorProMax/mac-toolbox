@@ -30,6 +30,7 @@
 | `DisplayAudioGate.swift` | 判断默认音频输出是否为当前显示器（HDMI/DP 回传），纯函数 `matches` 可自测 | #02-2 |
 | `NativeLevel.swift` | 亮度 / 音量按 DDC 百分比步进、档位仅作状态展示、亮度平滑追赶、静音恢复、按百分比直写、实际值落定通知 | #02-1 #02-2 #02-3 |
 | `VolumeOSD.swift` | 音量落定时在目标显示器顶部正中显示「灵动岛」风格胶囊浮层（深色药丸 + 喇叭 + 16 段音量格 + 百分比，顶部滑入/淡出；设计参考 MewNotch/boring.notch/Ledge），工具箱吞掉音量键系统原生 OSD 不出现；开关 `Preferences.volumeOSDEnabled`。**只有首次显示播入场动画**：音量瞬时写入，连发每 50~140ms 调一次 show，每次重播 0.22s 滑入会被拽回起点→闪烁；连续更新走 `isVisible` 分支就地刷新+续期，淡出 completion 用 `generation` 守卫防中途误关 | #02-2 |
+| `BrightnessOSD.swift` | 亮度 OSD，样式/动画机制与 `VolumeOSD` 一致（深色胶囊 + 太阳图标 + 16 段亮度格 + 百分比），开关 `Preferences.brightnessOSDEnabled`。**触发时机不同**：由 `NativeLevel.writeValue` 在**目标值设定时**调用、显示目标百分比——亮度默认走平滑追赶，连发时只在追上目标那一刻才落定，若照搬音量的「落定触发」会导致按住键全程 OSD 不刷新、松手才弹一次。显示百分比 = 目标 DDC 值 / 该屏 max | #02-1 |
 | `LevelKeyEngine.swift` | 按键手感：单击 ±1、连发节奏、按下瞬间锁定目标显示器、到顶停写；看门狗支持 HID 硬件按住状态续期 | #02-1 #02-2 |
 | `KeyMonitor.swift` | CGEventTap 捕获 Apple 键盘亮度/音量/静音键（keycode 144/145/160/161/158），`restart()` 供唤醒重建 | #02-1 #02-2 |
 | `HIDKeyMonitor.swift` | IOHIDManager 捕获 K380 等 Consumer Control 键（usage 0x6F/0x70/0xE9/0xEA/0xE2），维护 `heldUsages` 硬件按下状态供引擎看门狗续期，`restart()` 供唤醒重建 | #02-1 #02-2 |
@@ -46,6 +47,7 @@
 | `narrowWidthSourceKey` / `minimumWidthKey` | `.halfScreenWidth`(0) / `1710` | 窄窗口模式与最小宽度保底 |
 | `portraitAdaptiveKey` | `false` | 高>宽时优先竖屏布局 |
 | `brightnessEnabledKey` / `volumeEnabledKey` | `true` / `true` | #02-1/#02-2 通道开关 |
+| `brightnessOSDEnabledKey` | `true` | 亮度 OSD 浮层开关（#02-1），关掉后调亮度不再弹浮层 |
 | `volumeOSDEnabledKey` | `true` | 音量 OSD 浮层开关（#02-2），关掉后调音量不再弹浮层 |
 | `dropZoneAutoShowKey` | `true` | #04 拖动文件时自动展开接收区域；关后仍可菜单 #04 / 拖到图标展开 |
 | `smoothAnimationKey` | `true` | **#01-2 窗口动画与 #02-1 亮度渐变共用**的平滑开关 |
@@ -96,6 +98,7 @@
   - **目标值层 last-write-wins，不做任何保护（2026-12-08 用户定稿）**：键盘、菜单、#02-3 桥都只写目标值，**谁后写谁生效**，迟到的写入覆盖先到的一律接受——「滞后就滞后，目标值接受任何修改」。不需要优先权、不需要「用户接管」、不需要抑制回传：① 单追赶器下 settle 永远反映最后写入的目标，天然后写覆盖；② 桥回传的去重（`lastPublishedBrightness`）已能挡住「HA 命令→目标→落定→上报 HA」的回环（HA 每条命令先乐观上报目标值，落定回传值与之相等或经映射舍入一致即被去重）。曾加过 `suppressNotifyKeys` 抑制 + 按键清标记的机制，2026-12-08 用户指出「没必要给键盘加保护」后删除——那是给双写入器擦屁股的补丁残留。
   - **「目标值 + 实际值」匀速追赶，不要改回时间插值动画**：`targetValues` 只被 `writeValue` 推进（按键连发 / 灯跟随都只是把目标推远，不重启任何动画），`actualValues` 由常驻 `chaserTimer`（全实例唯一）匀速向目标移动，**每 tick 走 1% 满量程**（`max/100` 个 DDC 单位，至少 1），间隔由 `Preferences.chaseStepIntervalMs` 控制（默认 30ms，可调 1~1000，设置页「步进间隔」开放实测；速率按百分比归一，不同满量程走完时间一致），追上即停。匀速 = 每步真实改变亮度，没有死区；连发不重启循环，节奏恒定不抖。历史上踩过的坑：`smootherstep` 插值 + `round()` 首尾增量不足 1 被抹成重复写入 → 「按了没反应突然跳变」；改成逐整数步进后仍因连发反复重启动画而抖 → 最终定型为本模型。写失败保留旧实际值，下一步按绝对方向逼近不受影响。
   - **状态回传只在落定时发一次**（`postLevelDidChange`）：平滑路径在 `next == target` 那一刻、瞬时路径在写完 DDC 后，用全局队列异步 `.post(.toolboxNativeLevelDidChange)`，userInfo 带 `channel` / `stableKey` / **实际 DDC 值按该显示器 max 换算的百分比**（不是 16 档档位）。**绝不**在每 20ms 的 tick 里 post，也**不要**在 Core 里同步等待订阅者——按住键连发时目标持续前移、chaser 不收敛，全程只产生一条通知。#02-3 的 HA 桥据此把**本机**调光同步到家庭 App；桥自己下发的写入同样会触发落定通知回传，但被 HA 侧的值去重挡住（幂等，不会抖动）。同一处音量分支还会调 `VolumeOSD.shared.show(percent:displayID:)`：工具箱吞掉音量键后系统原生 OSD 不会出现，浮层显示的是真实 DDC 百分比；开关 `Preferences.volumeOSDEnabled` 每次显示时现读，关掉后完全不弹窗。
+  - **亮度 OSD 由 `writeValue` 在目标值设定时触发（不是落定时，2026-12-13）**：`showBrightnessOSD(value:key:)` 把目标 DDC 值按该屏 max 换算成百分比交 `BrightnessOSD.shared.show`。**不要挪进 `postLevelDidChange`/chaser 收敛回调**——亮度平滑追赶下连发时 chaser 不收敛，落定触发会让按住键全程 OSD 不动、松手才弹一次。开关 `Preferences.brightnessOSDEnabled` 每次现读。`BrightnessOSD` 与 `VolumeOSD` 是两套独立实例，别合并。
 - `LevelKeyEngine`：单击立即 ±1，连发间隔 140ms→50ms 递减，`newPressGap=0.45s`、`releaseTimeout=1.5s`，按下瞬间锁定目标显示器，到顶/到底停写。**长按不能只看 down 事件续期**：K380 等 HID 键盘长按只发一次按下、不发系统连发，`HIDKeyMonitor` 用 `heldUsages` 维护硬件按下状态并传 `holdCheck` 闭包，看门狗/连发判据都改走 `sessionActive()`——硬件仍按住就每 1.5s 续期看门狗、连发不中断；CGEventTap 路径不传闭包，仍靠系统连发 down 续期。踩坑：`releaseTimeout` 曾把 1.5s 后的长按误判成松手，长按到一半卡住必须重新按（2026-12-08 修复）。
 - `KeyMonitor` / `HIDKeyMonitor`：`enabledChannels` 是放行开关，未启用通道事件放行给系统（CGEvent 路径返回原 event，HID 路径直接 return）；音量键还需过 `DisplayAudioGate.isDisplayOutput` 双重门槛。
 

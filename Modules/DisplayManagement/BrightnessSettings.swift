@@ -4,6 +4,7 @@ import AppKit
 /// #02-1 亮度控制的设置面板。底层 DDC / 按键逻辑在 Core（`MediaLevelService` / `NativeLevel`）。
 struct BrightnessSettings: View {
     @AppStorage(Preferences.brightnessEnabledKey) private var enabled = Preferences.brightnessEnabledDefault
+    @AppStorage(Preferences.brightnessOSDEnabledKey) private var osdEnabled = Preferences.brightnessOSDEnabledDefault
     @AppStorage(Preferences.brightnessStepPercentKey) private var brightnessStepPercent = Preferences.brightnessStepPercentDefault
     @AppStorage(Preferences.smoothAnimationKey) private var smoothAnimation = Preferences.smoothAnimationDefault
     @AppStorage(Preferences.chaseStepIntervalMsKey) private var chaseStepIntervalMs = Preferences.chaseStepIntervalMsDefault
@@ -18,6 +19,10 @@ struct BrightnessSettings: View {
                     Toggle("启用亮度控制", isOn: $enabled)
                         .onChange(of: enabled) { _, value in Preferences.setBrightnessEnabled(value) }
                         .help("开启后用亮度键调节外接显示器。")
+
+                    Toggle("显示亮度 OSD", isOn: $osdEnabled)
+                        .onChange(of: osdEnabled) { _, value in Preferences.setBrightnessOSDEnabled(value) }
+                        .help("调节亮度时在目标显示器上短暂显示目标亮度百分比，默认开启。")
 
                     NumberRow("每次调整幅度", value: $brightnessStepPercent,
                               formatter: stepFormatter, unit: "%",

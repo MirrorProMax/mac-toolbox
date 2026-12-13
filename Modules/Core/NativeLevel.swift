@@ -278,6 +278,10 @@ final class NativeLevel {
                 self.actualValues[key] = value
                 self.displayIDs[key] = display.id
                 self.postLevelDidChange(key: key)
+                // 亮度 OSD 在目标值设定时弹（不是落定时），显示目标百分比。
+                if self.channel == .brightness {
+                    self.showBrightnessOSD(value: value, key: key, displayID: display.id)
+                }
                 return
             }
             // 平滑路径：只推进目标值，实际值交给匀速追赶循环。连发只是目标继续前移，
@@ -286,8 +290,22 @@ final class NativeLevel {
             self.displayIDs[key] = display.id
             // 没有实际值缓存（启动后首次读取 DDC 失败）时以目标为起点，保证一定会收敛。
             if self.actualValues[key] == nil { self.actualValues[key] = value }
+            // 亮度 OSD 在目标值设定时弹：显示目标百分比，连发时数字跟着每次按键走。
+            // 绝不放到 chaser 的落定回调里——那要等匀速追上，连发全程 OSD 都不刷新。
+            self.showBrightnessOSD(value: value, key: key, displayID: display.id)
             self.startChaserIfNeeded()
         }
+    }
+
+    /// 亮度 OSD：把目标 DDC 值换算成百分比后在目标屏弹出。
+    /// 只在亮度通道、目标值变化时调用；换算口径与 `postLevelDidChange` 一致（目标/max）。
+    /// `BrightnessOSD.show` 内部切主线程并现读开关偏好。
+    private func showBrightnessOSD(value: Int, key: String, displayID: CGDirectDisplayID) {
+        guard channel == .brightness else { return }
+        let maxValue = maxima[key] ?? 100
+        guard maxValue > 0 else { return }
+        let percent = min(100, Swift.max(0, Int(round(Double(value) * 100.0 / Double(maxValue)))))
+        BrightnessOSD.shared.show(percent: percent, displayID: displayID)
     }
 
     /// 启动（或确认正在跑）匀速追赶循环。

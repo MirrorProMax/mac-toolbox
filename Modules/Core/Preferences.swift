@@ -24,6 +24,8 @@ enum Preferences {
     static let portraitAdaptiveKey = "portraitAdaptive"
     /// 亮度控制（#02-1）开关：决定亮度键接管与亮度菜单项是否生效。
     static let brightnessEnabledKey = "brightnessEnabled"
+    /// 亮度 OSD（#02-1）：调节亮度时在目标显示器上短暂显示百分比浮层，默认开启。
+    static let brightnessOSDEnabledKey = "brightnessOSDEnabled"
     /// 音量控制（#02-2）开关：决定音量 / 静音键接管与音量菜单项是否生效。
     static let volumeEnabledKey = "volumeEnabled"
     /// 音量 OSD（#02-2）：调节音量时在目标显示器上短暂显示百分比浮层，默认开启。
@@ -258,6 +260,21 @@ enum Preferences {
     static func setVolumeEnabled(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: volumeEnabledKey)
         NotificationCenter.default.post(name: .toolboxVolumeDidChange, object: nil)
+    }
+
+    /// 亮度 OSD 默认开启。键未写入过时按默认处理；用户显式关掉后保持关闭。
+    static let brightnessOSDEnabledDefault = true
+
+    static var brightnessOSDEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: brightnessOSDEnabledKey) != nil else {
+            return brightnessOSDEnabledDefault
+        }
+        return UserDefaults.standard.bool(forKey: brightnessOSDEnabledKey)
+    }
+
+    /// 设置面板共用的写入口。OSD 每次显示时现读偏好，无需通知运行中组件。
+    static func setBrightnessOSDEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: brightnessOSDEnabledKey)
     }
 
     /// 音量 OSD 默认开启。键未写入过时按默认处理；用户显式关掉后保持关闭。
