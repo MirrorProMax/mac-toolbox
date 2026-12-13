@@ -6,9 +6,10 @@ import AppKit
 /// #08 网页文件服务：NWListener + TLS 的 HTTPS 文件浏览 / 上传下载服务。
 ///
 /// 客户端是 iPhone Safari（或任意浏览器），不需要「文件」App 支持 WebDAV：
-/// 访问 `https://<IP>:<端口>/<访问令牌>/`，Safari 弹出 Basic Auth 输账号密码，
-/// 之后页面提供目录浏览、下载、PUT 上传、删除和新建文件夹。
-/// 令牌在路径第一段，和账号密码构成双因素；输错令牌直接 403。
+/// 访问 `https://<IP>:<端口>/`，Safari 弹出 Basic Auth 输账号密码，
+/// 之后页面列出所有共享文件夹；点进去可浏览、下载、PUT 上传、删除和新建文件夹。
+/// 安全由 HTTPS（自签证书）+ Basic Auth 账号密码构成。2026-12-14 起去掉 URL 令牌：
+/// 能连到端口的人已受 TLS 与账号密码两层约束，令牌只是冗余的隐藏入口。
 final class WebFileServer: ObservableObject {
     static let shared = WebFileServer()
 
@@ -91,10 +92,10 @@ final class WebFileServer: ObservableObject {
         }
     }
 
-    /// 给 Safari 的完整地址，含令牌路径段。
+    /// 给 Safari 的完整地址。
     var serverURL: String {
         let host = WebDAVCertificate.localIPv4Addresses.first ?? "127.0.0.1"
-        return "https://\(host):\(WebFilePreferences.port)/\(WebFilePreferences.accessToken)/"
+        return "https://\(host):\(WebFilePreferences.port)/"
     }
 
     // MARK: - 连接与 HTTP 读取
@@ -145,11 +146,6 @@ final class WebFileServer: ObservableObject {
     }
 
     private func route(_ request: HTTPRequest) -> Route {
-        // 令牌不对就别暴露认证信息，直接 403。
-        guard tokenMatches(request.path) else {
-            return .response(HTTPResponse(status: 403, reason: "Forbidden",
-                                          body: Data("访问令牌不正确".utf8)))
-        }
         guard authenticated(request) else {
             return .response(HTTPResponse(status: 401, reason: "Unauthorized",
                                           headers: ["WWW-Authenticate": "Basic realm=\"MacToolbox File Service\""],
@@ -161,21 +157,29 @@ final class WebFileServer: ObservableObject {
                 "Allow": "GET,HEAD,PUT,DELETE,MKCOL,OPTIONS"
             ]))
         case "GET", "HEAD":
-            guard let path = resolve(request.path) else {
+            guard let resolved = resolve(request.path) else {
                 return .response(HTTPResponse(status: 403, reason: "Forbidden"))
             }
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: path.path, isDirectory: &isDirectory) else {
-                return .response(HTTPResponse(status: 404, reason: "Not Found",
-                                              body: Data("文件不存在".utf8)))
-            }
-            if isDirectory.boolValue {
-                let html = directoryHTML(directory: path, requestPath: request.path)
+            // 根路径：只列共享文件夹，不做文件操作。
+            if resolved.shareName == nil {
+                let html = rootHTML()
                 return .response(HTTPResponse(status: 200, reason: "OK",
                                               headers: ["Content-Type": "text/html; charset=utf-8"],
                                               body: request.method == "HEAD" ? Data() : Data(html.utf8)))
             }
-            return .stream(path, request)
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: resolved.target.path, isDirectory: &isDirectory) else {
+                return .response(HTTPResponse(status: 404, reason: "Not Found",
+                                              body: Data("文件不存在".utf8)))
+            }
+            if isDirectory.boolValue {
+                let html = directoryHTML(directory: resolved.target, requestPath: request.path,
+                                         shareName: resolved.shareName ?? "")
+                return .response(HTTPResponse(status: 200, reason: "OK",
+                                              headers: ["Content-Type": "text/html; charset=utf-8"],
+                                              body: request.method == "HEAD" ? Data() : Data(html.utf8)))
+            }
+            return .stream(resolved.target, request)
         case "PUT":
             return .response(put(request))
         case "MKCOL":
@@ -197,17 +201,13 @@ final class WebFileServer: ObservableObject {
         return pair[0] == WebFilePreferences.username && pair[1] == WebFilePreferences.password
     }
 
-    private func tokenMatches(_ rawPath: String) -> Bool {
-        let decoded = rawPath.removingPercentEncoding ?? rawPath
-        let parts = decoded.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count >= 2 else { return false }
-        return String(parts[1]) == WebFilePreferences.accessToken
-    }
-
     // MARK: - 文件操作
 
     private func put(_ request: HTTPRequest) -> HTTPResponse {
-        guard let path = resolve(request.path) else { return HTTPResponse(status: 403, reason: "Forbidden") }
+        guard let resolved = resolve(request.path), resolved.shareName != nil && !resolved.relative.isEmpty else {
+            return HTTPResponse(status: 405, reason: "Method Not Allowed")
+        }
+        let path = resolved.target
         let existed = FileManager.default.fileExists(atPath: path.path)
         do {
             try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -220,7 +220,10 @@ final class WebFileServer: ObservableObject {
     }
 
     private func mkcol(_ request: HTTPRequest) -> HTTPResponse {
-        guard let path = resolve(request.path) else { return HTTPResponse(status: 403, reason: "Forbidden") }
+        guard let resolved = resolve(request.path), resolved.shareName != nil && !resolved.relative.isEmpty else {
+            return HTTPResponse(status: 405, reason: "Method Not Allowed")
+        }
+        let path = resolved.target
         if FileManager.default.fileExists(atPath: path.path) {
             return HTTPResponse(status: 405, reason: "Method Not Allowed")
         }
@@ -233,11 +236,12 @@ final class WebFileServer: ObservableObject {
     }
 
     private func delete(_ request: HTTPRequest) -> HTTPResponse {
-        guard let path = resolve(request.path), FileManager.default.fileExists(atPath: path.path) else {
+        guard let resolved = resolve(request.path), resolved.shareName != nil && !resolved.relative.isEmpty,
+              FileManager.default.fileExists(atPath: resolved.target.path) else {
             return HTTPResponse(status: 404, reason: "Not Found")
         }
         do {
-            try FileManager.default.removeItem(at: path)
+            try FileManager.default.removeItem(at: resolved.target)
             return HTTPResponse(status: 204, reason: "No Content")
         } catch {
             return HTTPResponse(status: 500, reason: "Internal Server Error")
@@ -309,7 +313,29 @@ final class WebFileServer: ObservableObject {
 
     // MARK: - 目录页面
 
-    private func directoryHTML(directory: URL, requestPath: String) -> String {
+    /// 根页面：只列共享文件夹，点进去才是具体目录。
+    private func rootHTML() -> String {
+        let rows = WebFilePreferences.shares.map { share -> String in
+            let encoded = share.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? share.name
+            return "<tr><td><a href=\"/\(encoded)/\">\(escapeHTML(share.name))/</a></td><td>\(escapeHTML(share.url.path))</td></tr>"
+        }.joined()
+        let content = rows.isEmpty ? "<tr><td>（没有可用的共享文件夹，请在设置里添加）</td></tr>" : rows
+        return """
+        <!doctype html>
+        <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>#08 文件服务</title>
+        <style>
+        body{font:15px -apple-system,BlinkMacSystemFont,sans-serif;margin:18px;color:#222}
+        h1{font-size:18px}table{border-collapse:collapse;width:100%}
+        td{padding:8px 6px;border-bottom:1px solid #eee;word-break:break-all}
+        </style></head><body>
+        <h1>#08 文件服务 · 共享文件夹</h1>
+        <table>\(content)</table>
+        </body></html>
+        """
+    }
+
+    private func directoryHTML(directory: URL, requestPath: String, shareName: String) -> String {
         let entries = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])) ?? []
         let sorted = entries.sorted { lhs, rhs in
             let lDir = (try? lhs.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
@@ -318,11 +344,8 @@ final class WebFileServer: ObservableObject {
             return lhs.lastPathComponent.localizedCaseInsensitiveCompare(rhs.lastPathComponent) == .orderedAscending
         }
         let base = requestPath.hasSuffix("/") ? requestPath : requestPath + "/"
-        let relative = PathComponents.path(afterTokenIn: base)
-        var rows = [String]()
-        if !relative.isEmpty {
-            rows.append("<tr><td colspan=\"3\"><a href=\"../\">返回上级</a></td></tr>")
-        }
+        let relative = PathComponents.relative(in: base)
+        var rows = ["<tr><td colspan=\"3\"><a href=\"../\">返回上级</a></td></tr>"]
         for entry in sorted {
             let name = entry.lastPathComponent
             let isDir = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
@@ -333,7 +356,7 @@ final class WebFileServer: ObservableObject {
             let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
             rows.append("<tr><td><a href=\"\(href)\">\(display)</a></td><td>\(size)</td><td>\(dateText(modified)) <button class=\"del\" data-name=\"\(escapeHTML(name))\">删除</button></td></tr>")
         }
-        if rows.isEmpty {
+        if rows.count == 1 {
             rows.append("<tr><td colspan=\"3\">（空目录）</td></tr>")
         }
         return """
@@ -348,7 +371,7 @@ final class WebFileServer: ObservableObject {
         #status{color:#b00;min-height:20px}
         </style></head><body>
         <h1>#08 文件服务</h1>
-        <p>目录：\(escapeHTML(relative.isEmpty ? "/" : relative))</p>
+        <p>目录：\(escapeHTML(shareName))/\(escapeHTML(relative))</p>
         <table>\(rows.joined())</table>
         <h2>上传文件</h2>
         <input type="file" id="file" multiple><button id="upload">上传</button>
@@ -390,14 +413,29 @@ final class WebFileServer: ObservableObject {
 
     // MARK: - 工具
 
-    /// 把 URL 路径（去掉令牌段）限制在共享根目录内，含符号链接解析，防目录穿越。
-    private func resolve(_ rawPath: String) -> URL? {
-        let relative = PathComponents.path(afterTokenIn: rawPath)
-        let root = WebFilePreferences.rootURL.standardizedFileURL.resolvingSymlinksInPath()
-        let candidate = relative.isEmpty ? root
+    private struct Resolved {
+        let shareName: String?
+        let target: URL
+        let relative: String
+    }
+
+    /// 把 `/<共享名>/<子路径>` 解析到对应共享目录内，含符号链接解析，防目录穿越。
+    /// 根路径（没有共享名）只用于展示共享列表，shareName 为 nil。
+    private func resolve(_ rawPath: String) -> Resolved? {
+        let decoded = rawPath.removingPercentEncoding ?? rawPath
+        let parts = decoded.split(separator: "/", omittingEmptySubsequences: false)
+        let name = parts.count >= 2 ? String(parts[1]) : ""
+        if name.isEmpty {
+            let root = WebFilePreferences.defaultRootURL
+            return Resolved(shareName: nil, target: root, relative: "")
+        }
+        guard let share = WebFilePreferences.shares.first(where: { $0.name == name }) else { return nil }
+        let relative = parts.dropFirst(2).joined(separator: "/")
+        let root = share.url
+        let target = relative.isEmpty ? root
             : root.appendingPathComponent(relative).standardizedFileURL.resolvingSymlinksInPath()
-        guard candidate == root || candidate.path.hasPrefix(root.path + "/") else { return nil }
-        return candidate
+        guard target == root || target.path.hasPrefix(root.path + "/") else { return nil }
+        return Resolved(shareName: share.name, target: target, relative: relative)
     }
 
     private func escapeHTML(_ text: String) -> String {
@@ -430,12 +468,12 @@ final class WebFileServer: ObservableObject {
     }
 }
 
-/// 从 `/<令牌>/<子路径>` 里取出子路径；令牌错误时返回 nil。
+/// 从 `/<共享名>/<子路径>` 里取出共享内的相对路径；根路径返回空串。
 private enum PathComponents {
-    static func path(afterTokenIn rawPath: String) -> String {
+    static func relative(in rawPath: String) -> String {
         let decoded = rawPath.removingPercentEncoding ?? rawPath
         let parts = decoded.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count >= 2, String(parts[1]) == WebFilePreferences.accessToken else { return "" }
+        guard parts.count >= 2 else { return "" }
         let relative = parts.dropFirst(2).joined(separator: "/")
         return relative == "." ? "" : relative
     }

@@ -6,16 +6,14 @@ final class WebFileSettingsState: ObservableObject {
     static let shared = WebFileSettingsState()
 
     @Published var certSummary = ""
-    @Published var rootPath = ""
-    @Published var token = ""
+    @Published var sharePaths: [String] = []
     @Published var notice = ""
 
     private init() { refresh() }
 
     func refresh() {
         certSummary = WebDAVCertificate.summary()
-        rootPath = WebFilePreferences.rootURL.path
-        token = WebFilePreferences.accessToken
+        sharePaths = WebFilePreferences.sharePaths
     }
 }
 
@@ -65,20 +63,7 @@ struct WebFileSettings: View {
                             NSPasteboard.general.setString(server.serverURL, forType: .string)
                         }
                     }
-                    HStack {
-                        Text("访问令牌")
-                        Spacer()
-                        TextField("令牌", text: $state.token)
-                            .textFieldStyle(.roundedBorder).frame(width: 260)
-                            .font(.system(.caption, design: .monospaced))
-                            .onChange(of: state.token) { _, newValue in
-                                WebFilePreferences.accessToken = newValue
-                            }
-                        Button("重新生成") {
-                            state.token = WebFilePreferences.regenerateToken()
-                        }
-                    }
-                    Text("用 iPhone Safari 打开上面的地址 → 输入下面账号密码（可让钥匙串记住）→ 浏览、下载、上传、删除、新建文件夹。令牌在网址里，等于第二重密钥，别发到群里。")
+                    Text("用 iPhone Safari 打开上面的地址 → 输入下面账号密码（可让钥匙串记住）→ 选择共享文件夹 → 浏览、下载、上传、删除、新建文件夹。全程 HTTPS，账号密码和文件内容都加密。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(8)
@@ -104,17 +89,29 @@ struct WebFileSettings: View {
                 .padding(8)
             }
 
-            GroupBox("共享目录") {
+            GroupBox("共享目录（可添加多个）") {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(state.rootPath)
-                            .font(.system(.caption, design: .monospaced))
-                            .lineLimit(2)
-                            .textSelection(.enabled)
-                        Spacer()
-                        Button("选择…") { chooseRoot() }
+                    ForEach(Array(state.sharePaths.enumerated()), id: \.offset) { index, path in
+                        HStack {
+                            Text(path)
+                                .font(.system(.caption, design: .monospaced))
+                                .lineLimit(1)
+                                .textSelection(.enabled)
+                            Spacer()
+                            Button("移除") {
+                                var paths = WebFilePreferences.sharePaths
+                                guard paths.indices.contains(index) else { return }
+                                paths.remove(at: index)
+                                WebFilePreferences.sharePaths = paths
+                                state.refresh()
+                            }
+                        }
                     }
-                    Text("浏览器里看到的根目录就是这个文件夹。默认使用「下载」文件夹。")
+                    HStack {
+                        Button("添加文件夹…") { chooseShares() }
+                        Spacer()
+                    }
+                    Text("浏览器根页面会列出这些文件夹，点进去即可浏览。默认使用「下载」文件夹；全部移除后自动回落到下载。同名文件夹会自动加 -2、-3 区分。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(8)
@@ -144,15 +141,19 @@ struct WebFileSettings: View {
         .onAppear { state.refresh() }
     }
 
-    private func chooseRoot() {
+    private func chooseShares() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
         panel.directoryURL = WebFilePreferences.rootURL
         panel.begin { reply in
-            guard reply == .OK, let url = panel.url else { return }
-            WebFilePreferences.rootURL = url
+            guard reply == .OK else { return }
+            var paths = WebFilePreferences.sharePaths
+            for url in panel.urls where !paths.contains(url.path) {
+                paths.append(url.path)
+            }
+            WebFilePreferences.sharePaths = paths
             state.refresh()
         }
     }

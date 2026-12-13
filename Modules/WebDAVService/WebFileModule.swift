@@ -2,12 +2,12 @@ import AppKit
 import SwiftUI
 
 /// #08 网页文件服务模块。能力：菜单 + 设置 + 生命周期。
-/// 面向 iPhone Safari：HTTPS + 账号密码 + URL 令牌，不依赖「文件」App 的协议支持。
+/// 面向 iPhone Safari：HTTPS + 账号密码 + 多个共享文件夹，不依赖「文件」App 的协议支持。
 final class WebFileModule: ToolboxModule {
     let code = "08"
     let name = "网页文件服务"
     let symbolName = "globe"
-    let summary = "iPhone Safari 直接访问：HTTPS + 账号密码 + URL 令牌，可浏览、上传、下载、删除文件。"
+    let summary = "iPhone Safari 直接访问：HTTPS + 账号密码，多共享文件夹浏览、上传、下载、删除。"
     let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
     let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(WebFileSettings()) }
