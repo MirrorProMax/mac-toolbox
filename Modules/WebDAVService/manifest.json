@@ -2,7 +2,7 @@
   "code": "08",
   "name": "网页文件服务",
   "symbol": "globe",
-  "summary": "iPhone Safari 直接访问：HTTPS + 账号密码，多个共享文件夹可浏览、上传、下载、删除；自签证书可刷新、导出与隔空投送。",
+  "summary": "在浏览器里浏览、上传、下载 Mac 文件。",
   "kind": "feature",
   "sources": [
     "WebFilePreferences.swift",

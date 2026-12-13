@@ -118,14 +118,14 @@ enum WebDAVCertificate {
               let items = imported as? [[String: Any]],
               let rawIdentity = items.first?["identity"] else {
             throw NSError(domain: "WebDAVCertificate", code: Int(status),
-                          userInfo: [NSLocalizedDescriptionKey: "读取证书身份失败，可尝试手动刷新证书"])
+                          userInfo: [NSLocalizedDescriptionKey: "证书无法读取，点「刷新证书」重试"])
         }
         return rawIdentity as! SecIdentity
     }
 
     /// 设置面板展示用：有效期 + SAN。
     static func summary() -> String {
-        guard FileManager.default.fileExists(atPath: certURL.path) else { return "尚未生成证书" }
+        guard FileManager.default.fileExists(atPath: certURL.path) else { return "还没有证书" }
         let text = (try? run("/usr/bin/openssl", ["x509", "-in", certURL.path, "-noout", "-dates", "-text"])) ?? ""
         let until = text.split(separator: "\n").first { $0.hasPrefix("notAfter=") }
             .map { String($0.dropFirst("notAfter=".count)) } ?? "未知"
@@ -140,15 +140,15 @@ enum WebDAVCertificate {
     /// 导出证书到用户选择的位置（只导证书，不含私钥）。
     static func export() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "MacToolbox-WebDAV.crt"
-        panel.title = "导出 WebDAV 证书"
+        panel.nameFieldStringValue = "MacToolbox-Certificate.crt"
+        panel.title = "导出证书"
         panel.begin { reply in
             guard reply == .OK, let url = panel.url else { return }
             do {
                 if !FileManager.default.fileExists(atPath: certURL.path) { try regenerate() }
                 try FileManager.default.copyItem(at: certURL, to: url)
             } catch {
-                NSSharingService.alert(title: "导出失败", message: error.localizedDescription)
+                NSSharingService.alert(title: "导出失败", message: "换个保存位置再试")
             }
         }
     }
@@ -156,7 +156,7 @@ enum WebDAVCertificate {
     /// 触发系统隔空投送，把证书文件发到 iPhone。
     static func airdrop() {
         guard let service = NSSharingService(named: .sendViaAirDrop) else {
-            NSSharingService.alert(title: "隔空投送不可用", message: "系统没有可用的隔空投送服务。")
+            NSSharingService.alert(title: "隔空投送不可用", message: "先打开蓝牙和隔空投送")
             return
         }
         do {
@@ -164,10 +164,10 @@ enum WebDAVCertificate {
             if service.canPerform(withItems: [certURL]) {
                 service.perform(withItems: [certURL])
             } else {
-                NSSharingService.alert(title: "隔空投送不可用", message: "请先确认附近设备已打开隔空投送和蓝牙。")
+                NSSharingService.alert(title: "隔空投送不可用", message: "确认附近设备已打开隔空投送和蓝牙")
             }
         } catch {
-            NSSharingService.alert(title: "准备证书失败", message: error.localizedDescription)
+            NSSharingService.alert(title: "证书发送失败", message: "再试一次，或改用「导出证书…」")
         }
     }
 }

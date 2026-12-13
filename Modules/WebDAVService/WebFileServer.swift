@@ -14,7 +14,7 @@ final class WebFileServer: ObservableObject {
     static let shared = WebFileServer()
 
     @Published private(set) var running = false
-    @Published private(set) var message = "未启动"
+    @Published private(set) var message = "已停止"
 
     private var listener: NWListener?
     private var connections: [NWConnection] = []
@@ -27,24 +27,24 @@ final class WebFileServer: ObservableObject {
     func start() {
         stop()
         guard !WebFilePreferences.username.isEmpty else {
-            publish(false, "请先在设置里填写账号")
+            publish(false, "先填写账号")
             return
         }
         guard !WebFilePreferences.password.isEmpty else {
-            publish(false, "请先在设置里填写密码")
+            publish(false, "先填写密码")
             return
         }
         do {
             let identity = try WebDAVCertificate.identity()
             guard let tlsIdentity = sec_identity_create(identity) else {
-                publish(false, "证书身份转换失败，请手动刷新证书")
+                publish(false, "证书无法使用，点「刷新证书」重试")
                 return
             }
             let tls = NWProtocolTLS.Options()
             sec_protocol_options_set_local_identity(tls.securityProtocolOptions, tlsIdentity)
             let params = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
             guard let port = NWEndpoint.Port(rawValue: WebFilePreferences.port) else {
-                publish(false, "端口不合法")
+                publish(false, "端口无效，改用 1 到 65535")
                 return
             }
             params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.any), port: port)
@@ -52,9 +52,9 @@ final class WebFileServer: ObservableObject {
             newListener.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
-                    self?.publish(true, "运行中")
-                case .failed(let error):
-                    self?.publish(false, "端口不可用：\(error.localizedDescription)")
+                    self?.publish(true, "已启动")
+                case .failed:
+                    self?.publish(false, "端口被占用，换个端口")
                 case .cancelled:
                     self?.publish(false, "已停止")
                 default:
@@ -66,9 +66,9 @@ final class WebFileServer: ObservableObject {
             }
             newListener.start(queue: queue)
             listener = newListener
-            publish(false, "启动中…")
+            publish(false, "启动中")
         } catch {
-            publish(false, error.localizedDescription)
+            publish(false, "启动失败，点「刷新证书」重试")
         }
     }
 
@@ -148,8 +148,8 @@ final class WebFileServer: ObservableObject {
     private func route(_ request: HTTPRequest) -> Route {
         guard authenticated(request) else {
             return .response(HTTPResponse(status: 401, reason: "Unauthorized",
-                                          headers: ["WWW-Authenticate": "Basic realm=\"MacToolbox File Service\""],
-                                          body: Data("需要账号密码".utf8)))
+                                          headers: ["WWW-Authenticate": "Basic realm=\"Mac 工具箱文件服务\""],
+                                          body: Data("请输入账号密码".utf8)))
         }
         switch request.method {
         case "OPTIONS":
@@ -170,7 +170,7 @@ final class WebFileServer: ObservableObject {
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: resolved.target.path, isDirectory: &isDirectory) else {
                 return .response(HTTPResponse(status: 404, reason: "Not Found",
-                                              body: Data("文件不存在".utf8)))
+                                              body: Data("文件不存在或已被移走".utf8)))
             }
             if isDirectory.boolValue {
                 let html = directoryHTML(directory: resolved.target, requestPath: request.path,
@@ -215,7 +215,7 @@ final class WebFileServer: ObservableObject {
             return HTTPResponse(status: existed ? 204 : 201, reason: existed ? "No Content" : "Created")
         } catch {
             return HTTPResponse(status: 500, reason: "Internal Server Error",
-                                body: Data("写入失败".utf8))
+                                body: Data("无法写入，检查磁盘空间或权限".utf8))
         }
     }
 
@@ -319,17 +319,17 @@ final class WebFileServer: ObservableObject {
             let encoded = share.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? share.name
             return "<tr><td><a href=\"/\(encoded)/\">\(escapeHTML(share.name))/</a></td><td>\(escapeHTML(share.url.path))</td></tr>"
         }.joined()
-        let content = rows.isEmpty ? "<tr><td>（没有可用的共享文件夹，请在设置里添加）</td></tr>" : rows
+        let content = rows.isEmpty ? "<tr><td>还没有共享文件夹，先在 Mac 设置里添加</td></tr>" : rows
         return """
         <!doctype html>
         <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>#08 文件服务</title>
+        <title>共享文件夹</title>
         <style>
         body{font:15px -apple-system,BlinkMacSystemFont,sans-serif;margin:18px;color:#222}
         h1{font-size:18px}table{border-collapse:collapse;width:100%}
         td{padding:8px 6px;border-bottom:1px solid #eee;word-break:break-all}
         </style></head><body>
-        <h1>#08 文件服务 · 共享文件夹</h1>
+        <h1>共享文件夹</h1>
         <table>\(content)</table>
         </body></html>
         """
@@ -357,12 +357,12 @@ final class WebFileServer: ObservableObject {
             rows.append("<tr><td><a href=\"\(href)\">\(display)</a></td><td>\(size)</td><td>\(dateText(modified)) <button class=\"del\" data-name=\"\(escapeHTML(name))\">删除</button></td></tr>")
         }
         if rows.count == 1 {
-            rows.append("<tr><td colspan=\"3\">（空目录）</td></tr>")
+            rows.append("<tr><td colspan=\"3\">空文件夹</td></tr>")
         }
         return """
         <!doctype html>
         <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>#08 文件服务</title>
+        <title>文件服务</title>
         <style>
         body{font:15px -apple-system,BlinkMacSystemFont,sans-serif;margin:18px;color:#222}
         h1{font-size:18px}h2{font-size:15px;margin-top:24px}
@@ -370,7 +370,7 @@ final class WebFileServer: ObservableObject {
         button{padding:5px 10px;margin-left:6px}input{padding:6px;max-width:70%}
         #status{color:#b00;min-height:20px}
         </style></head><body>
-        <h1>#08 文件服务</h1>
+        <h1>文件服务</h1>
         <p>目录：\(escapeHTML(shareName))/\(escapeHTML(relative))</p>
         <table>\(rows.joined())</table>
         <h2>上传文件</h2>
@@ -385,27 +385,27 @@ final class WebFileServer: ObservableObject {
           return new URL(encodeURIComponent(name) + (isFolder ? '/' : ''), base).href;
         }
         async function run(task) {
-          status.textContent = '处理中…';
+          status.textContent = '处理中';
           try { await task(); location.reload(); }
-          catch (e) { status.textContent = '失败：' + e.message; }
+          catch (e) { status.textContent = e.message; }
         }
         document.getElementById('upload').onclick = () => run(async () => {
           const files = document.getElementById('file').files;
-          if (!files.length) throw new Error('请先选择文件');
+          if (!files.length) throw new Error('先选择文件');
           for (const f of files) {
             const r = await fetch(urlFor(f.name, false), {method:'PUT', body:f});
-            if (!r.ok) throw new Error(f.name + ' → ' + r.status);
+            if (!r.ok) throw new Error(f.name + ' 上传失败，检查磁盘空间后再试');
           }
         });
         document.getElementById('mkdir').onclick = () => run(async () => {
           const name = document.getElementById('folder').value.trim();
-          if (!name) throw new Error('请输入文件夹名');
+          if (!name) throw new Error('先输入文件夹名');
           const r = await fetch(urlFor(name, true), {method:'MKCOL'});
-          if (!r.ok) throw new Error(name + ' → ' + r.status);
+          if (!r.ok) throw new Error(name + ' 创建失败，换个名字再试');
         });
         document.querySelectorAll('.del').forEach(b => b.onclick = () => run(async () => {
           const r = await fetch(urlFor(b.dataset.name, false), {method:'DELETE'});
-          if (!r.ok) throw new Error(b.dataset.name + ' → ' + r.status);
+          if (!r.ok) throw new Error(b.dataset.name + ' 删除失败，稍后再试');
         }));
         </script></body></html>
         """

@@ -7,7 +7,7 @@ final class WebFileModule: ToolboxModule {
     let code = "08"
     let name = "网页文件服务"
     let symbolName = "globe"
-    let summary = "iPhone Safari 直接访问：HTTPS + 账号密码，多共享文件夹浏览、上传、下载、删除。"
+    let summary = "在浏览器里浏览、上传、下载 Mac 文件。"
     let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
     let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(WebFileSettings()) }
@@ -19,8 +19,7 @@ final class WebFileModule: ToolboxModule {
                                 keyEquivalent: "")
         toggle.target = self
         toggle.state = WebFilePreferences.enabled ? .on : .off
-        toggle.toolTip = "勾选状态即当前开关；修改设置里的开关也可控制。"
-        let copy = NSMenuItem(title: "复制 Safari 访问地址",
+        let copy = NSMenuItem(title: "复制访问地址",
                               action: #selector(copyURL),
                               keyEquivalent: "")
         copy.target = self

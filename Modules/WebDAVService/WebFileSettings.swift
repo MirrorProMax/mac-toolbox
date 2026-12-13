@@ -32,7 +32,7 @@ struct WebFileSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             GroupBox("服务") {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("启用网页文件服务（HTTPS）", isOn: $enabled)
+                    Toggle("允许浏览器访问共享文件夹", isOn: $enabled)
                         .onChange(of: enabled) { _, newValue in
                             newValue ? server.start() : server.stop()
                         }
@@ -43,7 +43,7 @@ struct WebFileSettings: View {
                             .foregroundStyle(server.running ? .green : .secondary)
                     }
                     NumberRow("端口", value: $port, formatter: portFormatter, unit: "",
-                              help: "1~65535，默认 49152。修改后若服务正在运行会自动重启。")
+                              help: "默认 49152，被占用时换一个")
                         .onChange(of: port) { _, _ in
                             if server.running { server.restart() }
                         }
@@ -51,7 +51,7 @@ struct WebFileSettings: View {
                 .padding(8)
             }
 
-            GroupBox("Safari 访问地址") {
+            GroupBox("访问地址") {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(server.serverURL)
@@ -63,25 +63,25 @@ struct WebFileSettings: View {
                             NSPasteboard.general.setString(server.serverURL, forType: .string)
                         }
                     }
-                    Text("用 iPhone Safari 打开上面的地址 → 输入下面账号密码（可让钥匙串记住）→ 选择共享文件夹 → 浏览、下载、上传、删除、新建文件夹。全程 HTTPS，账号密码和文件内容都加密。")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(8)
             }
 
-            GroupBox("账号（手动配置，不使用 Mac 登录密码）") {
+            GroupBox("账号") {
                 VStack(alignment: .leading, spacing: 8) {
+                    Text("自己设置，和 Mac 登录密码无关")
+                        .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Text("用户名")
                         Spacer()
-                        TextField("例如 davtest", text: $username)
+                        TextField("例如 myfiles", text: $username)
                             .textFieldStyle(.roundedBorder).frame(width: 220)
                             .onChange(of: username) { _, _ in if server.running { server.restart() } }
                     }
                     HStack {
                         Text("密码")
                         Spacer()
-                        SecureField("自行设置", text: $password)
+                        SecureField("自设密码", text: $password)
                             .textFieldStyle(.roundedBorder).frame(width: 220)
                             .onChange(of: password) { _, _ in if server.running { server.restart() } }
                     }
@@ -89,7 +89,7 @@ struct WebFileSettings: View {
                 .padding(8)
             }
 
-            GroupBox("共享目录（可添加多个）") {
+            GroupBox("共享文件夹") {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(state.sharePaths.enumerated()), id: \.offset) { index, path in
                         HStack {
@@ -111,8 +111,6 @@ struct WebFileSettings: View {
                         Button("添加文件夹…") { chooseShares() }
                         Spacer()
                     }
-                    Text("浏览器根页面会列出这些文件夹，点进去即可浏览。默认使用「下载」文件夹；全部移除后自动回落到下载。同名文件夹会自动加 -2、-3 区分。")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(8)
             }
@@ -123,11 +121,11 @@ struct WebFileSettings: View {
                         .font(.caption)
                         .textSelection(.enabled)
                     HStack {
-                        Button("手动刷新证书") { refreshCertificate() }
-                        Button("导出到本机…") { WebDAVCertificate.export() }
-                        Button("隔空投送到 iPhone") { WebDAVCertificate.airdrop() }
+                        Button("刷新证书") { refreshCertificate() }
+                        Button("导出证书…") { WebDAVCertificate.export() }
+                        Button("隔空投送") { WebDAVCertificate.airdrop() }
                     }
-                    Text("刷新会用当前所有网卡地址重新签发自签证书（含 VPN 地址）。证书只在本机，不入库；私钥从不导出。Safari 首次打开需安装证书并开启完全信任。")
+                    Text("首次在 iPhone 打开，需安装证书并设为信任")
                         .font(.caption).foregroundStyle(.secondary)
                     if !state.notice.isEmpty {
                         Text(state.notice).font(.caption).foregroundStyle(.green)
@@ -165,7 +163,7 @@ struct WebFileSettings: View {
             if server.running { server.restart() }
             state.notice = "证书已刷新"
         } catch {
-            state.notice = "刷新失败：\(error.localizedDescription)"
+            state.notice = "证书刷新失败，再试一次"
         }
     }
 }
