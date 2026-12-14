@@ -100,9 +100,12 @@ enum StatusBridge {
     }
 
     /// helper 读取某个开关值。文件不存在（首次运行）时默认显示。
+    /// 逐项按 NSNumber.boolValue 读，不能把整个字典 cast 成 [String: Bool]：
+    /// plist 里混有 systemMonitorGPUAverage（Int），一旦整体 cast 失败，
+    /// 四个开关会被静默当成默认 true，导致关闭后再打开图标不恢复。
     static func isEnabled(_ kind: IndicatorKind) -> Bool {
-        guard let dict = NSDictionary(contentsOfFile: stateFile) as? [String: Bool],
-              let value = dict[kind.preferenceKey] else { return true }
-        return value
+        guard let dict = NSDictionary(contentsOfFile: stateFile),
+              let raw = dict[kind.preferenceKey] as? NSNumber else { return true }
+        return raw.boolValue
     }
 }
