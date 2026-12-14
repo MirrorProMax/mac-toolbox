@@ -30,6 +30,8 @@ struct WebBrowserPage {
         button{cursor:pointer}
         button.primary{background:#0066cc;color:#fff;border-color:#0066cc}
         .hint{font-size:11px;color:#86868b;margin-left:auto}
+        .toggle{display:flex;align-items:center;gap:5px;font-size:12px;color:#6e6e73;white-space:nowrap;cursor:pointer}
+        .toggle input{padding:0;width:15px;height:15px;accent-color:#0066cc}
         main{padding:16px 18px 48px}
         .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
         .grid.list-mode,.grid.column-mode{display:block}
@@ -98,6 +100,7 @@ struct WebBrowserPage {
         <div class="tools" id="tools">
         <input id="filter" placeholder="筛选当前目录" style="flex:1;min-width:120px">
         <select id="sort"><option value="name">名称</option><option value="sizeValue">大小</option><option value="dateValue">修改日期</option></select>
+        <label class="toggle"><input type="checkbox" id="hidden">显示隐藏项</label>
         <button id="mkdir">新建文件夹</button>
         <input id="file" type="file" multiple style="display:none">
         <button class="primary" id="upload">上传</button>
@@ -120,6 +123,7 @@ struct WebBrowserPage {
         if (!['icon', 'list', 'column'].includes(view)) view = 'icon';
         let sortKey = localStorage.getItem('websort') || 'name';
         let sortAsc = localStorage.getItem('websortasc') !== '0';
+        var showHidden = localStorage.getItem('webhidden') === '1';
         let activeUploadBase = DATA.uploadBase;
         let columns = [];
         let focus = {col: -1, row: 0};
@@ -147,9 +151,13 @@ struct WebBrowserPage {
           if (entry.kind === 'pdf') return '📄';
           return '📃';
         }
+        function isHidden(name) {
+          return name.startsWith('.') || name.startsWith('$');
+        }
         function visible(entries) {
           const query = keyword.trim().toLowerCase();
-          const items = entries.filter(e => !query || e.name.toLowerCase().includes(query));
+          const items = entries.filter(e =>
+            (showHidden || !isHidden(e.name)) && (!query || e.name.toLowerCase().includes(query)));
           items.sort((a, b) => {
             if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
             let diff = 0;
@@ -175,6 +183,7 @@ struct WebBrowserPage {
         function updateTools() {
           tools.style.display = activeUploadBase ? 'flex' : 'none';
           document.getElementById('sort').value = sortKey;
+          document.getElementById('hidden').checked = showHidden;
         }
         function bindRows(root, entries, col) {
           const selector = '[data-col="' + col + '"][data-row]';
@@ -491,6 +500,14 @@ struct WebBrowserPage {
           } else applyView();
         };
         document.getElementById('sort').onchange = event => setSort(event.target.value);
+        document.getElementById('hidden').onchange = event => {
+          showHidden = event.target.checked;
+          localStorage.setItem('webhidden', showHidden ? '1' : '0');
+          if (view === 'column') {
+            if (columns.length) { focus = {col: columns.length - 1, row: 0}; renderColumns(); }
+          } else applyView();
+          grid.focus();
+        };
         document.getElementById('upload').onclick = () => run(async () => {
           const files = document.getElementById('file').files;
           if (!files.length) throw new Error('先选择文件');
