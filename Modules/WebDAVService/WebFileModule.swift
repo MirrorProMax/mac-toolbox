@@ -19,11 +19,15 @@ final class WebFileModule: ToolboxModule {
                                 keyEquivalent: "")
         toggle.target = self
         toggle.state = WebFilePreferences.enabled ? .on : .off
-        let copy = NSMenuItem(title: "复制访问地址",
-                              action: #selector(copyURL),
-                              keyEquivalent: "")
-        copy.target = self
-        return [toggle, copy]
+        let copyBrowser = NSMenuItem(title: "复制浏览器地址",
+                                     action: #selector(copyBrowserURL),
+                                     keyEquivalent: "")
+        copyBrowser.target = self
+        let copyRaw = NSMenuItem(title: "复制文件地址",
+                                 action: #selector(copyURL),
+                                 keyEquivalent: "")
+        copyRaw.target = self
+        return [toggle, copyBrowser, copyRaw]
     }
 
     lazy var lifecycleSpec: LifecycleSpec? = LifecycleSpec(
@@ -44,8 +48,16 @@ final class WebFileModule: ToolboxModule {
         }
     }
 
+    @objc private func copyBrowserURL() {
+        copy(WebFileServer.shared.browserURL)
+    }
+
     @objc private func copyURL() {
+        copy(WebFileServer.shared.serverURL)
+    }
+
+    private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(WebFileServer.shared.serverURL, forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }

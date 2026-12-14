@@ -14,7 +14,8 @@
 | --- | --- |
 | `WebFilePreferences.swift` | 模块私有 UserDefaults 键。**Swift 标识符改名，但落盘键保留 `webdav*`**：`webdavEnabled` / `webdavPort` / `webdavUsername` / `webdavPassword` / `webdavRootPath`（历史单目录，仅迁移用）/ `webdavSharePaths`（多目录）/ `webdavP12Passphrase` / `webdavAccessToken`（历史令牌键，已停用但保留不删） |
 | `WebDAVCertificate.swift` | 调用 `/usr/bin/openssl` 生成 / 刷新自签证书，导出证书、触发隔空投送、取本机 IPv4 写进 SAN。文件名保留历史命名 |
-| `WebFileServer.swift` | `NWListener` + TLS 的 HTTPS 服务；Basic Auth；根页列共享文件夹、点进去浏览、GET/HEAD、PUT 上传、DELETE（移到废纸篓）、MKCOL |
+| `WebFileServer.swift` | `NWListener` + TLS 的 HTTPS 服务；Basic Auth；原始目录页 + `/web/` 页面路由、GET/HEAD、PUT 上传、DELETE（移到废纸篓）、MKCOL、Range 流式读取与 MIME |
+| `WebBrowserPage.swift` | `/web/` 网页文件浏览器的页面外壳：内嵌 JSON 的单页，卡片视图 + 面包屑 + 筛选，视频 / 音频 / 图片 / PDF 内联打开；不改动历史目录页 |
 | `WebFileSettings.swift` | 设置面板；可添加 / 移除多个共享目录；本地状态用 `ObservableObject`，命令行 swiftc 下不能用 `@State` |
 | `WebFileModule.swift` | 模块类、菜单项（开关 + 复制 Safari 地址）、生命周期 |
 
@@ -28,6 +29,9 @@
 - 下载走 `FileHandle` 分块流式发送，并支持单段 `Range` 续传；不要把整个文件读进内存。
 - P12 口令随机生成后只存本机 UserDefaults；私钥与 P12 只写 Application Support，只导出证书，不入库。
 - 依赖 `Network` + `Security`，已在根 `build.sh` 声明。
+- **两个地址（2026-12-14）**：`/` 是原始文件入口，历史行为不动，留给其他 App 按路径取文件；`/web/` 是网页文件浏览器，卡片视图 / 面包屑 / 筛选，媒体点开用 `<video>` / `<audio>` / `<img>` / `<iframe>` 内联播放。两者共用同一端口、同一 Basic Auth。`WebFileServer.browserURL` 生成浏览器地址，设置页与菜单分别提供复制入口。
+- `/web` 是保留路径：共享文件夹不要命名为 `web`，否则页面路由会盖住该共享。媒体卡片仍指向原始路径 `/<共享名>/…`，所以浏览器和 Old API 走同一条 GET 通道；`sendFile` 必须按扩展名给正确 `Content-Type`，否则 Safari 会下载而不是播放。Range 读取要严格遵守 `Content-Range` 的 end，别把剩余文件全发完。
+- **TLS 身份不能用 `SecPKCS12Import`（2026-12-14）**：那条路拿到的私钥由 securityd 代签，TLS 1.3 握手卡在 `SecKeyCreateSignature → mach_msg`，表现为 TCP 已连上但浏览器一直转圈。现在 `WebDAVCertificate.identity()` 用 openssl 把 PEM 转成 DER，`SecKeyCreateWithData` 生成本地 SecKey + `SecIdentityCreate` 组身份，签名在进程内完成。P12 照常生成，只给导出 / 隔空投送用。诊断手法：`sample <PID> 1` 看是否停在 `ssl_private_key_sign_callback`。
 
 ## 已知边界
 

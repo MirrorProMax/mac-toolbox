@@ -92,11 +92,14 @@ final class WebFileServer: ObservableObject {
         }
     }
 
-    /// 给 Safari 的完整地址。
+    /// 原始文件地址：根目录与其他 App 按路径取文件都走这里，保持历史行为不变。
     var serverURL: String {
         let host = WebDAVCertificate.localIPv4Addresses.first ?? "127.0.0.1"
         return "https://\(host):\(WebFilePreferences.port)/"
     }
+
+    /// 网页文件浏览器地址：同一个服务、同一套账号密码，只是换了一个页面。
+    var browserURL: String { serverURL + "web/" }
 
     // MARK: - 连接与 HTTP 读取
 
@@ -157,6 +160,14 @@ final class WebFileServer: ObservableObject {
                 "Allow": "GET,HEAD,PUT,DELETE,MKCOL,OPTIONS"
             ]))
         case "GET", "HEAD":
+            // `/web/…` 是页面命名空间，不参与文件解析，老地址原样保留给其他 App。
+            if request.path == "/web" {
+                return .response(HTTPResponse(status: 302, reason: "Found",
+                                              headers: ["Location": "/web/"]))
+            }
+            if request.path.hasPrefix("/web/") {
+                return webRoute(request)
+            }
             guard let resolved = resolve(request.path) else {
                 return .response(HTTPResponse(status: 403, reason: "Forbidden"))
             }
@@ -199,6 +210,98 @@ final class WebFileServer: ObservableObject {
         let pair = decoded.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
         guard pair.count == 2 else { return false }
         return pair[0] == WebFilePreferences.username && pair[1] == WebFilePreferences.password
+    }
+
+    // MARK: - 网页文件浏览器
+
+    /// `/web/` 列共享文件夹，`/web/<共享名>/<子目录>/` 列目录。
+    /// 这里只生成页面；媒体播放地址直接指向原始路径，继续走原来的 Range 流式读取。
+    private func webRoute(_ request: HTTPRequest) -> Route {
+        let suffix = String(request.path.dropFirst("/web".count))
+        if suffix.isEmpty || suffix == "/" {
+            let entries = WebFilePreferences.shares.map { share in
+                WebBrowserPage.Entry(name: share.name + "/", isDirectory: true, size: "", modified: "",
+                                     href: "/web/" + encodedPathComponent(share.name) + "/", kind: "folder")
+            }
+            let html = WebBrowserPage.render(
+                title: "共享文件夹",
+                crumbs: [.init(name: "共享文件夹", href: "/web/")],
+                entries: entries,
+                uploadBase: nil
+            )
+            return .response(htmlResponse(html, head: request.method == "HEAD"))
+        }
+
+        let trimmed = suffix.hasSuffix("/") ? String(suffix.dropLast()) : suffix
+        guard let resolved = resolve(trimmed), let shareName = resolved.shareName else {
+            return .response(HTTPResponse(status: 404, reason: "Not Found"))
+        }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolved.target.path, isDirectory: &isDirectory) else {
+            return .response(HTTPResponse(status: 404, reason: "Not Found"))
+        }
+        if !isDirectory.boolValue {
+            // 手敲文件地址时跳回原始路径；页面里的文件卡片本来就指向那里。
+            return .response(HTTPResponse(status: 302, reason: "Found", headers: ["Location": trimmed]))
+        }
+
+        let shareHref = "/web/" + encodedPathComponent(shareName) + "/"
+        var crumbs = [WebBrowserPage.Crumb(name: "共享文件夹", href: "/web/"),
+                      .init(name: shareName, href: shareHref)]
+        var walking = ""
+        for part in resolved.relative.split(separator: "/") where !part.isEmpty {
+            walking += encodedPathComponent(String(part)) + "/"
+            crumbs.append(.init(name: String(part),
+                                href: shareHref + walking))
+        }
+
+        let children = (try? FileManager.default.contentsOfDirectory(
+            at: resolved.target,
+            includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        )) ?? []
+        let sorted = children.sorted { lhs, rhs in
+            let lDir = (try? lhs.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            let rDir = (try? rhs.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            if lDir != rDir { return lDir }
+            return lhs.lastPathComponent.localizedCaseInsensitiveCompare(rhs.lastPathComponent) == .orderedAscending
+        }
+        let rawBase = "/" + encodedPathComponent(shareName) + "/" + walking
+        let entries = sorted.map { url -> WebBrowserPage.Entry in
+            let name = url.lastPathComponent
+            let dir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            let encoded = encodedPathComponent(name)
+            return WebBrowserPage.Entry(
+                name: name + (dir ? "/" : ""),
+                isDirectory: dir,
+                size: dir ? "" : byteCount((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0),
+                modified: dir ? "" : dateText((try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()),
+                href: dir ? shareHref + walking + encoded + "/" : rawBase + encoded,
+                kind: dir ? "folder" : mediaKind(url)
+            )
+        }
+        let title = shareName + (walking.isEmpty ? "" : "/" + resolved.relative)
+        let html = WebBrowserPage.render(title: title, crumbs: crumbs, entries: entries, uploadBase: rawBase)
+        return .response(htmlResponse(html, head: request.method == "HEAD"))
+    }
+
+    private func htmlResponse(_ html: String, head: Bool) -> HTTPResponse {
+        HTTPResponse(status: 200, reason: "OK",
+                     headers: ["Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"],
+                     body: head ? Data() : Data(html.utf8))
+    }
+
+    private func encodedPathComponent(_ text: String) -> String {
+        text.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? text
+    }
+
+    private func mediaKind(_ url: URL) -> String {
+        switch url.pathExtension.lowercased() {
+        case "mp4", "m4v", "mov", "webm", "avi", "mkv": return "video"
+        case "mp3", "m4a", "aac", "wav", "flac", "aiff": return "audio"
+        case "jpg", "jpeg", "png", "gif", "heic", "webp": return "image"
+        case "pdf": return "pdf"
+        default: return "file"
+        }
     }
 
     // MARK: - 文件操作
@@ -282,7 +385,8 @@ final class WebFileServer: ObservableObject {
         }
         let length = max(0, Int(end - start + 1))
         var headers: [String: String] = [
-            "Content-Type": "application/octet-stream",
+            "Content-Type": contentType(for: url),
+            "Content-Disposition": "inline",
             "Accept-Ranges": "bytes",
             "Last-Modified": httpDate(modified)
         ]
@@ -299,13 +403,20 @@ final class WebFileServer: ObservableObject {
             if request.method == "HEAD" || length == 0 { done(); return }
             guard let handle = try? FileHandle(forReadingFrom: url) else { done(); return }
             if start > 0 { try? handle.seek(toOffset: UInt64(start)) }
+            var remaining = length
             func pump() {
-                let chunk = (try? handle.read(upToCount: 64 * 1024)) ?? Data()
+                guard remaining > 0 else {
+                    try? handle.close()
+                    done()
+                    return
+                }
+                let chunk = (try? handle.read(upToCount: min(64 * 1024, remaining))) ?? Data()
                 if chunk.isEmpty {
                     try? handle.close()
                     done()
                     return
                 }
+                remaining -= chunk.count
                 connection.send(content: chunk, completion: .contentProcessed { error in
                     if error != nil {
                         try? handle.close()
@@ -447,6 +558,31 @@ final class WebFileServer: ObservableObject {
             : root.appendingPathComponent(relative).standardizedFileURL.resolvingSymlinksInPath()
         guard target == root || target.path.hasPrefix(root.path + "/") else { return nil }
         return Resolved(shareName: share.name, target: target, relative: relative)
+    }
+
+    /// 媒体要给出正确类型，Safari 才会内联播放而不是下载；其余保持二进制流。
+    private func contentType(for url: URL) -> String {
+        switch url.pathExtension.lowercased() {
+        case "mp4": return "video/mp4"
+        case "m4v": return "video/x-m4v"
+        case "mov": return "video/quicktime"
+        case "webm": return "video/webm"
+        case "mkv": return "video/x-matroska"
+        case "avi": return "video/x-msvideo"
+        case "mp3": return "audio/mpeg"
+        case "m4a": return "audio/mp4"
+        case "aac": return "audio/aac"
+        case "wav": return "audio/wav"
+        case "flac": return "audio/flac"
+        case "jpg", "jpeg": return "image/jpeg"
+        case "png": return "image/png"
+        case "gif": return "image/gif"
+        case "heic": return "image/heic"
+        case "webp": return "image/webp"
+        case "pdf": return "application/pdf"
+        case "txt": return "text/plain; charset=utf-8"
+        default: return "application/octet-stream"
+        }
     }
 
     private func escapeHTML(_ text: String) -> String {

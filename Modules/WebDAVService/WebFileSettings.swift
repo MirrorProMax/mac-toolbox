@@ -74,17 +74,9 @@ struct WebFileSettings: View {
             }
 
             GroupBox("访问地址") {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(server.serverURL)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                        Spacer()
-                        Button("复制") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(server.serverURL, forType: .string)
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 10) {
+                    addressRow("网页文件浏览器（可播放视频）", server.browserURL)
+                    addressRow("文件地址（给其他 App 用）", server.serverURL)
                 }
                 .padding(8)
             }
@@ -137,6 +129,23 @@ struct WebFileSettings: View {
             Spacer()
         }
         .onAppear { state.refresh() }
+    }
+
+    @ViewBuilder
+    private func addressRow(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Text(value)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                Spacer()
+                Button("复制") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(value, forType: .string)
+                }
+            }
+        }
     }
 
     private func chooseShares() {

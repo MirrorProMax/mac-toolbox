@@ -48,7 +48,7 @@ enum WebDAVCertificate {
         return result
     }
 
-    private static func run(_ launchPath: String, _ arguments: [String]) throws -> String {
+    private static func runData(_ launchPath: String, _ arguments: [String]) throws -> Data {
         let process = Process()
         process.launchPath = launchPath
         process.arguments = arguments
@@ -57,14 +57,18 @@ enum WebDAVCertificate {
         process.standardOutput = out
         process.standardError = err
         try process.run()
-        let stdout = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        _ = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let stdout = out.fileHandleForReading.readDataToEndOfFile()
+        _ = err.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             throw NSError(domain: "WebDAVCertificate", code: Int(process.terminationStatus),
                           userInfo: [NSLocalizedDescriptionKey: "openssl 执行失败"])
         }
         return stdout
+    }
+
+    private static func run(_ launchPath: String, _ arguments: [String]) throws -> String {
+        String(data: try runData(launchPath, arguments), encoding: .utf8) ?? ""
     }
 
     /// 重新签发证书：把当前所有本机 IP 写进 SAN，私钥只留本机。
@@ -106,21 +110,34 @@ enum WebDAVCertificate {
     }
 
     /// 取 TLS 身份。证书不存在时自动生成一次。
+    ///
+    /// 不走 SecPKCS12Import：那条路拿到的私钥由 securityd 代签，曾让 TLS 1.3 握手
+    /// 卡在 `SecKeyCreateSignature` 的 mach_msg 上，浏览器一直转圈。
+    /// 直接把 PEM 私钥转成内存态 SecKey，签名在本进程完成，稳定得多。
+    /// P12 仍然生成，只用于设置页导出 / 隔空投送的兼容路径。
     static func identity() throws -> SecIdentity {
         if !FileManager.default.fileExists(atPath: certURL.path) || !FileManager.default.fileExists(atPath: p12URL.path) {
             try regenerate()
         }
-        let data = try Data(contentsOf: p12URL)
-        var imported: CFArray?
-        let options = ["passphrase": WebFilePreferences.p12Passphrase] as CFDictionary
-        let status = SecPKCS12Import(data as CFData, options, &imported)
-        guard status == errSecSuccess,
-              let items = imported as? [[String: Any]],
-              let rawIdentity = items.first?["identity"] else {
-            throw NSError(domain: "WebDAVCertificate", code: Int(status),
+        let keyDER = try runData("/usr/bin/openssl", ["rsa", "-in", keyURL.path, "-outform", "DER"])
+        let certDER = try runData("/usr/bin/openssl", ["x509", "-in", certURL.path, "-outform", "DER"])
+        var error: Unmanaged<CFError>?
+        guard let key = SecKeyCreateWithData(keyDER as CFData,
+                                              [kSecAttrKeyType: kSecAttrKeyTypeRSA,
+                                               kSecAttrKeyClass: kSecAttrKeyClassPrivate] as CFDictionary,
+                                              &error) else {
+            throw NSError(domain: "WebDAVCertificate", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "私钥无法读取，点「刷新证书」重试"])
+        }
+        guard let certificate = SecCertificateCreateWithData(nil, certDER as CFData) else {
+            throw NSError(domain: "WebDAVCertificate", code: -2,
                           userInfo: [NSLocalizedDescriptionKey: "证书无法读取，点「刷新证书」重试"])
         }
-        return rawIdentity as! SecIdentity
+        guard let identity = SecIdentityCreate(nil, certificate, key) else {
+            throw NSError(domain: "WebDAVCertificate", code: -3,
+                          userInfo: [NSLocalizedDescriptionKey: "证书和私钥不匹配，点「刷新证书」重试"])
+        }
+        return identity
     }
 
     /// 设置面板展示用：有效期 + SAN。

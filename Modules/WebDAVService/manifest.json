@@ -8,6 +8,7 @@
     "WebFilePreferences.swift",
     "WebDAVCertificate.swift",
     "WebFileServer.swift",
+    "WebBrowserPage.swift",
     "WebFileSettings.swift",
     "WebFileModule.swift"
   ],
