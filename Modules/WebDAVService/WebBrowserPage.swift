@@ -59,17 +59,17 @@ struct WebBrowserPage {
         table.list td:nth-child(3),table.list td:nth-child(4){color:#86868b;white-space:nowrap}
         table.list button{padding:2px 8px;font-size:12px;border-radius:6px;color:#b3261e}
         .cols{display:flex;align-items:stretch;gap:0;overflow-x:auto;padding-bottom:8px;min-height:430px}
-        .col{flex:0 0 230px;max-width:230px;background:#fff;border:1px solid #e5e5ea;border-right:0;display:flex;flex-direction:column;min-height:420px}
+        .col{flex:0 0 auto;background:#fff;border:1px solid #e5e5ea;border-right:0;display:flex;flex-direction:column;min-height:420px}
         .col:first-child{border-radius:12px 0 0 12px}
         .col:last-child{border-right:1px solid #e5e5ea;border-radius:0 12px 12px 0}
         .coltitle{padding:9px 12px;font-size:12px;color:#86868b;border-bottom:1px solid #eee;background:#fafafa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .col.active .coltitle{background:#0066cc;color:#fff}
         .colbody{overflow:auto;max-height:66vh;flex:1}
-        .crow{padding:6px 10px;display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;white-space:nowrap}
+        .crow{padding:6px 10px;display:flex;align-items:flex-start;gap:8px;font-size:13px;cursor:pointer}
         .crow:hover{background:#f2f7ff}
         .crow.sel{background:#0066cc;color:#fff}
-        .cico{width:18px;text-align:center;flex:none;font-size:14px}
-        .cname{overflow:hidden;text-overflow:ellipsis;flex:1}
+        .cico{width:18px;text-align:center;flex:none;font-size:14px;line-height:1.4}
+        .cname{flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word}
         .cempty{padding:16px 12px;color:#86868b;font-size:12px}
         .pbody{padding:14px;display:flex;flex-direction:column;gap:10px;font-size:13px;word-break:break-all}
         .col.preview{flex:1 1 320px;max-width:none;min-width:230px}
@@ -109,6 +109,7 @@ struct WebBrowserPage {
         <div class="tools" id="tools">
         <input id="filter" placeholder="筛选当前目录" style="flex:1;min-width:120px">
         <select id="sort"><option value="name">名称</option><option value="sizeValue">大小</option><option value="dateValue">修改日期</option></select>
+        <button id="sortdir" title="切换排序方向">顺序 ↑</button>
         <label class="toggle"><input type="checkbox" id="hidden">显示隐藏项</label>
         <button id="mkdir">新建文件夹</button>
         <input id="file" type="file" multiple style="display:none">
@@ -131,7 +132,9 @@ struct WebBrowserPage {
         let view = localStorage.getItem('webview') || 'icon';
         if (!['icon', 'list', 'column'].includes(view)) view = 'icon';
         let sortKey = localStorage.getItem('websort') || 'name';
-        let sortAsc = localStorage.getItem('websortasc') !== '0';
+        const defaultAsc = key => key !== 'sizeValue';
+        const savedAsc = localStorage.getItem('websortasc');
+        let sortAsc = savedAsc === null ? defaultAsc(sortKey) : savedAsc !== '0';
         var showHidden = localStorage.getItem('webhidden') === '1';
         let activeUploadBase = DATA.uploadBase;
         let columns = [];
@@ -192,6 +195,9 @@ struct WebBrowserPage {
         function updateTools() {
           tools.style.display = activeUploadBase ? 'flex' : 'none';
           document.getElementById('sort').value = sortKey;
+          const dir = document.getElementById('sortdir');
+          dir.textContent = sortAsc ? '顺序 ↑' : '倒序 ↓';
+          dir.title = sortAsc ? '点一下改为倒序' : '点一下改为顺序';
           document.getElementById('hidden').checked = showHidden;
         }
         function bindRows(root, entries, col) {
@@ -227,7 +233,7 @@ struct WebBrowserPage {
           }
         }
         function emptyHTML(total) {
-          return '<div class="empty">' + (total ? '没有匹配的文件' : '这里还没有文件') + '</div>';
+          return '<div class="empty">' + (total ? '没有匹配的文件' : '还没有文件') + '</div>';
         }
         function renderIcon() {
           const items = visible(DATA.entries);
@@ -269,8 +275,14 @@ struct WebBrowserPage {
         }
         function setSort(key) {
           if (sortKey === key) sortAsc = !sortAsc;
-          else { sortKey = key; sortAsc = true; }
+          else { sortKey = key; sortAsc = defaultAsc(key); }
           localStorage.setItem('websort', sortKey);
+          localStorage.setItem('websortasc', sortAsc ? '1' : '0');
+          updateTools();
+          applyView();
+        }
+        function toggleDirection() {
+          sortAsc = !sortAsc;
           localStorage.setItem('websortasc', sortAsc ? '1' : '0');
           updateTools();
           applyView();
@@ -300,6 +312,14 @@ struct WebBrowserPage {
             renderColumns();
           } catch (error) { toast(error.message); }
         }
+        const measureCanvas = document.createElement('canvas');
+        const measureCtx = measureCanvas.getContext('2d');
+        function columnWidth(entries) {
+          measureCtx.font = '13px -apple-system,BlinkMacSystemFont,sans-serif';
+          const widths = entries.map(e => measureCtx.measureText(e.name).width).sort((a, b) => b - a);
+          const second = widths.length > 1 ? widths[1] : (widths[0] || 0);
+          return Math.round(Math.max(160, Math.min(420, second + 54)));
+        }
         function renderColumns() {
           const parts = columns.map((column, index) => {
             const items = visible(column.data.entries);
@@ -309,7 +329,8 @@ struct WebBrowserPage {
                   '<span class="cico">' + iconFor(entry) + '</span><span class="cname">' + esc(entry.name) + '</span></div>'
                 ).join('')
               : '<div class="cempty">空文件夹</div>';
-            return '<div class="col"><div class="coltitle">' + esc(column.title) + '</div><div class="colbody">' + rows + '</div></div>';
+            const width = columnWidth(items);
+            return '<div class="col" style="flex-basis:' + width + 'px;width:' + width + 'px"><div class="coltitle">' + esc(column.title) + '</div><div class="colbody">' + rows + '</div></div>';
           }).join('');
           grid.innerHTML = '<div class="cols">' + parts +
             '<div class="col preview"><div class="coltitle">预览</div><div class="colbody"><div class="pbody" id="preview"></div></div></div></div>';
@@ -497,7 +518,7 @@ struct WebBrowserPage {
           player.classList.add('on');
         }
         function removeFile(entry) {
-          if (!confirm('将「' + entry.name + '」移到废纸篓？')) return;
+          if (!confirm('把「' + entry.name + '」移到废纸篓？')) return;
           run(async () => {
             const response = await fetch(entry.href, {method: 'DELETE'});
             if (!response.ok) throw new Error('移到废纸篓失败，稍后再试');
@@ -516,6 +537,7 @@ struct WebBrowserPage {
           } else applyView();
         };
         document.getElementById('sort').onchange = event => setSort(event.target.value);
+        document.getElementById('sortdir').onclick = toggleDirection;
         document.getElementById('hidden').onchange = event => {
           showHidden = event.target.checked;
           localStorage.setItem('webhidden', showHidden ? '1' : '0');
