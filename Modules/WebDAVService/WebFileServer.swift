@@ -214,26 +214,19 @@ final class WebFileServer: ObservableObject {
 
     // MARK: - 网页文件浏览器
 
-    /// `/web/` 列共享文件夹，`/web/<共享名>/<子目录>/` 列目录。
-    /// 这里只生成页面；媒体播放地址直接指向原始路径，继续走原来的 Range 流式读取。
+    /// `/web/` 列共享文件夹，`/web/<共享名>/<子目录>/` 列目录；
+    /// `/web/api/list/…` 给分栏视图按需取某一层的 JSON。都不碰老地址的文件路由。
     private func webRoute(_ request: HTTPRequest) -> Route {
+        if request.path.hasPrefix("/web/api/list") {
+            return webAPIRoute(request)
+        }
         let suffix = String(request.path.dropFirst("/web".count))
         if suffix.isEmpty || suffix == "/" {
-            let entries = WebFilePreferences.shares.map { share in
-                WebBrowserPage.Entry(name: share.name + "/", isDirectory: true, size: "", modified: "",
-                                     href: "/web/" + encodedPathComponent(share.name) + "/", kind: "folder")
-            }
-            let html = WebBrowserPage.render(
-                title: "共享文件夹",
-                crumbs: [.init(name: "共享文件夹", href: "/web/")],
-                entries: entries,
-                uploadBase: nil
-            )
-            return .response(htmlResponse(html, head: request.method == "HEAD"))
+            return .response(webPageResponse(title: "共享文件夹", data: webRootData(),
+                                             head: request.method == "HEAD"))
         }
-
         let trimmed = suffix.hasSuffix("/") ? String(suffix.dropLast()) : suffix
-        guard let resolved = resolve(trimmed), let shareName = resolved.shareName else {
+        guard let resolved = resolve(trimmed), resolved.shareName != nil else {
             return .response(HTTPResponse(status: 404, reason: "Not Found"))
         }
         var isDirectory: ObjCBool = false
@@ -244,15 +237,57 @@ final class WebFileServer: ObservableObject {
             // 手敲文件地址时跳回原始路径；页面里的文件卡片本来就指向那里。
             return .response(HTTPResponse(status: 302, reason: "Found", headers: ["Location": trimmed]))
         }
+        guard let data = webDirectoryData(resolved) else {
+            return .response(HTTPResponse(status: 404, reason: "Not Found"))
+        }
+        return .response(webPageResponse(title: data["title"] as? String ?? "文件服务",
+                                         data: data, head: request.method == "HEAD"))
+    }
+
+    private func webAPIRoute(_ request: HTTPRequest) -> Route {
+        let suffix = String(request.path.dropFirst("/web/api/list".count))
+        let data: [String: Any]
+        if suffix.isEmpty || suffix == "/" {
+            data = webRootData()
+        } else {
+            let trimmed = suffix.hasSuffix("/") ? String(suffix.dropLast()) : suffix
+            guard let resolved = resolve(trimmed), let payload = webDirectoryData(resolved) else {
+                return .response(HTTPResponse(status: 404, reason: "Not Found"))
+            }
+            data = payload
+        }
+        return .response(HTTPResponse(status: 200, reason: "OK",
+                                      headers: ["Content-Type": "application/json; charset=utf-8",
+                                                "Cache-Control": "no-store"],
+                                      body: Data(browserJSON(data).utf8)))
+    }
+
+    private func webRootData() -> [String: Any] {
+        let entries: [[String: Any]] = WebFilePreferences.shares.map { share in
+            ["name": share.name + "/", "isDir": true, "size": "", "modified": "",
+             "href": "/web/" + encodedPathComponent(share.name) + "/", "kind": "folder"]
+        }
+        return ["title": "共享文件夹",
+                "crumbs": [["name": "共享文件夹", "href": "/web/"]],
+                "entries": entries]
+    }
+
+    /// 目录数据与页面共用一份：图标 / 列表用首屏内嵌 JSON，分栏走同一个结构的 API。
+    private func webDirectoryData(_ resolved: Resolved) -> [String: Any]? {
+        guard let shareName = resolved.shareName else { return nil }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolved.target.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return nil }
 
         let shareHref = "/web/" + encodedPathComponent(shareName) + "/"
-        var crumbs = [WebBrowserPage.Crumb(name: "共享文件夹", href: "/web/"),
-                      .init(name: shareName, href: shareHref)]
+        var crumbs: [[String: Any]] = [
+            ["name": "共享文件夹", "href": "/web/"],
+            ["name": shareName, "href": shareHref]
+        ]
         var walking = ""
         for part in resolved.relative.split(separator: "/") where !part.isEmpty {
             walking += encodedPathComponent(String(part)) + "/"
-            crumbs.append(.init(name: String(part),
-                                href: shareHref + walking))
+            crumbs.append(["name": String(part), "href": shareHref + walking])
         }
 
         let children = (try? FileManager.default.contentsOfDirectory(
@@ -266,28 +301,35 @@ final class WebFileServer: ObservableObject {
             return lhs.lastPathComponent.localizedCaseInsensitiveCompare(rhs.lastPathComponent) == .orderedAscending
         }
         let rawBase = "/" + encodedPathComponent(shareName) + "/" + walking
-        let entries = sorted.map { url -> WebBrowserPage.Entry in
+        let entries: [[String: Any]] = sorted.map { url in
             let name = url.lastPathComponent
             let dir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             let encoded = encodedPathComponent(name)
-            return WebBrowserPage.Entry(
-                name: name + (dir ? "/" : ""),
-                isDirectory: dir,
-                size: dir ? "" : byteCount((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0),
-                modified: dir ? "" : dateText((try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()),
-                href: dir ? shareHref + walking + encoded + "/" : rawBase + encoded,
-                kind: dir ? "folder" : mediaKind(url)
-            )
+            return ["name": name + (dir ? "/" : ""),
+                    "isDir": dir,
+                    "size": dir ? "" : byteCount((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0),
+                    "modified": dir ? "" : dateText((try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()),
+                    "href": dir ? shareHref + walking + encoded + "/" : rawBase + encoded,
+                    "kind": dir ? "folder" : mediaKind(url)]
         }
-        let title = shareName + (walking.isEmpty ? "" : "/" + resolved.relative)
-        let html = WebBrowserPage.render(title: title, crumbs: crumbs, entries: entries, uploadBase: rawBase)
-        return .response(htmlResponse(html, head: request.method == "HEAD"))
+        return ["title": shareName + (walking.isEmpty ? "" : "/" + resolved.relative),
+                "crumbs": crumbs, "entries": entries, "uploadBase": rawBase]
     }
 
-    private func htmlResponse(_ html: String, head: Bool) -> HTTPResponse {
-        HTTPResponse(status: 200, reason: "OK",
-                     headers: ["Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"],
-                     body: head ? Data() : Data(html.utf8))
+    private func webPageResponse(title: String, data: [String: Any], head: Bool) -> HTTPResponse {
+        var page = data
+        page.removeValue(forKey: "title")
+        let html = WebBrowserPage.render(title: title, json: browserJSON(page))
+        return HTTPResponse(status: 200, reason: "OK",
+                             headers: ["Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"],
+                             body: head ? Data() : Data(html.utf8))
+    }
+
+    /// 把 `<` 写成 `\u003c`，避免文件名里的 `</script>` 提前闭合页面脚本块。
+    private func browserJSON(_ object: [String: Any]) -> String {
+        guard let raw = try? JSONSerialization.data(withJSONObject: object, options: []),
+              let text = String(data: raw, encoding: .utf8) else { return "{}" }
+        return text.replacingOccurrences(of: "<", with: "\\u003c")
     }
 
     private func encodedPathComponent(_ text: String) -> String {
