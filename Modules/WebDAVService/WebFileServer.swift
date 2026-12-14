@@ -220,6 +220,9 @@ final class WebFileServer: ObservableObject {
         if request.path.hasPrefix("/web/api/list") {
             return webAPIRoute(request)
         }
+        if request.path.hasPrefix("/web/api/thumb/") {
+            return webThumbnailRoute(request)
+        }
         let suffix = String(request.path.dropFirst("/web".count))
         if suffix.isEmpty || suffix == "/" {
             return .response(webPageResponse(title: "共享文件夹", data: webRootData(),
@@ -262,10 +265,35 @@ final class WebFileServer: ObservableObject {
                                       body: Data(browserJSON(data).utf8)))
     }
 
+    /// `/web/api/thumb/<共享名>/<文件路径>` 输出 PNG 缩略图，给列表 / 图标 / 分栏当预览。
+    /// 路径照旧过 resolve 做共享目录约束，且只接受文件，不生成目录缩略图。
+    private func webThumbnailRoute(_ request: HTTPRequest) -> Route {
+        let suffix = String(request.path.dropFirst("/web/api/thumb".count))
+        guard !suffix.isEmpty,
+              let resolved = resolve(suffix),
+              resolved.shareName != nil else {
+            return .response(HTTPResponse(status: 404, reason: "Not Found"))
+        }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolved.target.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue else {
+            return .response(HTTPResponse(status: 404, reason: "Not Found"))
+        }
+        guard let png = WebThumbnail.png(for: resolved.target) else {
+            return .response(HTTPResponse(status: 404, reason: "Not Found"))
+        }
+        return .response(HTTPResponse(status: 200, reason: "OK",
+                                      headers: ["Content-Type": "image/png",
+                                                "Cache-Control": "public, max-age=86400"],
+                                      body: request.method == "HEAD" ? Data() : png))
+    }
+
     private func webRootData() -> [String: Any] {
         let entries: [[String: Any]] = WebFilePreferences.shares.map { share in
-            ["name": share.name + "/", "isDir": true, "size": "", "modified": "",
-             "href": "/web/" + encodedPathComponent(share.name) + "/", "kind": "folder"]
+            ["name": share.name + "/", "isDir": true, "size": "", "sizeValue": -1,
+             "modified": "", "dateValue": 0,
+             "href": "/web/" + encodedPathComponent(share.name) + "/",
+             "kind": "folder", "thumb": ""]
         }
         return ["title": "共享文件夹",
                 "crumbs": [["name": "共享文件夹", "href": "/web/"]],
@@ -303,14 +331,20 @@ final class WebFileServer: ObservableObject {
         let rawBase = "/" + encodedPathComponent(shareName) + "/" + walking
         let entries: [[String: Any]] = sorted.map { url in
             let name = url.lastPathComponent
-            let dir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
+            let dir = values?.isDirectory ?? false
+            let fileSize = values?.fileSize ?? 0
+            let modification = values?.contentModificationDate ?? Date()
             let encoded = encodedPathComponent(name)
             return ["name": name + (dir ? "/" : ""),
                     "isDir": dir,
-                    "size": dir ? "" : byteCount((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0),
-                    "modified": dir ? "" : dateText((try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()),
+                    "size": dir ? "" : byteCount(fileSize),
+                    "sizeValue": dir ? -1 : fileSize,
+                    "modified": dir ? "" : dateText(modification),
+                    "dateValue": modification.timeIntervalSince1970,
                     "href": dir ? shareHref + walking + encoded + "/" : rawBase + encoded,
-                    "kind": dir ? "folder" : mediaKind(url)]
+                    "kind": dir ? "folder" : mediaKind(url),
+                    "thumb": dir ? "" : "/web/api/thumb" + rawBase + encoded]
         }
         return ["title": shareName + (walking.isEmpty ? "" : "/" + resolved.relative),
                 "crumbs": crumbs, "entries": entries, "uploadBase": rawBase]
