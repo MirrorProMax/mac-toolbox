@@ -29,7 +29,8 @@ struct WebFileSettings: View {
     private let portFormatter = integerFormatter(min: 1, max: 65535)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 14) {
             GroupBox("账号") {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("自己设置，和 Mac 登录密码无关")
@@ -126,8 +127,11 @@ struct WebFileSettings: View {
                 .padding(8)
             }
 
-            Spacer()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 8)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { state.refresh() }
     }
 
