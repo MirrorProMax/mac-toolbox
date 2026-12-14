@@ -72,21 +72,32 @@ struct WebBrowserPage {
         .cname{overflow:hidden;text-overflow:ellipsis;flex:1}
         .cempty{padding:16px 12px;color:#86868b;font-size:12px}
         .pbody{padding:14px;display:flex;flex-direction:column;gap:10px;font-size:13px;word-break:break-all}
-        .pbody video,.pbody img{max-width:100%;max-height:280px;border-radius:6px}
+        .col.preview{flex:1 1 320px;max-width:none;min-width:230px}
+        .pbody video,.pbody img{width:100%;max-width:100%;max-height:62vh;object-fit:contain;border-radius:6px;background:#000}
         .pbody audio{width:100%}
-        .pbody iframe{width:100%;height:280px;border:0;background:#f5f5f7}
+        .pbody iframe{width:100%;height:62vh;border:0;background:#f5f5f7}
         .pico{font-size:40px;text-align:center;padding:18px 0}
         .pname{font-weight:600}
         .pbody a{color:#0066cc}
         #player{position:fixed;inset:0;background:rgba(0,0,0,.94);display:none;align-items:center;justify-content:center;z-index:20;padding:20px}
         #player.on{display:flex}
-        #stage{max-width:100%;text-align:center;color:#fff}
-        #stage video,#stage img{max-width:100%;max-height:82vh;border-radius:8px}
+        #stage{width:100%;max-width:1600px;text-align:center;color:#fff}
+        #stage video{display:block;width:100%;height:calc(100vh - 96px);object-fit:contain;background:#000;border-radius:8px}
+        #stage img{display:block;max-width:100%;max-height:calc(100vh - 96px);object-fit:contain;margin:0 auto;border-radius:8px}
         #stage audio{width:min(480px,100%)}
-        #stage iframe{width:min(900px,100%);height:80vh;border:0;background:#fff;border-radius:8px}
+        #stage iframe{width:100%;height:calc(100vh - 96px);border:0;background:#fff;border-radius:8px}
         #stage .caption{font-size:13px;margin-top:12px;color:#d8d8dc;word-break:break-all}
         #stage .caption a{color:#7ab4ff}
         #close{position:fixed;top:calc(14px + env(safe-area-inset-top));right:16px;background:rgba(255,255,255,.16);border:0;color:#fff;font-size:18px;width:38px;height:38px;border-radius:50%}
+        @media (max-width:767px){
+        #player{padding:0}
+        #stage{width:100%;max-width:none}
+        #stage video{height:100vh;border-radius:0}
+        #stage img{max-width:100vw;max-height:100vh;border-radius:0}
+        #stage iframe{height:100vh;border-radius:0}
+        #stage .caption{position:fixed;left:0;right:0;bottom:0;margin:0;padding:9px 14px;background:rgba(0,0,0,.72)}
+        #close{top:calc(10px + env(safe-area-inset-top));right:10px}
+        }
         #tip{position:fixed;left:0;right:0;bottom:0;background:#1d1d1f;color:#fff;padding:11px 18px;text-align:center;font-size:13px;transform:translateY(100%);transition:.2s;z-index:30}
         #tip.on{transform:none}
         </style></head><body>
@@ -301,7 +312,7 @@ struct WebBrowserPage {
             return '<div class="col"><div class="coltitle">' + esc(column.title) + '</div><div class="colbody">' + rows + '</div></div>';
           }).join('');
           grid.innerHTML = '<div class="cols">' + parts +
-            '<div class="col"><div class="coltitle">预览</div><div class="colbody"><div class="pbody" id="preview"></div></div></div></div>';
+            '<div class="col preview"><div class="coltitle">预览</div><div class="colbody"><div class="pbody" id="preview"></div></div></div></div>';
           columns.forEach((column, index) => {
             bindRows(grid, visible(column.data.entries), index);
           });
@@ -358,9 +369,7 @@ struct WebBrowserPage {
           if (entry.kind === 'image') {
             content = '<img src="' + esc(entry.href) + '" alt="">';
           } else if (entry.kind === 'video' || entry.kind === 'audio') {
-            const poster = entry.kind === 'video' && entry.thumb ? ' poster="' + esc(entry.thumb) + '"' : '';
-            content = thumbHTML(entry, 'thumbbox contain') + '<' + entry.kind + ' src="' + esc(entry.href) + '"' +
-              poster + ' controls playsinline></' + entry.kind + '>';
+            content = '<' + entry.kind + ' src="' + esc(entry.href) + '" controls playsinline preload="metadata"></' + entry.kind + '>';
           } else if (entry.kind === 'pdf') {
             content = '<iframe src="' + esc(entry.href) + '"></iframe>';
           } else {

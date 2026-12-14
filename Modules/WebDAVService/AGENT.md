@@ -40,6 +40,7 @@
   - `navSeq` 自增序号防止快速连按 `↑/↓` 时旧的异步目录响应覆盖新列；响应回来先比对序号再改 `columns`。
   - 分栏进子目录要同步 `DATA.entries = payload.entries`，否则切回图标 / 列表会显示旧目录。`bindRows` 必须按 `data-col` 限定选择器，否则分栏所有行的点击都绑到最后一列。
 - 隐藏项（2026-12-14）：浏览器页面的 `visible()` 统一过滤 `.` / `$` 前缀的条目，三种视图与分栏每列都走这一处；服务端 JSON 和老地址 `/` 照常返回，其他 App 按路径取文件不受影响。页面工具条有「显示隐藏项」复选框，状态存 `webhidden`，切换时重置 `focus.row` 再重渲染，避免焦点落到被隐藏的行上。
+- 视频预览与播放尺寸（2026-12-15）：分栏预览列的视频只放 `<video>`，**不要**再叠 `thumbHTML` 或 `poster`（否则多出一张封面图）；预览列加 `.preview` 类 `flex:1 1 320px;max-width:none` 吃掉桌面右侧空白，媒体宽 100% / 高上限 62vh。全屏播放器给 video 显式 `width:100%`（浏览器不会自动放大 intrinsic 尺寸小的视频），桌面高度 `calc(100vh - 96px)`；`@media (max-width:767px)` 下 padding 归零、video 正好 100vw × 100vh，caption 固定到底部，避免手机上看不全。
 - 缩略图（2026-12-14）：`/web/api/thumb/<共享名>/<文件路径>` 输出 PNG，前端三种视图的 `<img>` 都带 `onerror="this.remove()"`，QuickLook 不支持的类型（如 `desktop.ini`）自然回退到 emoji 类型图标。Swift 多行字符串里 JS 的 `\'` 会被吃掉导致语法错误，属性里别用转义单引号。
 - **TLS 身份不能用 `SecPKCS12Import`（2026-12-14）**：那条路拿到的私钥由 securityd 代签，TLS 1.3 握手卡在 `SecKeyCreateSignature → mach_msg`，表现为 TCP 已连上但浏览器一直转圈。现在 `WebDAVCertificate.identity()` 用 openssl 把 PEM 转成 DER，`SecKeyCreateWithData` 生成本地 SecKey + `SecIdentityCreate` 组身份，签名在进程内完成。P12 照常生成，只给导出 / 隔空投送用。诊断手法：`sample <PID> 1` 看是否停在 `ssl_private_key_sign_callback`。
 
