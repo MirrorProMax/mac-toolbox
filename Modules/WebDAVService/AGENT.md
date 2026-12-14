@@ -33,7 +33,12 @@
 - **两个地址（2026-12-14）**：`/` 是原始文件入口，历史行为不动，留给其他 App 按路径取文件；`/web/` 是网页文件浏览器，卡片视图 / 面包屑 / 筛选，媒体点开用 `<video>` / `<audio>` / `<img>` / `<iframe>` 内联播放。两者共用同一端口、同一 Basic Auth。`WebFileServer.browserURL` 生成浏览器地址，设置页与菜单分别提供复制入口。
 - `/web` 是保留路径：共享文件夹不要命名为 `web`，否则页面路由会盖住该共享。媒体卡片仍指向原始路径 `/<共享名>/…`，所以浏览器和 Old API 走同一条 GET 通道；`sendFile` 必须按扩展名给正确 `Content-Type`，否则 Safari 会下载而不是播放。Range 读取要严格遵守 `Content-Range` 的 end，别把剩余文件全发完。
 - 三种视图（2026-12-14）：页面右上角切图标 / 列表 / 分栏，选择存 localStorage。图标 / 列表用首屏内嵌 JSON；分栏按需调 `/web/api/list/<共享名>/<子路径>/` 取同结构 JSON，逐层展开，最右栏预览媒体。目录数据在 `webRootData()` / `webDirectoryData()` 里生成，页面与 API 共用，别再各拼一份。Swift 多行字符串里 JS 正则的 `\/` 会被当转义报错，用 `startsWith`/`endsWith` 代替。
-- 键盘与选中（2026-12-14）：`focus = {col, row}` 是唯一真相源，col = -1 表示当前页（图标 / 列表），col ≥ 0 表示分栏第几列；方向键只移动 focus，Enter 才执行打开，退格回上级。分栏左右切层时要用 `DATA.entries = payload.entries` 同步当前页，否则切回图标 / 列表会显示旧目录。`bindRows` 必须按 `data-col` 限定选择器，否则分栏所有行的点击都绑到最后一列。
+- 键盘与选中（2026-12-14）：`focus = {col, row}` 是唯一真相源，col = -1 表示当前页（图标 / 列表），col ≥ 0 表示分栏第几列；退格回上级。
+  - **分栏按访达行为（2026-12-14 重做）**：选中文件夹就立即在右栏加载其内容（鼠标点击与 `↑/↓` 都走 `focusEntry()`），**不**需要按 `→` 或 Enter；`→` 只把焦点移进已展开的右栏（`stepColumn()`），`←` 回父列，Enter 只打开文件。焦点始终留在被选中的文件夹上，不因展开而跳列。参考访达官方规则 "Clicking on a folder displays its contents in the column to the right"。
+  - 分栏行只显示类型 emoji，**不显示缩略图**（用户明确要求）；缩略图只在图标 / 列表视图和预览列出现。
+  - 列标题存 `column.title`，**不能**用 `DATA.crumbs[index]`——展开中间列的子文件夹后全局面包屑会变，按索引取标题会错位。
+  - `navSeq` 自增序号防止快速连按 `↑/↓` 时旧的异步目录响应覆盖新列；响应回来先比对序号再改 `columns`。
+  - 分栏进子目录要同步 `DATA.entries = payload.entries`，否则切回图标 / 列表会显示旧目录。`bindRows` 必须按 `data-col` 限定选择器，否则分栏所有行的点击都绑到最后一列。
 - 隐藏项（2026-12-14）：浏览器页面的 `visible()` 统一过滤 `.` / `$` 前缀的条目，三种视图与分栏每列都走这一处；服务端 JSON 和老地址 `/` 照常返回，其他 App 按路径取文件不受影响。页面工具条有「显示隐藏项」复选框，状态存 `webhidden`，切换时重置 `focus.row` 再重渲染，避免焦点落到被隐藏的行上。
 - 缩略图（2026-12-14）：`/web/api/thumb/<共享名>/<文件路径>` 输出 PNG，前端三种视图的 `<img>` 都带 `onerror="this.remove()"`，QuickLook 不支持的类型（如 `desktop.ini`）自然回退到 emoji 类型图标。Swift 多行字符串里 JS 的 `\'` 会被吃掉导致语法错误，属性里别用转义单引号。
 - **TLS 身份不能用 `SecPKCS12Import`（2026-12-14）**：那条路拿到的私钥由 securityd 代签，TLS 1.3 握手卡在 `SecKeyCreateSignature → mach_msg`，表现为 TCP 已连上但浏览器一直转圈。现在 `WebDAVCertificate.identity()` 用 openssl 把 PEM 转成 DER，`SecKeyCreateWithData` 生成本地 SecKey + `SecIdentityCreate` 组身份，签名在进程内完成。P12 照常生成，只给导出 / 隔空投送用。诊断手法：`sample <PID> 1` 看是否停在 `ssl_private_key_sign_callback`。

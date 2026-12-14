@@ -68,10 +68,8 @@ struct WebBrowserPage {
         .crow{padding:6px 10px;display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;white-space:nowrap}
         .crow:hover{background:#f2f7ff}
         .crow.sel{background:#0066cc;color:#fff}
-        .crow .mini{width:22px;height:22px}
+        .cico{width:18px;text-align:center;flex:none;font-size:14px}
         .cname{overflow:hidden;text-overflow:ellipsis;flex:1}
-        .crow .arrow{color:#86868b;font-size:11px}
-        .crow.sel .arrow{color:#fff}
         .cempty{padding:16px 12px;color:#86868b;font-size:12px}
         .pbody{padding:14px;display:flex;flex-direction:column;gap:10px;font-size:13px;word-break:break-all}
         .pbody video,.pbody img{max-width:100%;max-height:280px;border-radius:6px}
@@ -191,9 +189,8 @@ struct WebBrowserPage {
             node.onclick = event => {
               if (event.target.closest('.del')) return;
               const row = Number(node.dataset.row);
-              focus = {col: col, row: row};
-              if (col >= 0) selectColumnEntry(col, row);
-              else { highlight(); handleEntry(entries[row]); }
+              if (col >= 0) focusEntry(col, row);
+              else { focus = {col: -1, row: row}; highlight(); handleEntry(entries[row]); }
             };
           });
           if (col < 0) {
@@ -285,7 +282,7 @@ struct WebBrowserPage {
           try {
             for (let i = 0; i < paths.length; i++) {
               const payload = paths[i] === currentPath ? DATA : await loadPath(paths[i]);
-              columns.push({path: paths[i], data: payload,
+              columns.push({title: DATA.crumbs[i].name, path: paths[i], data: payload,
                 selected: DATA.crumbs[i + 1] ? trimSlash(DATA.crumbs[i + 1].name) : null});
             }
             focus = {col: columns.length - 1, row: 0};
@@ -294,16 +291,14 @@ struct WebBrowserPage {
         }
         function renderColumns() {
           const parts = columns.map((column, index) => {
-            const name = DATA.crumbs[index] ? DATA.crumbs[index].name : '文件夹';
             const items = visible(column.data.entries);
             const rows = items.length
-              ? items.map((entry, rowIndex) => {
-                  const arrow = entry.isDir ? '<span class="arrow">›</span>' : '';
-                  return '<div class="crow" data-col="' + index + '" data-row="' + rowIndex + '">' +
-                    thumbHTML(entry, 'mini') + '<span class="cname">' + esc(entry.name) + '</span>' + arrow + '</div>';
-                }).join('')
+              ? items.map((entry, rowIndex) =>
+                  '<div class="crow" data-col="' + index + '" data-row="' + rowIndex + '">' +
+                  '<span class="cico">' + iconFor(entry) + '</span><span class="cname">' + esc(entry.name) + '</span></div>'
+                ).join('')
               : '<div class="cempty">空文件夹</div>';
-            return '<div class="col"><div class="coltitle">' + esc(name) + '</div><div class="colbody">' + rows + '</div></div>';
+            return '<div class="col"><div class="coltitle">' + esc(column.title) + '</div><div class="colbody">' + rows + '</div></div>';
           }).join('');
           grid.innerHTML = '<div class="cols">' + parts +
             '<div class="col"><div class="coltitle">预览</div><div class="colbody"><div class="pbody" id="preview"></div></div></div></div>';
@@ -318,17 +313,23 @@ struct WebBrowserPage {
           const items = visible(columns[focus.col].data.entries);
           return items[focus.row] || null;
         }
-        async function selectColumnEntry(columnIndex, rowIndex) {
-          const column = columns[columnIndex];
+        let navSeq = 0;
+        async function focusEntry(col, row) {
+          const column = columns[col];
           if (!column) return;
-          const entry = visible(column.data.entries)[rowIndex];
+          const entry = visible(column.data.entries)[row];
           if (!entry) return;
+          focus = {col: col, row: row};
           column.selected = trimSlash(entry.name);
+          highlight();
+          const seq = ++navSeq;
           if (!entry.isDir) { renderPreview(); return; }
-          columns = columns.slice(0, columnIndex + 1);
+          // 访达规则：选中文件夹就立即在右栏展开，不必按方向键右。
           try {
             const payload = await loadPath(entry.href);
-            columns.push({path: entry.href, data: payload, selected: null});
+            if (seq !== navSeq) return;
+            columns = columns.slice(0, col + 1);
+            columns.push({title: trimSlash(entry.name), path: entry.href, data: payload, selected: null});
             DATA.crumbs = payload.crumbs;
             DATA.entries = payload.entries;
             DATA.uploadBase = payload.uploadBase;
@@ -337,9 +338,16 @@ struct WebBrowserPage {
             renderCrumbs();
             updateTools();
             history.pushState({}, '', entry.href);
-            focus = {col: columns.length - 1, row: 0};
+            focus = {col: col, row: row};
             renderColumns();
-          } catch (error) { toast(error.message); }
+          } catch (error) { if (seq === navSeq) toast(error.message); }
+        }
+        function stepColumn(step) {
+          const next = focus.col + step;
+          if (next < 0 || next >= columns.length) return;
+          focus = {col: next, row: 0};
+          highlight();
+          renderPreview();
         }
         function renderPreview() {
           const box = document.getElementById('preview');
@@ -386,25 +394,24 @@ struct WebBrowserPage {
             event.preventDefault();
             if (!items.length) return;
             const step = key === 'ArrowDown' ? 1 : -1;
-            focus.row = Math.max(0, Math.min(items.length - 1, focus.row + step));
-            highlight();
-            renderPreview();
-          } else if (key === 'ArrowRight' || key === 'Enter') {
+            const row = Math.max(0, Math.min(items.length - 1, focus.row + step));
+            focusEntry(focus.col, row);
+          } else if (key === 'ArrowRight') {
             event.preventDefault();
-            const entry = items[focus.row];
-            if (!entry) return;
-            if (entry.isDir) selectColumnEntry(focus.col, focus.row);
-            else openFile(entry);
+            stepColumn(1);
           } else if (key === 'ArrowLeft') {
             event.preventDefault();
             if (focus.col > 0) {
               const parent = columns[focus.col - 1];
-              focus.col -= 1;
               const row = visible(parent.data.entries).findIndex(e => trimSlash(e.name) === parent.selected);
-              focus.row = Math.max(0, row);
+              focus = {col: focus.col - 1, row: Math.max(0, row)};
               highlight();
               renderPreview();
             } else goUp();
+          } else if (key === 'Enter') {
+            event.preventDefault();
+            const entry = items[focus.row];
+            if (entry && !entry.isDir) openFile(entry);
           }
         }
         function gridColumns() {
