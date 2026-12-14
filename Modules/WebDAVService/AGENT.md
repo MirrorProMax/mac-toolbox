@@ -13,7 +13,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `WebFilePreferences.swift` | 模块私有 UserDefaults 键。**Swift 标识符改名，但落盘键保留 `webdav*`**：`webdavEnabled` / `webdavPort` / `webdavUsername` / `webdavPassword` / `webdavRootPath`（历史单目录，仅迁移用）/ `webdavSharePaths`（多目录）/ `webdavP12Passphrase` / `webdavAccessToken`（历史令牌键，已停用但保留不删） |
-| `WebDAVCertificate.swift` | 调用 `/usr/bin/openssl` 生成 / 刷新自签证书，导出证书、触发隔空投送、取本机 IPv4 写进 SAN。文件名保留历史命名 |
+| `WebDAVCertificate.swift` | 用 `/usr/bin/openssl` 生成 / 刷新「根证书 + 站点证书」两层链，导出 / 隔空投送根证书，取本机 IPv4 写进站点证书 SAN。文件名保留历史命名 |
 | `WebFileServer.swift` | `NWListener` + TLS 的 HTTPS 服务；Basic Auth；原始目录页 + `/web/` 页面路由 + `/web/api/list/…` 目录 JSON + `/web/api/thumb/…` 缩略图、GET/HEAD、PUT 上传、DELETE（移到废纸篓）、MKCOL、Range 流式读取与 MIME |
 | `WebThumbnail.swift` | 用 QuickLookThumbnailing 生成图片 / 视频 / PDF 的 PNG 缩略图，`NSCache` 按路径 + 修改时间 + 大小缓存；单次最多等 8 秒，失败返回 nil 让前端回退类型图标 |
 | `WebBrowserPage.swift` | `/web/` 网页文件浏览器的页面外壳：内嵌 JSON 的单页，图标 / 列表 / 分栏三种视图 + 面包屑 + 筛选 + 名称/大小/日期排序，三种视图都有缩略图和选中态，方向键导航、Enter 打开、退格返回上级，视频 / 音频 / 图片 / PDF 内联打开；不改动历史目录页 |
@@ -28,7 +28,7 @@
 - 所有路径都要过 `WebFileServer.resolve(_:)`：第一段必须匹配某个共享名，再拼相对路径、解析符号链接后仍必须在目录内，不可放开目录穿越；禁止写入 / 移除共享根目录本身。
 - **删除硬约束（2026-12-14）**：删除一律 `FileManager.trashItem(at:resultingItemURL:)` 移到废纸篓，**严禁用 `removeItem` 永久删除、也不要回退**。接口抛错或原文件仍在都按失败返回 500，绝不退化成直接删除。这是服务端约束，绕过网页直接发 `DELETE` 也只能进废纸篓。前端按钮文案「移到废纸篓」，点击先 `confirm()` 二次确认，取消则不发请求。
 - 下载走 `FileHandle` 分块流式发送，并支持单段 `Range` 续传；不要把整个文件读进内存。
-- P12 口令随机生成后只存本机 UserDefaults；私钥与 P12 只写 Application Support，只导出证书，不入库。
+- P12 口令随机生成后只存本机 UserDefaults；私钥 / CA 私钥 / P12 只写 Application Support，不入库。导出的只有根证书 `cert.pem`；`server.pem` 是站点证书，`identity.p12` 只是本机备份兼容。
 - 依赖 `Network` + `Security` + `QuickLookThumbnailing`，已在根 `build.sh` 声明。
 - **两个地址（2026-12-14）**：`/` 是原始文件入口，历史行为不动，留给其他 App 按路径取文件；`/web/` 是网页文件浏览器，卡片视图 / 面包屑 / 筛选，媒体点开用 `<video>` / `<audio>` / `<img>` / `<iframe>` 内联播放。两者共用同一端口、同一 Basic Auth。`WebFileServer.browserURL` 生成浏览器地址，设置页与菜单分别提供复制入口。
 - `/web` 是保留路径：共享文件夹不要命名为 `web`，否则页面路由会盖住该共享。媒体卡片仍指向原始路径 `/<共享名>/…`，所以浏览器和 Old API 走同一条 GET 通道；`sendFile` 必须按扩展名给正确 `Content-Type`，否则 Safari 会下载而不是播放。Range 读取要严格遵守 `Content-Range` 的 end，别把剩余文件全发完。
@@ -42,7 +42,8 @@
 - 隐藏项（2026-12-14）：浏览器页面的 `visible()` 统一过滤 `.` / `$` 前缀的条目，三种视图与分栏每列都走这一处；服务端 JSON 和老地址 `/` 照常返回，其他 App 按路径取文件不受影响。页面工具条有「显示隐藏项」复选框，状态存 `webhidden`，切换时重置 `focus.row` 再重渲染，避免焦点落到被隐藏的行上。
 - 视频预览与播放尺寸（2026-12-15）：分栏预览列的视频只放 `<video>`，**不要**再叠 `thumbHTML` 或 `poster`（否则多出一张封面图）；预览列加 `.preview` 类 `flex:1 1 320px;max-width:none` 吃掉桌面右侧空白，媒体宽 100% / 高上限 62vh。全屏播放器给 video 显式 `width:100%`（浏览器不会自动放大 intrinsic 尺寸小的视频），桌面高度 `calc(100vh - 96px)`；`@media (max-width:767px)` 下 padding 归零、video 正好 100vw × 100vh，caption 固定到底部，避免手机上看不全。
 - 缩略图（2026-12-14）：`/web/api/thumb/<共享名>/<文件路径>` 输出 PNG，前端三种视图的 `<img>` 都带 `onerror="this.remove()"`，QuickLook 不支持的类型（如 `desktop.ini`）自然回退到 emoji 类型图标。Swift 多行字符串里 JS 的 `\'` 会被吃掉导致语法错误，属性里别用转义单引号。
-- **TLS 身份不能用 `SecPKCS12Import`（2026-12-14）**：那条路拿到的私钥由 securityd 代签，TLS 1.3 握手卡在 `SecKeyCreateSignature → mach_msg`，表现为 TCP 已连上但浏览器一直转圈。现在 `WebDAVCertificate.identity()` 用 openssl 把 PEM 转成 DER，`SecKeyCreateWithData` 生成本地 SecKey + `SecIdentityCreate` 组身份，签名在进程内完成。P12 照常生成，只给导出 / 隔空投送用。诊断手法：`sample <PID> 1` 看是否停在 `ssl_private_key_sign_callback`。
+- **TLS 身份不能用 `SecPKCS12Import`（2026-12-14）**：那条路拿到的私钥由 securityd 代签，TLS 1.3 握手卡在 `SecKeyCreateSignature → mach_msg`，表现为 TCP 已连上但浏览器一直转圈。现在 `WebDAVCertificate.identity()` 用 openssl 把 PEM 转成 DER，`SecKeyCreateWithData` 生成本地 SecKey + `SecIdentityCreate` 组身份，签名在进程内完成。诊断手法：`sample <PID> 1` 看是否停在 `ssl_private_key_sign_callback`。
+- **两层证书（2026-12-15，iOS 打不开的根因）**：旧版一张自签证书同时是根和站点（`CA:TRUE`）。Apple 的 `SecTrustOptionFlags.leafIsCA` 明确表示默认不允许 CA 证书当叶证书，Safari 不开这个开关 → iOS 先报「不安全」，点继续后握手直接断；FE 文件管理器走系统信任库，症状相同。修法是 `regenerate()` 生成 `cert.pem`（根，`CA:TRUE`，3650 天）+ `server.pem`（站点，`CA:FALSE`，397 天，SAN 含当前本机 IP，EKU serverAuth，由根签发）；TLS 身份用 `server.pem` + `key.pem`，握手只发叶证书，客户端凭已信任的根补全链。手机只装 `cert.pem` 并在「证书信任设置」开启完全信任；换证书后旧根必须重装。验证：`openssl verify -CAfile cert.pem server.pem` 通过，`openssl s_client -CAfile cert.pem` 显示 depth=1/0 都 verify return:1。用户添加的 CA 不受 Apple 398 天限制，但站点证书仍按 397 天签发。
 
 ## 已知边界
 

@@ -117,7 +117,7 @@ struct WebFileSettings: View {
                         Button("导出证书…") { WebDAVCertificate.export() }
                         Button("隔空投送") { WebDAVCertificate.airdrop() }
                     }
-                    Text("首次在 iPhone 打开，需安装证书并设为信任")
+                    Text("iPhone 装导出的根证书，并在证书信任设置里开启完全信任")
                         .font(.caption).foregroundStyle(.secondary)
                     if !state.notice.isEmpty {
                         Text(state.notice).font(.caption).foregroundStyle(.green)
