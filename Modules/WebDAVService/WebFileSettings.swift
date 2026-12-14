@@ -30,6 +30,28 @@ struct WebFileSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            GroupBox("账号") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("自己设置，和 Mac 登录密码无关")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text("用户名")
+                        Spacer()
+                        TextField("例如 myfiles", text: $username)
+                            .textFieldStyle(.roundedBorder).frame(width: 220)
+                            .onChange(of: username) { _, _ in if server.running { server.restart() } }
+                    }
+                    HStack {
+                        Text("密码")
+                        Spacer()
+                        SecureField("自设密码", text: $password)
+                            .textFieldStyle(.roundedBorder).frame(width: 220)
+                            .onChange(of: password) { _, _ in if server.running { server.restart() } }
+                    }
+                }
+                .padding(8)
+            }
+
             GroupBox("服务") {
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle("允许浏览器访问共享文件夹", isOn: $enabled)
@@ -62,28 +84,6 @@ struct WebFileSettings: View {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(server.serverURL, forType: .string)
                         }
-                    }
-                }
-                .padding(8)
-            }
-
-            GroupBox("账号") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("自己设置，和 Mac 登录密码无关")
-                        .font(.caption).foregroundStyle(.secondary)
-                    HStack {
-                        Text("用户名")
-                        Spacer()
-                        TextField("例如 myfiles", text: $username)
-                            .textFieldStyle(.roundedBorder).frame(width: 220)
-                            .onChange(of: username) { _, _ in if server.running { server.restart() } }
-                    }
-                    HStack {
-                        Text("密码")
-                        Spacer()
-                        SecureField("自设密码", text: $password)
-                            .textFieldStyle(.roundedBorder).frame(width: 220)
-                            .onChange(of: password) { _, _ in if server.running { server.restart() } }
                     }
                 }
                 .padding(8)
