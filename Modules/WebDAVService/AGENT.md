@@ -14,7 +14,7 @@
 | --- | --- |
 | `WebFilePreferences.swift` | 模块私有 UserDefaults 键。**Swift 标识符改名，但落盘键保留 `webdav*`**：`webdavEnabled` / `webdavPort` / `webdavUsername` / `webdavPassword` / `webdavRootPath`（历史单目录，仅迁移用）/ `webdavSharePaths`（多目录）/ `webdavP12Passphrase` / `webdavAccessToken`（历史令牌键，已停用但保留不删） |
 | `WebDAVCertificate.swift` | 调用 `/usr/bin/openssl` 生成 / 刷新自签证书，导出证书、触发隔空投送、取本机 IPv4 写进 SAN。文件名保留历史命名 |
-| `WebFileServer.swift` | `NWListener` + TLS 的 HTTPS 服务；Basic Auth；根页列共享文件夹、点进去浏览、GET/HEAD、PUT 上传、DELETE、MKCOL |
+| `WebFileServer.swift` | `NWListener` + TLS 的 HTTPS 服务；Basic Auth；根页列共享文件夹、点进去浏览、GET/HEAD、PUT 上传、DELETE（移到废纸篓）、MKCOL |
 | `WebFileSettings.swift` | 设置面板；可添加 / 移除多个共享目录；本地状态用 `ObservableObject`，命令行 swiftc 下不能用 `@State` |
 | `WebFileModule.swift` | 模块类、菜单项（开关 + 复制 Safari 地址）、生命周期 |
 
@@ -23,7 +23,8 @@
 - 账号密码是用户手动配置，**不接 OpenDirectory、不用 Mac 登录密码**。
 - **2026-12-14 起不再有 URL 令牌**：访问地址就是 `https://IP:端口/`。安全 = HTTPS 自签证书 + Basic Auth 账号密码。历史 `webdavAccessToken` 键停用但保留（键名不动，禁止复用为其他用途，否则会读到旧值）。别把端口映射到公网；密码强度是最后一道门。
 - 共享目录：`WebFilePreferences.sharePaths` 存数组，旧 `webdavRootPath` 只在新键无值时迁移一次；`shares` 用目录名当网址第一段，重名加 `-2`/`-3`。根页 `/` 列共享名（`shareName == nil`），无共享名时只用于展示，不做文件操作。
-- 所有路径都要过 `WebFileServer.resolve(_:)`：第一段必须匹配某个共享名，再拼相对路径、解析符号链接后仍必须在目录内，不可放开目录穿越；禁止写入 / 删除共享根目录本身。
+- 所有路径都要过 `WebFileServer.resolve(_:)`：第一段必须匹配某个共享名，再拼相对路径、解析符号链接后仍必须在目录内，不可放开目录穿越；禁止写入 / 移除共享根目录本身。
+- **删除硬约束（2026-12-14）**：删除一律 `FileManager.trashItem(at:resultingItemURL:)` 移到废纸篓，**严禁用 `removeItem` 永久删除、也不要回退**。接口抛错或原文件仍在都按失败返回 500，绝不退化成直接删除。这是服务端约束，绕过网页直接发 `DELETE` 也只能进废纸篓。前端按钮文案「移到废纸篓」，点击先 `confirm()` 二次确认，取消则不发请求。
 - 下载走 `FileHandle` 分块流式发送，并支持单段 `Range` 续传；不要把整个文件读进内存。
 - P12 口令随机生成后只存本机 UserDefaults；私钥与 P12 只写 Application Support，只导出证书，不入库。
 - 依赖 `Network` + `Security`，已在根 `build.sh` 声明。

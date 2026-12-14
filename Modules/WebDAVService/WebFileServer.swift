@@ -235,17 +235,25 @@ final class WebFileServer: ObservableObject {
         }
     }
 
+    /// 删除一律移到废纸篓，永不永久删除。这是服务端硬约束，不依赖前端确认。
     private func delete(_ request: HTTPRequest) -> HTTPResponse {
         guard let resolved = resolve(request.path), resolved.shareName != nil && !resolved.relative.isEmpty,
               FileManager.default.fileExists(atPath: resolved.target.path) else {
             return HTTPResponse(status: 404, reason: "Not Found")
         }
+        var resulting: NSURL?
         do {
-            try FileManager.default.removeItem(at: resolved.target)
-            return HTTPResponse(status: 204, reason: "No Content")
+            try FileManager.default.trashItem(at: resolved.target, resultingItemURL: &resulting)
         } catch {
-            return HTTPResponse(status: 500, reason: "Internal Server Error")
+            return HTTPResponse(status: 500, reason: "Internal Server Error",
+                                body: Data("无法移到废纸篓，稍后再试".utf8))
         }
+        // 保险：接口没抛错但原文件还在，按失败处理，绝不回退到永久删除。
+        if FileManager.default.fileExists(atPath: resolved.target.path) {
+            return HTTPResponse(status: 500, reason: "Internal Server Error",
+                                body: Data("无法移到废纸篓，稍后再试".utf8))
+        }
+        return HTTPResponse(status: 204, reason: "No Content")
     }
 
     /// GET 文件走分块流式发送，不把整个文件读进内存；支持单段 Range 用于续传。
@@ -354,7 +362,7 @@ final class WebFileServer: ObservableObject {
             let display = escapeHTML(name) + (isDir ? "/" : "")
             let size = isDir ? "—" : byteCount((try? entry.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-            rows.append("<tr><td><a href=\"\(href)\">\(display)</a></td><td>\(size)</td><td>\(dateText(modified)) <button class=\"del\" data-name=\"\(escapeHTML(name))\">删除</button></td></tr>")
+            rows.append("<tr><td><a href=\"\(href)\">\(display)</a></td><td>\(size)</td><td>\(dateText(modified)) <button class=\"del\" data-name=\"\(escapeHTML(name))\">移到废纸篓</button></td></tr>")
         }
         if rows.count == 1 {
             rows.append("<tr><td colspan=\"3\">空文件夹</td></tr>")
@@ -403,10 +411,13 @@ final class WebFileServer: ObservableObject {
           const r = await fetch(urlFor(name, true), {method:'MKCOL'});
           if (!r.ok) throw new Error(name + ' 创建失败，换个名字再试');
         });
-        document.querySelectorAll('.del').forEach(b => b.onclick = () => run(async () => {
-          const r = await fetch(urlFor(b.dataset.name, false), {method:'DELETE'});
-          if (!r.ok) throw new Error(b.dataset.name + ' 删除失败，稍后再试');
-        }));
+        document.querySelectorAll('.del').forEach(b => b.onclick = () => {
+          if (!confirm('将「' + b.dataset.name + '」移到废纸篓？')) return;
+          run(async () => {
+            const r = await fetch(urlFor(b.dataset.name, false), {method:'DELETE'});
+            if (!r.ok) throw new Error(b.dataset.name + ' 移入废纸篓失败，稍后再试');
+          });
+        });
         </script></body></html>
         """
     }
