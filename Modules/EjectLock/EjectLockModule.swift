@@ -95,16 +95,6 @@ private struct EjectLockSettings: View {
                 }.padding(8)
             }
 
-            GroupBox("快捷操作") {
-                HStack(spacing: 10) {
-                    if mode == Preferences.ejectActionLaunchApp {
-                        Button("立即打开应用") { EjectKeyLock.launchApp() }
-                    } else {
-                        Button("立即锁屏") { _ = EjectKeyLock.lockScreen() }
-                    }
-                }.padding(8)
-            }
-
             Spacer()
         }
     }

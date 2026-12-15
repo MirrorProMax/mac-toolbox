@@ -22,7 +22,6 @@
 | 推出键动作 | 长按锁定 / 单击打开应用 | `ejectActionModeKey` / `0`（长按锁屏） | 0 = `ejectActionLock`，1 = `ejectActionLaunchApp`；默认沿用旧行为，老用户升级后不会被突然改成打开应用 |
 | 推出键动作 | 应用路径 | `ejectLaunchAppPathKey` / `/System/Applications/Siri.app` | 「选择应用…」用 NSOpenPanel，`allowedContentTypes = [.application]`；路径失效时运行时回退到 Siri |
 | 推出键动作 | 时长阈值 | `ejectLockHoldKey` / `500`ms | `integerFormatter(200...10000)`；两种模式共用，长按模式是锁屏触发时长，单击模式是「短按」上限 |
-| 快捷操作 | 立即锁屏 / 立即打开应用 | — | 按当前动作调 `EjectKeyLock.lockScreen()` 或 `launchApp()` |
 
 > 注：2026-12-02 删除了「锁屏方式」分组与菜单行——内部实现细节（login.framework / 回退）对用户无意义。`lockMethod` 只留在代码内部。
 
