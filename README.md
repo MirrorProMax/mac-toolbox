@@ -29,7 +29,7 @@ Modules/              功能模块，每个目录自带 manifest.json
   MacExitLock/         #03 退出锁
   PDFWidthAligner/     #04 PDF 宽度对齐
   SafariImageSaver/    #05 Safari 图片保存
-  EjectLock/           #06 推出键锁屏
+  EjectLock/           #06 推出键自定义
   SystemMonitor/       #07 系统监控（#07-1 CPU / #07-2 GPU / #07-3 内存压力 / #07-4 芯片温度，四个独立 helper App 图标）
 ```
 
@@ -73,7 +73,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 | #03 | 退出锁 | `Modules/MacExitLock` |
 | #04 | PDF 宽度对齐 | `Modules/PDFWidthAligner` |
 | #05 | Safari 图片保存 | `Modules/SafariImageSaver` |
-| #06 | 推出键锁屏 | `Modules/EjectLock` |
+| #06 | 推出键自定义 | `Modules/EjectLock` |
 | #07 | 系统监控 | `Modules/SystemMonitor` |
 
 **子功能编号**：模块内并列的独立功能用 `#主-子` 标注。编号用于源码 / 文档 / 沟通，并在设置面板里以带编号的标签页或 GroupBox 呈现；不影响 `code` / 排序 / 偏好键。当前：
@@ -105,7 +105,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 **#02 只管非 Apple 的外接显示器**：内建屏、iPad Sidecar（随航 / 连续互通）、Apple 外接屏（Studio Display 等）由 macOS 原生接管——判定集中在 `DisplayDevice.isManagedByToolbox`（外接 + EDID 厂商号 ≠ `0x0610`）。光标落在这些屏上时按键直接放行给系统（系统自己调亮度、自己出 OSD），家庭 App 也伸不进去；CoreDisplay 软件调光后端已随这条边界一起删除。
 
-#06 推出键锁屏：长按罗技 K380 等外接键盘的推出 / Eject 键（默认 1 秒）即锁屏，时长可在设置里调整（200~10000 毫秒），按住不放只锁一次、短按不锁。自带独立 HID 监听，`--modules 06` 单独打包即可使用。锁屏优先调用 `login.framework` 的 `SACLockScreenImmediate`（动态查找，缺失回退 ⌘⌃Q，回退需辅助功能）。
+#06 推出键自定义：外接键盘（如罗技 K380）的推出 / Eject 键可配两种互斥动作——**长按锁定**（默认 500 毫秒）或**单击打开应用**（默认 Siri.app，可在设置里选）。两种模式共用 200~10000 毫秒的时长阈值：锁屏模式下是触发时长，单击模式下是「短按」上限，按到阈值再松手不触发；按住不放只判定一次。自带独立 HID 监听，`--modules 06` 单独打包即可使用。锁屏优先调用 `login.framework` 的 `SACLockScreenImmediate`（动态查找，缺失回退 ⌘⌃Q，回退需辅助功能）。
 
 **#07 系统监控**：菜单栏四个圆环分别显示 CPU 占用率、GPU 占用率、内存压力和芯片温度，默认全开、各有独立开关；设置里四个选项卡对应 #07-1~#07-4，点图标直接打开对应页。四个图标是四个独立 helper App（bundle ID `com.example.mactoolbox.status.{cpu|gpu|ram|temp}`），放在主 App 的 `Contents/Library/LoginItems/`，由主 App 用 `Process` 拉起；开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`（本机自签名下 App Group 不生效）。圆环只在采样值变化超过阈值时锁定目标、做 0.5 秒短动画（10fps × 5 帧，静止时零重绘），四项每 5 秒轮询一次，GPU 取最近 3 次平均（约 15 秒，次数可在设置页改成 1–10 次），温度在后台队列采样；温度图标为双环——上层彩色平均温、底层中性色最高温。左键圆环看排行（CPU / 内存 / 能耗影响，每 5 秒刷新），GPU 看 2.5 分钟趋势；点外部自动关；右键进 #07 设置。详细约定见 `Modules/SystemMonitor/AGENT.md`。
 
@@ -162,7 +162,7 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 
 ## 权限与隐私
 
-- 需要辅助功能权限：#01-1 自适应居中、#01-2 复位、#02-1 亮度控制（亮度键）、#02-2 音量控制（音量键）、#03 退出锁（拦截 ⌘Q）。#06 推出键锁屏的监听不需要辅助功能；仅当系统锁屏 API 不可用、回退到 ⌘⌃Q 时才需要。
+- 需要辅助功能权限：#01-1 自适应居中、#01-2 复位、#02-1 亮度控制（亮度键）、#02-2 音量控制（音量键）、#03 退出锁（拦截 ⌘Q）。#06 推出键自定义的监听不需要辅助功能；仅当系统锁屏 API 不可用、回退到 ⌘⌃Q 时才需要。
 - #05 Safari 扩展已内嵌在工具箱里，需在 Safari 设置中启用一次（首次勾「允许未签名扩展」）；#04 PDF 宽度对齐用原生 PDFKit 实现，已编译进 App，**无需 Python / PyMuPDF 等任何外部依赖**。
 - 除 #02-3 会连接局域网内用户自配的 MQTT broker 外，其余模块默认不联网、不上传数据；偏好只存本机 `UserDefaults` 与共享 plist。各模块隐私说明见其 README。
 

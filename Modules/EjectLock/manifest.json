@@ -1,8 +1,8 @@
 {
   "code": "06",
-  "name": "推出键锁屏",
+  "name": "推出键自定义",
   "symbol": "lock.circle",
-  "summary": "长按外接键盘（如 K380）的推出键锁屏，时长默认 1 秒。",
+  "summary": "推出键可设为长按锁屏，或单击打开应用（默认 Siri）。",
   "kind": "feature",
   "sources": [
     "EjectKeyLock.swift",

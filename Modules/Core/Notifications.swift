@@ -13,7 +13,7 @@ extension Notification.Name {
     static let toolboxBrightnessDidChange = Notification.Name("ToolboxBrightnessDidChange")
     /// 音量控制（#02-2）开关变化：媒体运行时据此即时启停音量键。
     static let toolboxVolumeDidChange = Notification.Name("ToolboxVolumeDidChange")
-    /// 推出键锁屏（#06）开关变化：监听器据此即时启停推出键长按检测。
+    /// 推出键自定义（#06）开关变化：监听器据此即时启停推出键检测。
     static let toolboxEjectLockDidChange = Notification.Name("ToolboxEjectLockDidChange")
 
     /// 接入 Home Assistant（#02-3）配置变化（总开关 / broker / 目标显示器 / 阻止睡眠）：

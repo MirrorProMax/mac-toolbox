@@ -30,10 +30,15 @@ enum Preferences {
     static let volumeEnabledKey = "volumeEnabled"
     /// 音量 OSD（#02-2）：调节音量时在目标显示器上短暂显示百分比浮层，默认开启。
     static let volumeOSDEnabledKey = "volumeOSDEnabled"
-    /// 推出键锁屏（#06）开关：决定是否监听 K380 等外接键盘的推出键长按。
+    /// 推出键自定义（#06）开关：决定是否监听 K380 等外接键盘的推出键。
     static let ejectLockEnabledKey = "ejectLockEnabled"
-    /// 推出键长按锁屏的时长（毫秒，默认 1000，范围 200~10000）。
+    /// 推出键时长阈值（毫秒，默认 500，范围 200~10000）：长按锁屏的触发时长，
+    /// 单击打开 App 模式下用它区分「短按」与「长按」，两种模式共用这一阈值。
     static let ejectLockHoldKey = "ejectLockHoldMs"
+    /// 推出键动作：0 = 长按锁屏，1 = 单击打开应用。新增键，不影响旧设置。
+    static let ejectActionModeKey = "ejectActionMode"
+    /// 单击要打开的应用路径。新增键，默认 Siri。
+    static let ejectLaunchAppPathKey = "ejectLaunchAppPath"
     // MARK: 系统监控（#07）：四个菜单栏圆环图标各自独立开关，默认全开。
     /// #07-1 CPU 占用率图标。
     static let systemMonitorCPUKey = "systemMonitorCPU"
@@ -202,11 +207,16 @@ enum Preferences {
     /// 亮度控制默认开启；音量控制默认开启。独立按键，互不影响。
     static let brightnessEnabledDefault = true
     static let volumeEnabledDefault = true
-    /// 推出键锁屏默认开启，长按时长默认 1000 毫秒（1 秒）。
+    /// 推出键默认开启，时长阈值默认 500 毫秒。
     static let ejectLockEnabledDefault = true
     static let ejectLockHoldDefault = 500
     static let ejectLockHoldMin = 200
     static let ejectLockHoldMax = 10000
+    /// 动作模式默认沿用原有行为（长按锁屏）；单击打开的应用默认 Siri。
+    static let ejectActionLock = 0
+    static let ejectActionLaunchApp = 1
+    static let ejectActionModeDefault = ejectActionLock
+    static let ejectLaunchAppPathDefault = "/System/Applications/Siri.app"
 
     /// 亮度控制开关（默认开启）。
     static var brightnessEnabled: Bool {
@@ -304,7 +314,7 @@ enum Preferences {
         return min(50, max(1, v))
     }
 
-    /// 推出键锁屏开关（默认开启；键未写入时按默认值处理）。
+    /// 推出键监听开关（默认开启；键未写入时按默认值处理）。
     static var ejectLockEnabled: Bool {
         guard UserDefaults.standard.object(forKey: ejectLockEnabledKey) != nil else {
             return ejectLockEnabledDefault
@@ -312,13 +322,28 @@ enum Preferences {
         return UserDefaults.standard.bool(forKey: ejectLockEnabledKey)
     }
 
-    /// 推出键长按锁屏时长（毫秒）。未写入取默认 1000，非法值收敛到 200~10000。
+    /// 推出键时长阈值（毫秒）。未写入取默认 500，非法值收敛到 200~10000。
     static var ejectLockHoldMs: Int {
         guard UserDefaults.standard.object(forKey: ejectLockHoldKey) != nil else {
             return ejectLockHoldDefault
         }
         let v = UserDefaults.standard.integer(forKey: ejectLockHoldKey)
         return min(ejectLockHoldMax, max(ejectLockHoldMin, v))
+    }
+
+    /// 推出键动作模式。未写入按长按锁屏，非法值同样回落默认。
+    static var ejectActionMode: Int {
+        guard UserDefaults.standard.object(forKey: ejectActionModeKey) != nil else {
+            return ejectActionModeDefault
+        }
+        let v = UserDefaults.standard.integer(forKey: ejectActionModeKey)
+        return v == ejectActionLaunchApp ? v : ejectActionLock
+    }
+
+    /// 单击要打开的应用路径。空串视为未设置，回落默认 Siri。
+    static var ejectLaunchAppPath: String {
+        let value = UserDefaults.standard.string(forKey: ejectLaunchAppPathKey) ?? ""
+        return value.isEmpty ? ejectLaunchAppPathDefault : value
     }
 
     static func setEjectLockEnabled(_ enabled: Bool) {
