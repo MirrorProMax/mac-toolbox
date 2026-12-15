@@ -119,7 +119,7 @@ struct ToolboxSettingsView: View {
                                            symbol: String,
                                            @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
                 Text(code)
                     .font(.system(size: 40, weight: .bold, design: .rounded))
                     .foregroundStyle(Color.accentColor)
