@@ -33,8 +33,6 @@ struct WebFileSettings: View {
             VStack(alignment: .leading, spacing: 14) {
             GroupBox("账号") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("自己设置，和 Mac 登录密码无关")
-                        .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Text("用户名")
                         Spacer()
@@ -66,7 +64,7 @@ struct WebFileSettings: View {
                             .foregroundStyle(server.running ? .green : .secondary)
                     }
                     NumberRow("端口", value: $port, formatter: portFormatter, unit: "",
-                              help: "默认 49160，被占用时换一个")
+                              help: "")
                         .onChange(of: port) { _, _ in
                             if server.running { server.restart() }
                         }
@@ -120,11 +118,7 @@ struct WebFileSettings: View {
                     }
                     HStack {
                         Button("添加到 Mac") { installCertificateOnMac() }
-                        Text("装到本机钥匙串，弹出授权时点允许")
-                            .font(.caption).foregroundStyle(.secondary)
                     }
-                    Text("iPhone 装导出的根证书，并在证书信任设置里开启完全信任")
-                        .font(.caption).foregroundStyle(.secondary)
                     if !state.notice.isEmpty {
                         Text(state.notice).font(.caption).foregroundStyle(.green)
                     }

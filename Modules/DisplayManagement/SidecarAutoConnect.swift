@@ -186,7 +186,6 @@ struct SidecarAutoConnectSettings: View {
                 .onChange(of: enabled) { _, value in
                     Preferences.setSidecarAutoConnectEnabled(value)
                 }
-                .help("解锁或唤醒 Mac 后，如果没有外接显示器，自动把附近可用的 iPad 连成 Sidecar 扩展屏。")
 
             Text("当前状态：\(SidecarAutoConnect.isConnected ? "已连接 Sidecar" : "未连接")")
                 .font(.caption).foregroundStyle(.secondary)

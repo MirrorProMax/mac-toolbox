@@ -88,7 +88,6 @@ private struct ExitLockSettings: View {
                     get: { state.enabled },
                     set: { state.setEnabled($0) }
                 ))
-                .help("关闭后按 ⌘Q 立即退出。")
             }
 
             Section("确认方式") {
@@ -100,7 +99,6 @@ private struct ExitLockSettings: View {
                         Text(String(format: "%.2f 秒", value)).tag(value)
                     }
                 }
-                .help("按住 ⌘Q 达到此时长才退出。")
             }
 
             Section {
@@ -119,7 +117,6 @@ private struct ExitLockSettings: View {
                             Image(systemName: "minus.circle")
                         }
                         .buttonStyle(.borderless)
-                        .help("移除后恢复保护")
                     }
                 }
                 HStack(spacing: 10) {
@@ -129,7 +126,6 @@ private struct ExitLockSettings: View {
             } header: {
                 Text("例外 App")
             } footer: {
-                Text("这些 App 在前台时不拦截 ⌘Q。")
             }
 
             Section("诊断") {

@@ -42,11 +42,8 @@ private struct PDFSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("把 PDF 或文件夹拖到工具箱图标上，输出到原文件同目录，命名为「原名_对齐宽度.pdf」。同名文件会跳过。")
-                .foregroundStyle(.secondary)
             GroupBox("接收区域") {
                 Toggle("拖动文件时自动显示", isOn: $autoShow)
-                    .help("开始拖动文件时在工具箱图标下方展开接收区域，菜单 #04 可切换。")
                     .padding(8)
             }
             Spacer()

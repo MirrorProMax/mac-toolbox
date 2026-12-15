@@ -131,7 +131,6 @@ struct HADisplaySettings: View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("启用接入 Home Assistant", isOn: $enabled)
                 .onChange(of: enabled) { _, _ in Preferences.notifyHAConfigChanged() }
-                .help("连接 Home Assistant 后，家庭 App 可调亮度、音量并控制息屏。亮度联动所有显示器。")
 
             if enabled {
                 GroupBox("MQTT Broker") {
@@ -145,13 +144,9 @@ struct HADisplaySettings: View {
                         HStack {
                             Text("端口").frame(width: 70, alignment: .leading)
                             NumberRow("", value: $port, formatter: portFormatter,
-                                      unit: "", help: "默认 1883。",
+                                      unit: "", help: "",
                                       fieldWidth: 80)
                                 .onChange(of: port) { _, _ in Preferences.notifyHAConfigChanged() }
-                        }
-                        if port == 8123 {
-                            Text("8123 是 Home Assistant 网页端口，MQTT 端口一般是 1883。")
-                                .font(.caption).foregroundStyle(.orange)
                         }
                         HStack {
                             Text("用户名").frame(width: 70, alignment: .leading)
@@ -170,15 +165,12 @@ struct HADisplaySettings: View {
 
                 GroupBox("亮度映射") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("勾选的显示器跟随家庭 App 亮度。最低/最高 = 家庭滑条 0/100 对应的显示器亮度，中间等比线性。最低可为负，负值段直接落 0，如 -10 时家庭 0~9 都输出 0。")
-                            .font(.caption).foregroundStyle(.secondary)
                         ForEach(state.rows, id: \.stableKey) { row in
                             HStack(spacing: 8) {
                                 Toggle("", isOn: Binding(
                                     get: { state.follows[row.stableKey] ?? true },
                                     set: { state.setFollow($0, for: row.stableKey) }))
                                     .labelsHidden()
-                                    .help("勾选后跟随家庭 App 亮度联动。")
                                 Text(row.online ? "\(row.name)（\(row.stableKey)）"
                                                 : "\(row.name)（不在线）")
                                     .lineLimit(1)
@@ -190,7 +182,7 @@ struct HADisplaySettings: View {
                                     set: { state.setMin($0, for: row.stableKey) }),
                                           formatter: minLevelFormatter,
                                           unit: "%",
-                                          help: "家庭滑条 0 时的亮度，可为负（负值段直接落 0）。iPad 扩展屏建议 20 起。",
+                                          help: "",
                                           fieldWidth: 55)
                                     .disabled(!(state.follows[row.stableKey] ?? true))
                                     .opacity((state.follows[row.stableKey] ?? true) ? 1 : 0.4)
@@ -199,7 +191,7 @@ struct HADisplaySettings: View {
                                     set: { state.setMax($0, for: row.stableKey) }),
                                           formatter: levelFormatter,
                                           unit: "%",
-                                          help: "家庭滑条 100 时的亮度。不想太亮就设低一些，如 80。",
+                                          help: "",
                                           fieldWidth: 55)
                                     .disabled(!(state.follows[row.stableKey] ?? true))
                                     .opacity((state.follows[row.stableKey] ?? true) ? 1 : 0.4)
@@ -220,13 +212,9 @@ struct HADisplaySettings: View {
                                 get: { state.deviceName },
                                 set: { state.setDeviceName($0) }))
                                 .textFieldStyle(.roundedBorder)
-                                .help("出现在 Home Assistant / 家庭 App 里的设备名，改完即生效。")
                         }
                         Toggle("阻止 Mac 睡眠", isOn: $keepAwake)
                             .onChange(of: keepAwake) { _, _ in Preferences.notifyHAConfigChanged() }
-                            .help("息屏期间保持 Mac 唤醒，否则无法远程唤醒。")
-                        Text("HA 侧安装 Mosquitto broker 并添加上面的账号，再用「HomeKit Bridge」集成勾选 light / switch 域，扫码加入家庭 App。")
-                            .font(.caption).foregroundStyle(.secondary)
                     }.padding(8)
                 }
             }

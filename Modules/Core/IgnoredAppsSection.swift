@@ -34,7 +34,6 @@ struct IgnoredAppsSection: View {
                 HStack(spacing: 8) {
                     Text(item.name)
                         .lineLimit(1).truncationMode(.tail)
-                        .help(item.bundleID)
                     Spacer(minLength: 12)
                     Button {
                         store.remove(feature, for: item.bundleID)
@@ -42,7 +41,6 @@ struct IgnoredAppsSection: View {
                         Image(systemName: "minus.circle")
                     }
                     .buttonStyle(.borderless)
-                    .help("移除后恢复对该 App 生效")
                 }
             }
         }
@@ -60,7 +58,6 @@ struct IgnoredAppsSection: View {
         } label: {
             Label("添加例外 App", systemImage: "plus")
         }
-        .help("添加后该功能不再作用于该 App")
     }
 
     private func addFromFile() {

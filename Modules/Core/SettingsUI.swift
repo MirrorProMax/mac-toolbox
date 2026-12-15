@@ -36,12 +36,12 @@ struct NumberRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(title).help(help)
+            Text(title)
             Spacer(minLength: 12)
             TextField("", value: $value, formatter: formatter)
                 .textFieldStyle(.roundedBorder).frame(width: fieldWidth)
-                .multilineTextAlignment(.trailing).help(help)
-            Text(unit).help(help)
+                .multilineTextAlignment(.trailing)
+            Text(unit)
         }
     }
 }

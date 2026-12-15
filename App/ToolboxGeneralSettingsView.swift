@@ -13,7 +13,6 @@ struct ToolboxGeneralSettingsView: View {
                     get: { LoginItemManager.isEnabled },
                     set: { LoginItemManager.setLaunchAtLogin($0) }
                 ))
-                .help("登录 Mac 时自动打开工具箱。")
             }
 
             // 辅助功能是应用级授权（所有模块共用一次 TCC 授权），统一在这里展示，
@@ -27,7 +26,7 @@ struct ToolboxGeneralSettingsView: View {
                           value: $dropZoneHoverHideMs,
                           formatter: integerFormatter(min: 0, max: 600000),
                           unit: "ms",
-                          help: "拖动文件悬停在投放区上超过该时长后自动关闭投放区（毫秒），设为 0 表示不自动关闭。")
+                          help: "")
                     .onChange(of: dropZoneHoverHideMs) { _, value in
                         UserDefaults.standard.set(
                             min(max(value, 0), 600000),

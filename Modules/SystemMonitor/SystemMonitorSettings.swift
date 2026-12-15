@@ -89,7 +89,7 @@ private struct GPUMonitorSettings: View {
                 }
             ), formatter: integerFormatter(min: StatusBridge.gpuAverageMin,
                                            max: StatusBridge.gpuAverageMax),
-               unit: "次", help: "按最近几次采样的平均值显示", fieldWidth: 44)
+               unit: "次", help: "", fieldWidth: 44)
         }
         .formStyle(.grouped)
     }

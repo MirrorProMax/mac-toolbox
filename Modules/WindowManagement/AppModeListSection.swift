@@ -90,7 +90,6 @@ private struct AppModeRow: View {
             Image(nsImage: icon).resizable().frame(width: 16, height: 16)
             Text(displayName)
                 .lineLimit(1).truncationMode(.tail)
-                .help(bundleID)
             Spacer(minLength: 12)
             Picker("", selection: record) {
                 Text("忽略").tag(AppModeRecord.ignored)
@@ -106,7 +105,6 @@ private struct AppModeRow: View {
                 Image(systemName: "minus.circle")
             }
             .buttonStyle(.borderless)
-            .help("删除记录后回落为默认宽模式")
         }
     }
 }
@@ -143,7 +141,6 @@ private struct AppModeAddMenu: View {
         } label: {
             Label("添加 App（默认宽模式）", systemImage: "plus")
         }
-        .help("手动补一条记录；要忽略某个 App 就在行内切「忽略」。一般不需要，复位按钮会自动记忆")
     }
 
     private func add(bundleID: String) {

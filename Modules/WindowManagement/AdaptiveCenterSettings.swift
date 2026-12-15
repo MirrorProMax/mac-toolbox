@@ -28,7 +28,6 @@ struct AdaptiveCenterSettings: View {
                         NotificationCenter.default.post(name: .toolboxAdaptiveCenterDidChange, object: nil)
                     }
                 ))
-                .help("切换窗口或跨屏时自动居中。")
             }
 
             if !permission.trusted {
@@ -44,31 +43,28 @@ struct AdaptiveCenterSettings: View {
             if adaptiveCenter {
                 Section("居中动画") {
                     Toggle("启用居中动画", isOn: $centerAnimation)
-                        .help("切换窗口 / 跨屏 / 磁吸居中时平滑滑到中心。关闭后直接瞬移到位。")
                     if centerAnimation {
                         NumberRow("每帧步长", value: $stepPt, formatter: stepFormatter,
                                   unit: "pt",
-                                  help: "每帧移动多少点，默认 100；0 = 直接到位。")
+                                  help: "")
                     }
                 }
                 Section("磁吸与反馈") {
                     NumberRow("磁吸范围", value: $snapRatioPercent, formatter: ratioFormatter,
-                              unit: "%", help: "占屏幕宽或高的比例，1~20。", fieldWidth: 60)
+                              unit: "%", help: "", fieldWidth: 60)
                     Picker("震动强度", selection: $hapticStrengthRaw) {
                         Text("轻").tag(0); Text("中").tag(1); Text("强").tag(2)
                     }.pickerStyle(.segmented)
                     Button("测试震动") {
                         AdaptiveCenterManager.shared.testHaptic()
                     }
-                    Text("需要 Force Touch 触控板，且手指接触触控板时才有震动。")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
 
             Section {
                 NumberRow("忽略自适应居中的窗口面积", value: $ignoreArea,
                           formatter: areaFormatter, unit: "pt²",
-                          help: "小于此面积的窗口不居中。0 = 不限制。" + settingsUnitNote)
+                          help: "")
                 IgnoredAppsSection(feature: .adaptiveCenter)
             } header: {
                 Text("例外")

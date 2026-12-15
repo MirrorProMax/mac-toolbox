@@ -242,9 +242,7 @@ private struct DropCollectorView: View {
                 }
                 .buttonStyle(.plain)
                 .offset(x: 1, y: 1)
-                .help("关闭投放区")
             }
-            .help("把文件拖到这里")
             .onDrop(of: [.fileURL], isTargeted: $state.isTargeted) { providers in
                 loadURLs(providers) { urls in state.add(urls) }
                 return true
@@ -262,7 +260,7 @@ private struct DropCollectorView: View {
                 Spacer()
                 Button { onCancel() } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }.buttonStyle(.plain).help("关闭并清空")
+                }.buttonStyle(.plain)
             }
 
             ScrollView {

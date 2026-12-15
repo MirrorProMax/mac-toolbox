@@ -128,9 +128,6 @@ struct ToolboxSettingsView: View {
                         Image(systemName: symbol).foregroundStyle(.secondary)
                         Text(title).font(.title2.bold())
                     }
-                    if !summary.isEmpty {
-                        Text(summary).font(.callout).foregroundStyle(.secondary)
-                    }
                 }
             }
             Divider()
@@ -160,7 +157,6 @@ private struct BrowserExtensionPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(spec.detail).foregroundStyle(.secondary)
 
             GroupBox("启用") {
                 VStack(alignment: .leading, spacing: 6) {
