@@ -28,7 +28,7 @@ struct IgnoredAppsSection: View {
     var body: some View {
         if visibleApps.isEmpty {
             Text("没有例外 App")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
         } else {
             ForEach(visibleApps) { item in
                 HStack(spacing: 8) {

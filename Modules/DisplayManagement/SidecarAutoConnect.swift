@@ -188,9 +188,9 @@ struct SidecarAutoConnectSettings: View {
                 }
 
             Text("当前状态：\(SidecarAutoConnect.isConnected ? "已连接 Sidecar" : "未连接")")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
             Text("附近设备：\(SidecarAutoConnect.sidecarTargets().compactMap { SidecarAutoConnect.stringProp($0, "name") }.joined(separator: "、").isEmpty ? "无" : SidecarAutoConnect.sidecarTargets().compactMap { SidecarAutoConnect.stringProp($0, "name") }.joined(separator: "、"))")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
 
             Spacer()
         }

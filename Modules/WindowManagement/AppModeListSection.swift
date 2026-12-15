@@ -14,7 +14,7 @@ struct AppModeListSection: View {
     var body: some View {
         if model.entries.isEmpty {
             Text("没有已记录模式的 App")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
         } else {
             ForEach(model.entries, id: \.bundleID) { entry in
                 AppModeRow(bundleID: entry.bundleID)

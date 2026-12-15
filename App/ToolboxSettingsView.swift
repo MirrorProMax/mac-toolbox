@@ -33,6 +33,9 @@ struct ToolboxSettingsView: View {
             featureList.frame(minWidth: 210, idealWidth: 230, maxWidth: 260)
             detail.frame(minWidth: 480, idealWidth: 560)
         }
+        // 设置窗口统一 SF Mono：SF Mono 无中文字形，中文自动回退到系统默认中文字体，
+        // 非中文（数字/字母/路径/符号）即等宽。子节点显式设字体的地方同样用 monospaced design。
+        .font(.system(.body, design: .monospaced))
         .onAppear {
             if selection.selectedCode != appEntryCode,
                !modules.contains(where: { $0.code == selection.selectedCode }) {
@@ -123,13 +126,13 @@ struct ToolboxSettingsView: View {
             // 让视觉重心真正落在一条线上——不混用基线对齐、不靠大数字抢焦点。
             HStack(alignment: .center, spacing: 10) {
                 Text(code)
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .font(.system(size: 26, weight: .bold, design: .monospaced))
                     .foregroundStyle(Color.accentColor)
                 Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.secondary)
                 Text(title)
-                    .font(.title2.bold())
+                    .font(.system(.title2, design: .monospaced).bold())
             }
             Divider()
             content()

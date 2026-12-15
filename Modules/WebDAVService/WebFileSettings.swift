@@ -109,7 +109,7 @@ struct WebFileSettings: View {
             GroupBox("证书") {
                 VStack(alignment: .leading, spacing: settingsCardInset) {
                     Text(state.certSummary)
-                        .font(.caption)
+                        .font(.system(.caption, design: .monospaced))
                         .textSelection(.enabled)
                     HStack {
                         Button("刷新证书") { refreshCertificate() }
@@ -120,7 +120,7 @@ struct WebFileSettings: View {
                         Button("添加到 Mac") { installCertificateOnMac() }
                     }
                     if !state.notice.isEmpty {
-                        Text(state.notice).font(.caption).foregroundStyle(.green)
+                        Text(state.notice).font(.system(.caption, design: .monospaced)).foregroundStyle(.green)
                     }
                 }
                 .padding(settingsCardInset)
@@ -137,7 +137,7 @@ struct WebFileSettings: View {
     @ViewBuilder
     private func addressRow(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
             HStack {
                 Text(value)
                     .font(.system(.caption, design: .monospaced))

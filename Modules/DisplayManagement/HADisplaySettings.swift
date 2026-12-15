@@ -159,7 +159,7 @@ struct HADisplaySettings: View {
                             SecureField("", text: $password)
                         }
                         Text("状态：\(state.bridgeState)")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
                     }.padding(settingsCardInset)
                 }
 
@@ -199,7 +199,7 @@ struct HADisplaySettings: View {
                         }
                         if state.rows.isEmpty {
                             Text("未检测到显示器。")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
                         }
                     }.padding(settingsCardInset)
                 }
