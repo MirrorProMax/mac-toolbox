@@ -304,7 +304,11 @@ struct WebBrowserPage {
           columns = [];
           try {
             for (let i = 0; i < paths.length; i++) {
-              const payload = paths[i] === currentPath ? DATA : await loadPath(paths[i]);
+              // 当前目录那一列不能共用 DATA 引用：focusEntry 展开子目录会改 DATA.entries，
+              // 共享引用会把父列内容一起改成子目录的内容。做一份快照，数组也复制。
+              const payload = paths[i] === currentPath
+                ? Object.assign({}, DATA, {crumbs: DATA.crumbs.slice(), entries: DATA.entries.slice()})
+                : await loadPath(paths[i]);
               columns.push({title: DATA.crumbs[i].name, path: paths[i], data: payload,
                 selected: DATA.crumbs[i + 1] ? trimSlash(DATA.crumbs[i + 1].name) : null});
             }
