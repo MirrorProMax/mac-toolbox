@@ -67,9 +67,13 @@ private struct EjectLockSettings: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: settingsCardInset) {
-                    Picker("", selection: $mode) {
-                        Text("长按锁定").tag(Preferences.ejectActionLock)
-                        Text("单击打开应用").tag(Preferences.ejectActionLaunchApp)
+                    // 用 Menu 而非 Picker：Picker 即使空 label 也会预留 label 列，
+                    // 导致按钮比下面文字右移一截、左边缘不齐；Menu 无 label 列，左边缘与内容一致。
+                    Menu {
+                        Button("长按锁定") { mode = Preferences.ejectActionLock }
+                        Button("单击打开应用") { mode = Preferences.ejectActionLaunchApp }
+                    } label: {
+                        Text(mode == Preferences.ejectActionLaunchApp ? "单击打开应用" : "长按锁定")
                     }
                     if mode == Preferences.ejectActionLock {
                         NumberRow("长按时长", value: $holdMs, formatter: msFormatter,
