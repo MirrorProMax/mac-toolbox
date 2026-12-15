@@ -8,7 +8,7 @@ final class EjectLockModule: ToolboxModule {
     let code = "06"
     let name = "推出键自定义"
     let symbolName = "lock.circle"
-    let summary = "推出键可设为长按锁屏，或单击打开应用（默认 Siri）。"
+    let summary = ""
 
     let capabilities: ModuleCapabilities = [.menu, .settings, .lifecycle]
 
@@ -62,12 +62,12 @@ private struct EjectLockSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Toggle("启用推出键自定义", isOn: $enabled)
+            Toggle("启用", isOn: $enabled)
                 .onChange(of: enabled) { _, value in Preferences.setEjectLockEnabled(value) }
 
-            GroupBox("推出键动作") {
+            GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    Picker("动作", selection: $mode) {
+                    Picker("", selection: $mode) {
                         Text("长按锁定").tag(Preferences.ejectActionLock)
                         Text("单击打开应用").tag(Preferences.ejectActionLaunchApp)
                     }
