@@ -134,7 +134,7 @@ struct HADisplaySettings: View {
 
             if enabled {
                 GroupBox("MQTT Broker") {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: settingsCardInset) {
                         HStack {
                             Text("地址").frame(width: 70, alignment: .leading)
                             TextField("homeassistant.local", text: $host)
@@ -160,11 +160,11 @@ struct HADisplaySettings: View {
                         }
                         Text("状态：\(state.bridgeState)")
                             .font(.caption).foregroundStyle(.secondary)
-                    }.padding(8)
+                    }.padding(settingsCardInset)
                 }
 
                 GroupBox("亮度映射") {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: settingsCardInset) {
                         ForEach(state.rows, id: \.stableKey) { row in
                             HStack(spacing: 8) {
                                 Toggle("", isOn: Binding(
@@ -201,11 +201,11 @@ struct HADisplaySettings: View {
                             Text("未检测到显示器。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                    }.padding(8)
+                    }.padding(settingsCardInset)
                 }
 
                 GroupBox("其它") {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: settingsCardInset) {
                         HStack {
                             Text("设备名称").frame(width: 70, alignment: .leading)
                             TextField("显示器", text: Binding(
@@ -215,7 +215,7 @@ struct HADisplaySettings: View {
                         }
                         Toggle("阻止 Mac 睡眠", isOn: $keepAwake)
                             .onChange(of: keepAwake) { _, _ in Preferences.notifyHAConfigChanged() }
-                    }.padding(8)
+                    }.padding(settingsCardInset)
                 }
             }
 

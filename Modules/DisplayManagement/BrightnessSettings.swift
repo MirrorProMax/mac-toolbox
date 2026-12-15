@@ -15,7 +15,7 @@ struct BrightnessSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             GroupBox("亮度控制") {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: settingsCardInset) {
                     Toggle("启用亮度控制", isOn: $enabled)
                         .onChange(of: enabled) { _, value in Preferences.setBrightnessEnabled(value) }
 
@@ -32,7 +32,7 @@ struct BrightnessSettings: View {
                                   formatter: intervalFormatter, unit: "ms/1%",
                                   help: "")
                     }
-                }.padding(8)
+                }.padding(settingsCardInset)
             }
 
             Spacer()

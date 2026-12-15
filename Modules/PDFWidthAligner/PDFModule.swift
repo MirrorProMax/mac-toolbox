@@ -44,7 +44,7 @@ private struct PDFSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             GroupBox("接收区域") {
                 Toggle("拖动文件时自动显示", isOn: $autoShow)
-                    .padding(8)
+                    .padding(settingsCardInset)
             }
             Spacer()
         }

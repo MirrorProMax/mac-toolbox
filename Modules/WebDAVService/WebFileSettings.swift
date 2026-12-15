@@ -32,7 +32,7 @@ struct WebFileSettings: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 14) {
             GroupBox("账号") {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: settingsCardInset) {
                     HStack {
                         Text("用户名")
                         Spacer()
@@ -48,11 +48,11 @@ struct WebFileSettings: View {
                             .onChange(of: password) { _, _ in if server.running { server.restart() } }
                     }
                 }
-                .padding(8)
+                .padding(settingsCardInset)
             }
 
             GroupBox("服务") {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: settingsCardInset) {
                     Toggle("允许浏览器访问共享文件夹", isOn: $enabled)
                         .onChange(of: enabled) { _, newValue in
                             newValue ? server.start() : server.stop()
@@ -69,19 +69,19 @@ struct WebFileSettings: View {
                             if server.running { server.restart() }
                         }
                 }
-                .padding(8)
+                .padding(settingsCardInset)
             }
 
             GroupBox("访问地址") {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: settingsCardInset) {
                     addressRow("网页文件浏览器（可播放视频）", server.browserURL)
                     addressRow("文件地址（给其他 App 用）", server.serverURL)
                 }
-                .padding(8)
+                .padding(settingsCardInset)
             }
 
             GroupBox("共享文件夹") {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: settingsCardInset) {
                     ForEach(Array(state.sharePaths.enumerated()), id: \.offset) { index, path in
                         HStack {
                             Text(path)
@@ -103,11 +103,11 @@ struct WebFileSettings: View {
                         Spacer()
                     }
                 }
-                .padding(8)
+                .padding(settingsCardInset)
             }
 
             GroupBox("证书") {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: settingsCardInset) {
                     Text(state.certSummary)
                         .font(.caption)
                         .textSelection(.enabled)
@@ -123,7 +123,7 @@ struct WebFileSettings: View {
                         Text(state.notice).font(.caption).foregroundStyle(.green)
                     }
                 }
-                .padding(8)
+                .padding(settingsCardInset)
             }
 
             }

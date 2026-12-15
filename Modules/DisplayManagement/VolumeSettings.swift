@@ -11,7 +11,7 @@ struct VolumeSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             GroupBox("音量控制") {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: settingsCardInset) {
                     Toggle("启用音量控制", isOn: $enabled)
                         .onChange(of: enabled) { _, value in Preferences.setVolumeEnabled(value) }
 
@@ -21,7 +21,7 @@ struct VolumeSettings: View {
                     NumberRow("每次调整幅度", value: $volumeStepPercent,
                               formatter: stepFormatter, unit: "%",
                               help: "")
-                }.padding(8)
+                }.padding(settingsCardInset)
             }
 
             Spacer()

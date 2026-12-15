@@ -159,7 +159,7 @@ private struct BrowserExtensionPane: View {
         VStack(alignment: .leading, spacing: 14) {
 
             GroupBox("启用") {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: settingsCardInset) {
                     ForEach(Array(spec.steps.enumerated()), id: \.offset) { index, step in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text("\(index + 1).").foregroundStyle(.secondary)
@@ -168,14 +168,14 @@ private struct BrowserExtensionPane: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
+                .padding(settingsCardInset)
             }
 
             GroupBox("扩展位置") {
                 Text(spec.embeddedPath)
                     .font(.system(.callout, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
+                    .padding(settingsCardInset)
             }
             Spacer()
         }

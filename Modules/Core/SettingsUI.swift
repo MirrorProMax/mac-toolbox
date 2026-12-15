@@ -6,6 +6,9 @@ import AppKit
 /// 所有长度 / 面积数值的单位说明。
 let settingsUnitNote = "长度和面积以屏幕点（pt）为单位。"
 
+/// 所有设置卡片（GroupBox）统一的内边距与行间距，避免各页 6/8/10 混用。
+let settingsCardInset: CGFloat = 10
+
 /// 生成限定范围的整数输入格式化器。
 func integerFormatter(min: Int, max: Int) -> NumberFormatter {
     let f = NumberFormatter()

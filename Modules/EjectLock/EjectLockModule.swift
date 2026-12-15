@@ -66,7 +66,7 @@ private struct EjectLockSettings: View {
                 .onChange(of: enabled) { _, value in Preferences.setEjectLockEnabled(value) }
 
             GroupBox {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: settingsCardInset) {
                     Picker("", selection: $mode) {
                         Text("长按锁定").tag(Preferences.ejectActionLock)
                         Text("单击打开应用").tag(Preferences.ejectActionLaunchApp)
@@ -82,7 +82,7 @@ private struct EjectLockSettings: View {
                             Button("选择应用…") { chooseApp() }
                         }
                     }
-                }.padding(8)
+                }.padding(settingsCardInset)
             }
 
             Spacer()
