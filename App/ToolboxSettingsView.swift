@@ -119,15 +119,13 @@ struct ToolboxSettingsView: View {
                                            symbol: String,
                                            @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(code)
                     .font(.system(size: 40, weight: .bold, design: .rounded))
                     .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Image(systemName: symbol).foregroundStyle(.secondary)
-                        Text(title).font(.title2.bold())
-                    }
+                HStack(spacing: 6) {
+                    Image(systemName: symbol).foregroundStyle(.secondary)
+                    Text(title).font(.title2.bold())
                 }
             }
             Divider()
