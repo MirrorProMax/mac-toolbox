@@ -118,6 +118,11 @@ struct WebFileSettings: View {
                         Button("导出证书…") { WebDAVCertificate.export() }
                         Button("隔空投送") { WebDAVCertificate.airdrop() }
                     }
+                    HStack {
+                        Button("添加到 Mac") { installCertificateOnMac() }
+                        Text("装到本机钥匙串，弹出授权时点允许")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Text("iPhone 装导出的根证书，并在证书信任设置里开启完全信任")
                         .font(.caption).foregroundStyle(.secondary)
                     if !state.notice.isEmpty {
@@ -177,6 +182,16 @@ struct WebFileSettings: View {
             state.notice = "证书已刷新"
         } catch {
             state.notice = "证书刷新失败，再试一次"
+        }
+    }
+
+    private func installCertificateOnMac() {
+        WebDAVCertificate.installOnMac { error in
+            if let error {
+                state.notice = error
+            } else {
+                state.notice = "已信任，刷新 Safari 页面即可"
+            }
         }
     }
 }

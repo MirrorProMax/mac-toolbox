@@ -207,6 +207,54 @@ enum WebDAVCertificate {
         }
     }
 
+    /// 把根证书装进当前用户的钥匙串并设为受信任根，让本机 Safari 直接打开浏览器地址。
+    /// 只装 cert.pem（CA:TRUE），不导入私钥，也不用 sudo / AppleScript 提权。
+    /// 系统会弹一次信任设置授权框，这是 macOS 的硬性要求，绕不过，只能让用户点「允许」。
+    /// 因此整段放后台队列，别在按钮回调里同步等，否则授权期间设置界面会卡死。
+    /// 刷新过证书后旧根还留在钥匙串里，先按名字删掉再加，确保只有当前这张被信任。
+    /// 回调 nil 表示成功，否则返回给设置页显示的提示。
+    static func installOnMac(completion: @escaping (String?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var failure: String?
+            do {
+                if !FileManager.default.fileExists(atPath: serverCertURL.path) { try regenerate() }
+            } catch {
+                failure = "证书还没准备好，点「刷新证书」后再试"
+            }
+            if failure == nil {
+                let keychain = FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent("Library/Keychains/login.keychain-db").path
+                _ = security(["delete-certificate", "-c", caCommonName, keychain], ignoreFailure: true)
+                let added = security(["add-trusted-cert", "-r", "trustRoot", "-k", keychain, certURL.path])
+                if !added.ok { failure = "没添加成功，弹出授权时点「允许」再试" }
+            }
+            let result = failure
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    private static func security(_ arguments: [String], ignoreFailure: Bool = false) -> (ok: Bool, message: String) {
+        let process = Process()
+        process.launchPath = "/usr/bin/security"
+        process.arguments = arguments
+        let errorPipe = Pipe()
+        let outputPipe = Pipe()
+        process.standardError = errorPipe
+        process.standardOutput = outputPipe
+        do {
+            try process.run()
+        } catch {
+            return (false, error.localizedDescription)
+        }
+        let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
+        _ = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let message = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let ok = process.terminationStatus == 0
+        return (ok || ignoreFailure, message)
+    }
+
     /// 触发系统隔空投送，把证书文件发到 iPhone。
     static func airdrop() {
         guard let service = NSSharingService(named: .sendViaAirDrop) else {
