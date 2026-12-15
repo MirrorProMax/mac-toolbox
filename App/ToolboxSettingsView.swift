@@ -118,15 +118,18 @@ struct ToolboxSettingsView: View {
     private func detailPane<Content: View>(code: String, title: String, summary: String,
                                            symbol: String,
                                            @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
+            // 头部三种元素统一用一种对齐方式（.center），且字号差距收敛，
+            // 让视觉重心真正落在一条线上——不混用基线对齐、不靠大数字抢焦点。
+            HStack(alignment: .center, spacing: 10) {
                 Text(code)
-                    .font(.system(size: 34, weight: .bold))
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
                     .foregroundStyle(Color.accentColor)
-                HStack(spacing: 6) {
-                    Image(systemName: symbol).foregroundStyle(.secondary)
-                    Text(title).font(.title2.bold())
-                }
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(title)
+                    .font(.title2.bold())
             }
             Divider()
             content()
