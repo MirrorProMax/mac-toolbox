@@ -48,6 +48,8 @@
 - **TLS 身份不能用 `SecPKCS12Import`（2026-12-14）**：那条路拿到的私钥由 securityd 代签，TLS 1.3 握手卡在 `SecKeyCreateSignature → mach_msg`，表现为 TCP 已连上但浏览器一直转圈。现在 `WebDAVCertificate.identity()` 用 openssl 把 PEM 转成 DER，`SecKeyCreateWithData` 生成本地 SecKey + `SecIdentityCreate` 组身份，签名在进程内完成。诊断手法：`sample <PID> 1` 看是否停在 `ssl_private_key_sign_callback`。
 - **两层证书（2026-12-15，iOS 打不开的根因）**：旧版一张自签证书同时是根和站点（`CA:TRUE`）。Apple 的 `SecTrustOptionFlags.leafIsCA` 明确表示默认不允许 CA 证书当叶证书，Safari 不开这个开关 → iOS 先报「不安全」，点继续后握手直接断；FE 文件管理器走系统信任库，症状相同。修法是 `regenerate()` 生成 `cert.pem`（根，`CA:TRUE`，3650 天）+ `server.pem`（站点，`CA:FALSE`，397 天，SAN 含当前本机 IP，EKU serverAuth，由根签发）；TLS 身份用 `server.pem` + `key.pem`，握手只发叶证书，客户端凭已信任的根补全链。手机只装 `cert.pem` 并在「证书信任设置」开启完全信任；换证书后旧根必须重装。验证：`openssl verify -CAfile cert.pem server.pem` 通过，`openssl s_client -CAfile cert.pem` 显示 depth=1/0 都 verify return:1。用户添加的 CA 不受 Apple 398 天限制，但站点证书仍按 397 天签发。
 
+- **默认端口 49160（2026-12-15）**：旧默认 49152 是 IANA 动态端口起点，被 `rapportd`（隔空投送）与 `remotepaid`（远程管理）以 IPv6 链路本地地址的 ESTABLISHED 连接长期占用。`lsof -iTCP:49152 -sTCP:LISTEN` 查不到（是 ESTABLISHED 不是 LISTEN），但 `NWListener` 绑 `.ipv4(.any):49152` 会 `failed POSIX 48 Address already in use`，表现是「进程活着、开关开着、证书正常，但端口没监听、curl code=000」。诊断手法：在 `start()` 里把每个分支和 `stateUpdateHandler` 写到临时文件，重建后直接读——`log show` 在本机被 zsh 插件报错干扰抓不到。换 49160 立刻 `ready`。**端口只影响地址，不进证书 SAN**，改端口不用重签证书，但手机书签要跟着改。
+
 ## 已知边界
 
 - Apple「文件」App 的内置「连接服务器」只走 SMB，WebDAV / FTP / AFP 不在其中，不要为它改回 WebDAV 服务；想用文件 App 就走系统 SMB 共享，与本模块无关。

@@ -7,7 +7,7 @@ enum WebFilePreferences {
     static let enabledDefault = false
 
     static let portKey = "webdavPort"
-    static let portDefault = 49152
+    static let portDefault = 49160
 
     static let usernameKey = "webdavUsername"
     static let usernameDefault = ""

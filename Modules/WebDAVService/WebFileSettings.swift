@@ -66,7 +66,7 @@ struct WebFileSettings: View {
                             .foregroundStyle(server.running ? .green : .secondary)
                     }
                     NumberRow("端口", value: $port, formatter: portFormatter, unit: "",
-                              help: "默认 49152，被占用时换一个")
+                              help: "默认 49160，被占用时换一个")
                         .onChange(of: port) { _, _ in
                             if server.running { server.restart() }
                         }
