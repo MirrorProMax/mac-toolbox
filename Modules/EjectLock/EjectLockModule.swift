@@ -64,7 +64,6 @@ private struct EjectLockSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("启用推出键自定义", isOn: $enabled)
                 .onChange(of: enabled) { _, value in Preferences.setEjectLockEnabled(value) }
-                .help("开启后 K380 等外接键盘的推出键按下面的设置触发动作。")
 
             GroupBox("推出键动作") {
                 VStack(alignment: .leading, spacing: 8) {
@@ -74,10 +73,7 @@ private struct EjectLockSettings: View {
                     }
                     if mode == Preferences.ejectActionLock {
                         NumberRow("长按时长", value: $holdMs, formatter: msFormatter,
-                                  unit: "毫秒", help: "按住推出键达到此时长即锁屏。",
-                                  fieldWidth: 80)
-                        Text("按住只锁一次，短按不锁。")
-                            .font(.caption).foregroundStyle(.secondary)
+                                  unit: "毫秒", help: "", fieldWidth: 80)
                     } else {
                         HStack {
                             Text((appPath as NSString).lastPathComponent)
@@ -85,12 +81,6 @@ private struct EjectLockSettings: View {
                             Spacer()
                             Button("选择应用…") { chooseApp() }
                         }
-                        Text(appPath)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                        Text("短按松手打开应用，按到 \(holdMs) 毫秒不触发。默认 Siri。")
-                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(8)
             }
