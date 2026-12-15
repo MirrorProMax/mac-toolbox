@@ -121,7 +121,7 @@ struct ToolboxSettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(code)
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .font(.system(size: 34, weight: .bold))
                     .foregroundStyle(Color.accentColor)
                 HStack(spacing: 6) {
                     Image(systemName: symbol).foregroundStyle(.secondary)
