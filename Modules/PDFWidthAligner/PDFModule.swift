@@ -1,52 +1,19 @@
 import AppKit
-import SwiftUI
 
-/// #04 PDF 宽度对齐模块。能力：文件处理 + 菜单 + 设置。
+/// #04 PDF 宽度对齐模块。能力：文件处理。
 /// 拖入文件后宿主从 fileHandlingSpec 取出功能，弹出功能选择列表。
+/// 接收区域是所有文件类功能共用的 App 层组件，开关归属「应用设置 → 文件投放区」，
+/// 本模块不再持有菜单 / 设置能力；菜单里由宿主统一给出「#04 · 拖入文件…」入口。
 final class PDFModule: ToolboxModule {
     let code = "04"
     let name = "PDF 宽度对齐"
     let symbolName = "rectangle.on.rectangle.angled"
-    let summary = "把 PDF 每页按最宽页等比对齐。拖动文件或拖到工具箱图标上展开接收区域（自动显示可在菜单 / 设置切换）。"
-    let capabilities: ModuleCapabilities = [.fileHandling, .menu, .settings]
+    let summary = "把 PDF 每页按最宽页等比对齐。"
+    let capabilities: ModuleCapabilities = [.fileHandling]
 
     let fileHandlingSpec: FileHandlingSpec?
-    let settingsSpec: SettingsSpec? = SettingsSpec { AnyView(PDFSettings()) }
-
-    /// 菜单里 #04 就一条：勾选状态的「自动显示」开关，点击切换。
-    /// （宿主对单条目菜单自动加「#04 」前缀，直接放到顶级。）
-    /// 接收区域本身仍可随时把文件拖到工具箱图标上打开，不依赖这个开关。
-    lazy var menuSpec: MenuSpec? = MenuSpec { [weak self] in
-        guard let self else { return [] }
-        let on = Preferences.dropZoneAutoShow
-        let item = NSMenuItem(title: "PDF 拖入区自动显示",
-                              action: #selector(toggleAutoShow),
-                              keyEquivalent: "")
-        item.target = self
-        item.state = on ? .on : .off
-        item.toolTip = "开始拖动文件时自动展开接收区域；勾选状态即当前开关。"
-        return [item]
-    }
 
     init() {
         self.fileHandlingSpec = FileHandlingSpec(features: [PDFWidthAlignFeature()])
-    }
-
-    @objc private func toggleAutoShow() {
-        Preferences.setDropZoneAutoShow(!Preferences.dropZoneAutoShow)
-    }
-}
-
-private struct PDFSettings: View {
-    @AppStorage(Preferences.dropZoneAutoShowKey) private var autoShow = Preferences.dropZoneAutoShowDefault
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            GroupBox("接收区域") {
-                Toggle("拖动文件时自动显示", isOn: $autoShow)
-                    .padding(settingsCardInset)
-            }
-            Spacer()
-        }
     }
 }

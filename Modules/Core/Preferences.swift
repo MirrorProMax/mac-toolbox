@@ -239,10 +239,10 @@ enum Preferences {
         NotificationCenter.default.post(name: .toolboxBrightnessDidChange, object: nil)
     }
 
-    // MARK: - 拖放接收区域（#04）
+    // MARK: - 拖放接收区域（App 层，所有文件类功能共用）
 
     /// 拖动文件时是否自动展开「拖入文件区域」（默认开启）。
-    /// 关闭后仍可点菜单「#04 · 拖入文件…」或拖到工具箱图标上手动展开。
+    /// 归属 App 层「应用设置 → 文件投放区」，所有文件类功能共用；关掉后仍可拖到图标上手动展开。
     static let dropZoneAutoShowKey = "dropZoneAutoShow"
     static let dropZoneAutoShowDefault = true
     static var dropZoneAutoShow: Bool {
@@ -250,11 +250,6 @@ enum Preferences {
             return dropZoneAutoShowDefault
         }
         return UserDefaults.standard.bool(forKey: dropZoneAutoShowKey)
-    }
-
-    /// 菜单 #04 / 设置面板共用的开关写入。设置面板用 @AppStorage，会自动跟随。
-    static func setDropZoneAutoShow(_ enabled: Bool) {
-        UserDefaults.standard.set(enabled, forKey: dropZoneAutoShowKey)
     }
 
     /// 文件悬停在投放区上超过该时长（毫秒）后自动关闭投放区。0 = 不自动关闭。

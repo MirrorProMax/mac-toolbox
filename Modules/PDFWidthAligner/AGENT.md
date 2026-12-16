@@ -7,16 +7,16 @@
 - `manifest.json`：`code = "04"`、`name = "PDF 宽度对齐"`、`symbol = "rectangle.on.rectangle.angled"`、`kind = "feature"`、`moduleClass = "PDFModule"`。
 - 源文件白名单：`PDFAlignEngine.swift`、`PDFWidthAlignFeature.swift`、`PDFModule.swift`。**无历史独立构建残留**（没有 Package.swift / build.sh / main.swift）。
 - 模块类 `PDFModule`：
-  - `capabilities = [.fileHandling, .menu, .settings]`（**无 `.lifecycle`**）。
-  - `fileHandlingSpec: FileHandlingSpec?` 是 `let` 无初值，在 `init()` 里赋 `FileHandlingSpec(features: [PDFWidthAlignFeature()])`；`settingsSpec: SettingsSpec?` 给 `AnyView(PDFSettings())`；`menuSpec: MenuSpec?` 是 `lazy var`（target/action 需要模块自身存活，lazy 避免初始化顺序问题）。**都显式标注可选类型**，否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
-  - **菜单**（2026-12-03 按用户要求改）：单条目「PDF 拖入区自动显示」，勾选状态 = `Preferences.dropZoneAutoShow`，点击切换；宿主对单条目 menuSpec 自动加「#04 」前缀放顶级，显示为 `#04  PDF 拖入区自动显示 ✓`。**原宿主兜底的「#04 · 拖入文件…」入口因此消失**（宿主 `if menuSpec 非空 / else if fileHandling` 二选一）——接收区域仍可把文件拖到工具箱图标上打开，不依赖菜单。
-  - **偏好写入**：菜单走 `Preferences.setDropZoneAutoShow`（直接写 UserDefaults）；设置面板用 `@AppStorage` 绑定同一键，`@AppStorage` 自身监听 UserDefaults 变化，两处状态自动同步，无需通知。
-- 宿主链路（两个入口能展开接收区域）：①**开始拖动文件时**全局 `DragSessionWatcher`（轮询 drag pasteboard 的 changeCount）自动展开——**受设置面板 / 菜单 #04 共用的「自动显示」开关控制**（`Preferences.dropZoneAutoShowKey`，默认开）；②直接拖到工具箱图标上。接收区域本身**可拖动**（`isMovableByWindowBackground`，已可见时 `show` 不重新定位）。松手落入 → `FileFeatureRegistry.available(for:)`（对 `allFileFeatures()` 逐个调 `accepts`）→ 功能选择弹窗 → `MenuBarController.run(feature:urls:)` → `feature.run(urls, then:)`，结果用 `NSAlert` 呈现。
+  - `capabilities = [.fileHandling]`（**无 `.menu` / `.settings` / `.lifecycle`**）。
+  - `fileHandlingSpec: FileHandlingSpec?` 是 `let` 无初值，在 `init()` 里赋 `FileHandlingSpec(features: [PDFWidthAlignFeature()])`。**显式标注可选类型**，否则静默落默认 `nil`（根 `AGENT.md` 第 12 行）。
+  - **接收区域开关归属 App 层**（2026-12-16 按用户要求改）：接收区域是所有文件类功能共用的 App 组件，「拖动文件时显示」开关放在 `App/ToolboxGeneralSettingsView.swift` 的「文件投放区」Section（与「悬停自动关闭」同级），绑定 `Preferences.dropZoneAutoShowKey`。#04 不再持有菜单 / 设置能力——**宿主因此对 #04 走 `else if .fileHandling` 兜底**，菜单显示「#04  PDF 宽度对齐 · 拖入文件…」，点它展开接收区域；设置窗口左侧功能列表不再出现 #04。
+  - **不要**把 `menuSpec` / `settingsSpec` 或接收区域开关加回本模块——层级错误会被用户退回。
+- 宿主链路（两个入口能展开接收区域）：①**开始拖动文件时**全局 `DragSessionWatcher`（轮询 drag pasteboard 的 changeCount）自动展开——**受 App 层「拖动文件时显示」开关控制**（`Preferences.dropZoneAutoShowKey`，默认开）；②直接拖到工具箱图标上。接收区域本身**可拖动**（`isMovableByWindowBackground`，已可见时 `show` 不重新定位）。松手落入 → `FileFeatureRegistry.available(for:)`（对 `allFileFeatures()` 逐个调 `accepts`）→ 功能选择弹窗 → `MenuBarController.run(feature:urls:)` → `feature.run(urls, then:)`，结果用 `NSAlert` 呈现。
 - 构建：`build.sh` 必须链接 `-framework PDFKit`（当前链接列表已含）；引擎只用 `Foundation / AppKit / CoreGraphics / PDFKit`。
 
 ## 2. 设置面板与功能入口（`PDFModule.swift` / `PDFWidthAlignFeature.swift`）
 
-- `PDFSettings`：顶部一句话说明用法与输出命名（`原名_对齐宽度.pdf`，同名跳过）+「接收区域」分组的自动显示开关。**不展示「运行状态 / 已就绪」之类填充信息**（2026-12-02 按用户要求移除，UI 只放用户关心的东西）。
+- 本模块**无设置面板**（2026-12-16 起）：原 `PDFSettings` 仅含接收区域开关，已随开关迁到 App 层一并移除。输出命名规则 `原名_对齐宽度.pdf`、同名跳过仍按引擎约定执行，不再在 UI 展示（2026-12-02 起本就不展示「运行状态 / 已就绪」之类填充信息）。
 - `PDFWidthAlignFeature: FileFeature`：`id = "pdf-width-align"`、`title = "PDF 宽度对齐"`、`symbolName`、`detail`。
   - `accepts(_:)`：只要有一个条目是目录或扩展名为 `pdf`（大小写不敏感）就作为候选；**实际过滤在引擎里完成**，这里故意宽松。
   - `run(_:then:)`：`DispatchQueue.global(qos: .userInitiated).async` 调 `PDFAlignEngine.process(paths:)`（默认 suffix、`force:false`），回主线程按 `failed/ok/skipped` 组合给 `.ok/.error`（`FileFeatureResult`）；全跳过且有失败 → `.error("PDF 宽度对齐未成功", ...)`。

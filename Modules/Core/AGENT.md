@@ -51,7 +51,7 @@
 | `brightnessEnabledKey` / `volumeEnabledKey` | `true` / `true` | #02-1/#02-2 通道开关 |
 | `brightnessOSDEnabledKey` | `true` | 亮度 OSD 浮层开关（#02-1），关掉后调亮度不再弹浮层 |
 | `volumeOSDEnabledKey` | `true` | 音量 OSD 浮层开关（#02-2），关掉后调音量不再弹浮层 |
-| `dropZoneAutoShowKey` | `true` | #04 拖动文件时自动展开接收区域；关后仍可菜单 #04 / 拖到图标展开 |
+| `dropZoneAutoShowKey` | `true` | App 层「应用设置 → 文件投放区」开关：拖动文件时自动展开接收区域（所有文件类功能共用）；关后仍可拖到图标展开 |
 | `smoothAnimationKey` | `true` | **#01-2 窗口动画与 #02-1 亮度渐变共用**的平滑开关 |
 | `animationStepPtKey`（落盘键名仍是 `animationStepPx`） | `100`pt | **仅 #01-2**：每帧步长（每条边缘每帧移动的点数，chase 内部 ×2），范围 0~100，**0 = 瞬移**，越界回落 100。无时长键（`animationDurationKey` 2026-12-02 删除） |
 | `adaptiveCenterStepPtKey`（落盘键名仍是 `adaptiveCenterStepPx`） | `100`pt | **仅 #01-1 离散居中**（首次激活/跨屏/磁吸）：PositionChaser 每帧推进的距离（纯位置 1:1，不 ×2），范围 0~1000，**0 = 瞬移**。与 #01-2 步长完全独立（见 Core/WindowManager 两套 chaser） |

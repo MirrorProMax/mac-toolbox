@@ -47,7 +47,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 | --- | --- | --- | --- |
 | `.menu` | `MenuSpec` | `MenuBarController` | 工具箱菜单出现带编号的功能项 |
 | `.settings` | `SettingsSpec` | `ToolboxSettingsView` | 设置窗口左侧出现该编号，右侧显示模块面板 |
-| `.fileHandling` | `FileHandlingSpec` | `FileFeatureRegistry` / 拖放容器 | 拖动文件时图标下方自动展开接收区域（也可点菜单对应编号展开），松手后可选为处理方式 |
+| `.fileHandling` | `FileHandlingSpec` | `FileFeatureRegistry` / 拖放容器 | 拖动文件时图标下方自动展开接收区域（开关在 App 层「文件投放区」，也可点菜单对应编号展开），松手后可选为处理方式 |
 | `.statusItem` | `StatusItemSpec` | `StatusItemManager` | 开关开启时额外生成一个独立菜单栏图标 |
 | `.browserExtension` | `BrowserExtensionSpec` | `BrowserExtensionPane` | 构建时把 `.appex` 内嵌进工具箱，设置窗口显示启用引导 |
 | `.lifecycle` | `LifecycleSpec` | `ToolboxAppDelegate` | App 启动 / 退出时执行模块动作 |
@@ -58,7 +58,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 三种形态的现成范例：
 
-- **#04 PDF 宽度对齐**：`.fileHandling + .settings` —— 接收文件并处理。
+- **#04 PDF 宽度对齐**：`.fileHandling` —— 接收文件并处理（接收区域开关归 App 层）。
 - **#01 窗口管理**：`.menu + .settings + .lifecycle + .statusItem` —— 菜单里是 #01-1/#01-2 两个开关，菜单栏上是独立复位按钮（复合）。
 - **#05 Safari 图片保存**：`.browserExtension` —— 扩展随工具箱一起构建并内嵌（`Contents/PlugIns/`），装一次 App 即可在 Safari 启用，宿主统一渲染引导。
 
