@@ -33,11 +33,11 @@ enum Preferences {
     /// 推出键自定义（#06）开关：决定是否监听 K380 等外接键盘的推出键。
     static let ejectLockEnabledKey = "ejectLockEnabled"
     /// 推出键时长阈值（毫秒，默认 500，范围 200~10000）：长按锁屏的触发时长，
-    /// 单击打开 App 模式下用它区分「短按」与「长按」，两种模式共用这一阈值。
+    /// 单击切换 Siri 模式下用它区分「短按」与「长按」，两种模式共用这一阈值。
     static let ejectLockHoldKey = "ejectLockHoldMs"
-    /// 推出键动作：0 = 长按锁屏，1 = 单击打开应用。新增键，不影响旧设置。
+    /// 推出键动作：0 = 长按锁屏，1 = 单击切换 Siri。新增键，不影响旧设置。
     static let ejectActionModeKey = "ejectActionMode"
-    /// 单击要打开的应用路径。新增键，默认 Siri。
+    /// 历史键（原「单击打开的应用路径」），已停用；保留字符串不删，避免动落盘键。
     static let ejectLaunchAppPathKey = "ejectLaunchAppPath"
     // MARK: 系统监控（#07）：四个菜单栏圆环图标各自独立开关，默认全开。
     /// #07-1 CPU 占用率图标。
@@ -212,11 +212,10 @@ enum Preferences {
     static let ejectLockHoldDefault = 500
     static let ejectLockHoldMin = 200
     static let ejectLockHoldMax = 10000
-    /// 动作模式默认沿用原有行为（长按锁屏）；单击打开的应用默认 Siri。
+    /// 动作模式默认沿用原有行为（长按锁屏）；模式 1 = 单击切换 Siri。
     static let ejectActionLock = 0
     static let ejectActionLaunchApp = 1
     static let ejectActionModeDefault = ejectActionLock
-    static let ejectLaunchAppPathDefault = "/System/Applications/Siri.app"
 
     /// 亮度控制开关（默认开启）。
     static var brightnessEnabled: Bool {
@@ -333,12 +332,6 @@ enum Preferences {
         }
         let v = UserDefaults.standard.integer(forKey: ejectActionModeKey)
         return v == ejectActionLaunchApp ? v : ejectActionLock
-    }
-
-    /// 单击要打开的应用路径。空串视为未设置，回落默认 Siri。
-    static var ejectLaunchAppPath: String {
-        let value = UserDefaults.standard.string(forKey: ejectLaunchAppPathKey) ?? ""
-        return value.isEmpty ? ejectLaunchAppPathDefault : value
     }
 
     static func setEjectLockEnabled(_ enabled: Bool) {

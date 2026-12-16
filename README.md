@@ -105,7 +105,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 **#02 只管非 Apple 的外接显示器**：内建屏、iPad Sidecar（随航 / 连续互通）、Apple 外接屏（Studio Display 等）由 macOS 原生接管——判定集中在 `DisplayDevice.isManagedByToolbox`（外接 + EDID 厂商号 ≠ `0x0610`）。光标落在这些屏上时按键直接放行给系统（系统自己调亮度、自己出 OSD），家庭 App 也伸不进去；CoreDisplay 软件调光后端已随这条边界一起删除。
 
-#06 推出键自定义：外接键盘（如罗技 K380）的推出 / Eject 键可配两种互斥动作——**长按锁定**（默认 500 毫秒）或**单击打开应用**（默认 Siri.app，可在设置里选）。两种模式共用 200~10000 毫秒的时长阈值：锁屏模式下是触发时长，单击模式下是「短按」上限，按到阈值再松手不触发；按住不放只判定一次。自带独立 HID 监听，`--modules 06` 单独打包即可使用。锁屏优先调用 `login.framework` 的 `SACLockScreenImmediate`（动态查找，缺失回退 ⌘⌃Q，回退需辅助功能）。
+#06 推出键自定义：外接键盘（如罗技 K380）的推出 / Eject 键可配两种互斥动作——**长按锁定**（默认 500 毫秒）或**单击切换 Siri**（面板显示则关、隐藏则开，只针对 Siri）。两种模式共用 200~10000 毫秒的时长阈值：锁屏模式下是触发时长，单击模式下是「短按」上限，按到阈值再松手不触发；按住不放只判定一次。自带独立 HID 监听，`--modules 06` 单独打包即可使用。锁屏优先调用 `login.framework` 的 `SACLockScreenImmediate`（动态查找，缺失回退 ⌘⌃Q，回退需辅助功能）。
 
 **#07 系统监控**：菜单栏四个圆环分别显示 CPU 占用率、GPU 占用率、内存压力和芯片温度，默认全开、各有独立开关；设置里四个选项卡对应 #07-1~#07-4，点图标直接打开对应页。四个图标是四个独立 helper App（bundle ID `com.example.mactoolbox.status.{cpu|gpu|ram|temp}`），放在主 App 的 `Contents/Library/LoginItems/`，由主 App 用 `Process` 拉起；开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`（本机自签名下 App Group 不生效）。圆环只在采样值变化超过阈值时锁定目标、做 0.5 秒短动画（10fps × 5 帧，静止时零重绘），四项每 5 秒轮询一次，GPU 取最近 3 次平均（约 15 秒，次数可在设置页改成 1–10 次），温度在后台队列采样；温度图标为双环——上层彩色平均温、底层中性色最高温。左键圆环看排行（CPU / 内存 / 能耗影响，每 5 秒刷新），GPU 看 2.5 分钟趋势；点外部自动关；右键进 #07 设置。详细约定见 `Modules/SystemMonitor/AGENT.md`。
 

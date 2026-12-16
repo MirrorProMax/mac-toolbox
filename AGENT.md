@@ -26,7 +26,7 @@
   - `Modules/MacExitLock/`（#03）— 退出锁（拦截 ⌘Q）
   - `Modules/PDFWidthAligner/`（#04）— PDF 宽度对齐（原生 PDFKit，零外部依赖）
   - `Modules/SafariImageSaver/`（#05）— Safari Option+点击保存图片扩展
-  - `Modules/EjectLock/`（#06）— 推出键自定义（长按锁屏 / 单击打开应用，默认 Siri；自带独立 HID 监听）
+  - `Modules/EjectLock/`（#06）— 推出键自定义（长按锁屏 / 单击切换 Siri；自带独立 HID 监听）
   - ~~`Modules/HomePodConnect/`~~ 已移除（2026-12-04）：AirPlay 设备只在投音活跃时出现在 CoreAudio 列表，HomePod 空闲时程序化切换无解。原 #07 编号已于 2026-12-10 复用给系统监控。
   - `Modules/WebDAVService/`（#08）— 网页文件服务：HTTPS + 账号密码 + 多个共享文件夹，iPhone Safari 直接浏览 / 上传 / 下载；自签证书可刷新 / 导出 / 隔空投送。2026-12-14 去掉 URL 令牌（HTTPS + 账号密码已够）。Apple「文件」App 内置服务器只支持 SMB，故不走 WebDAV。目录名保留历史。详见模块 `AGENT.md`。
   - `Modules/SystemMonitor/`（#07）— 系统监控：#07-1 CPU / #07-2 GPU / #07-3 内存压力 / #07-4 芯片温度，设置面板四个选项卡、每页一个「启用」开关。四个圆环是四个独立 helper App 的图标（独立 bundle ID + `autosaveName`，可各自 ⌘ 拖动排序），放在主 App 的 `Contents/Library/LoginItems/`，由 `App/StatusHelperHost.swift` 用 `Process` 拉起；开关真相源是共享 plist，不走 App Group、不走 `statusItemSpecs`。呈现值以插值动画平滑过渡（底层采样节奏不变）；温度走 IOHID 私有接口在后台队列采样（全扫约 42ms，不阻塞主线程）。详见模块 `AGENT.md`。

@@ -2,6 +2,7 @@ import Foundation
 import IOKit
 import IOKit.hid
 import AppKit
+import CoreGraphics
 
 /// #06 推出键自定义：外接键盘（罗技 K380 等）的「推出 / Eject」键可配两种动作。
 ///
@@ -11,7 +12,7 @@ import AppKit
 ///
 /// 两种动作互斥，由 Preferences.ejectActionMode 决定：
 /// - 长按锁屏（默认）：按住达到阈值（默认 500ms）锁一次，短按松手什么都不做。
-/// - 单击打开 App：短按松手打开指定应用（默认 Siri），按住达到阈值什么都不做。
+/// - 单击切换 Siri：短按松手切换 Siri 面板（显示则关、隐藏则开），按住达到阈值什么都不做。
 /// 定时器只判定「短按还是长按」，回调置 fired 标记；具体动作在定时器或松手时执行。
 /// 回调都在主线程 run loop 上，无需切回。
 final class EjectKeyLock {
@@ -115,14 +116,14 @@ final class EjectKeyLock {
             fired = false
             scheduleDeadline(afterMs: Preferences.ejectLockHoldMs)
         } else {
-            // 重复上报的松开要挡掉，否则单击模式下会打开两次应用。
+            // 重复上报的松开要挡掉，否则单击模式下会切换两次 Siri。
             guard armed else { return }
             armed = false
             cancelTimer()
             let isShortPress = !fired
             fired = false
             if isShortPress && Preferences.ejectActionMode == Preferences.ejectActionLaunchApp {
-                EjectKeyLock.launchApp()
+                EjectKeyLock.toggleSiri()
             }
         }
     }
@@ -159,26 +160,51 @@ final class EjectKeyLock {
         timer = nil
     }
 
-    // MARK: - 打开应用
+    // MARK: - 切换 Siri
 
-    /// 单击模式下打开配置的应用。路径失效时回退到系统 Siri，避免用户换机型后按钮失灵。
-    static func launchApp() {
-        let path = Preferences.ejectLaunchAppPath
-        let url: URL?
-        if FileManager.default.fileExists(atPath: path) {
-            url = URL(fileURLWithPath: path)
-        } else if let siri = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Siri") {
-            url = siri
+    /// 单击模式下切换 Siri 面板：显示则关掉，隐藏则唤起。
+    ///
+    /// Siri 的进程（com.apple.Siri / SiriNCService）常驻，不能用 runningApplications 判断
+    /// 面板是否显示；`open Siri.app` 本身也不是可靠的 toggle（快速连按会因动画时序错乱）。
+    /// 实测可靠依据：面板显示时 SiriNCService 在 CGWindowList 里有 alpha>0.5、
+    /// 宽高都 >300 的窗口；隐藏时只有 alpha=0 的隐藏窗口。
+    /// 关用 Esc（实测可关闭面板），开用 open（实测可唤起），两条路各自独立不依赖时序。
+    static func toggleSiri() {
+        if siriPanelVisible() {
+            dismissSiri()
         } else {
-            url = nil
+            presentSiri()
         }
-        guard let url else {
-            NSLog("工具箱 #06: 找不到应用 \(path)")
-            return
+    }
+
+    /// Siri 面板当前是否显示。
+    private static func siriPanelVisible() -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else {
+            return false
         }
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-            if let error { NSLog("工具箱 #06: 打开应用失败 \(error.localizedDescription)") }
+        for window in list {
+            let owner = window[kCGWindowOwnerName as String] as? String ?? ""
+            guard owner == "SiriNCService" else { continue }
+            let alpha = window[kCGWindowAlpha as String] as? Double ?? 0
+            guard alpha > 0.5 else { continue }
+            let bounds = window[kCGWindowBounds as String] as? [String: Any] ?? [:]
+            let width = bounds["Width"] as? Int ?? 0
+            let height = bounds["Height"] as? Int ?? 0
+            if width > 300 && height > 300 { return true }
         }
+        return false
+    }
+
+    /// 唤起 Siri 面板。
+    private static func presentSiri() {
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Siri.app"))
+    }
+
+    /// 关掉 Siri 面板：合成 Esc 键。这是系统关闭 Siri 面板的标准方式。
+    private static func dismissSiri() {
+        let source = CGEventSource(stateID: .hidSystemState)
+        CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: true)?.post(tap: .cghidEventTap) // Esc
+        CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: false)?.post(tap: .cghidEventTap)
     }
 
     // MARK: - 锁屏执行
