@@ -19,13 +19,14 @@ final class SettingsSelection: ObservableObject {
 
 /// 工具箱总设置窗口。左侧分两段：
 /// - App：整个应用的设置（如开机启动），由宿主自己渲染；
-/// - 功能模块：只显示声明了「设置」或「浏览器扩展」能力的模块。
+/// - 功能模块：显示全部功能模块，有无设置项都列出。
 struct ToolboxSettingsView: View {
     @ObservedObject private var selection = SettingsSelection.shared
     private let appEntryCode = "__app__"
 
+    /// 所有功能都在设置列表里露面，是否有设置项不影响可见性。
     private var modules: [ToolboxModule] {
-        ModuleRegistry.shared.modules(with: [.settings, .browserExtension])
+        ModuleRegistry.shared.modules
     }
 
     var body: some View {
