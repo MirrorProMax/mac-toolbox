@@ -52,11 +52,13 @@ final class NativeLevel {
     /// 匀速追赶循环。`nil` = 未在跑；全部显示器追上各自目标后置 nil 停止。
     /// 全实例只有一个循环，每 tick 遍历所有「实际 ≠ 目标」的显示器并行推进。
     private var chaserTimer: DispatchSourceTimer?
+    /// 唤醒后 DDC 脏读数的重读去重标记（每显示器一次，防止脏值反复触发重读）。
     /// 匀速追赶的步进间隔（每移动 **1% 显示器亮度** 的毫秒数）。
     /// 用户可调（Preferences.chaseStepIntervalMs，默认 30，1 = 最快）；每 tick 移动
     /// `max/100` 个 DDC 单位（至少 1），不同满量程的显示器速率按百分比归一。
     /// 在追赶循环启动时读取，调整后下一次动画生效。实际速率还受 DDC/CI 单次写入
     /// 耗时限制（I2C 同步写几 ms 起），间隔小于写入耗时只能逼近物理上限。
+    private var dirtySyncRetry: Set<String> = []
 
     private init(channel: LevelChannel) {
         self.channel = channel
@@ -143,20 +145,45 @@ final class NativeLevel {
     }
 
     /// 启动时用显示器当前 DDC 值反推档位并缓存其最大值。
+    ///
+    /// **唤醒后 DDC 会先回脏数据**（2026-12-17 实测 Mi Monitor：唤醒后读回
+    /// max=0xFFFF=65535、cur=0 的占位回复）：若照单全收，步幅/百分比全按 65535 计算，
+    /// 一步 ±3277，而显示器真实值域 0~100，写入值 ≥100 全被钳成满亮——
+    /// 表现为「OSD 显示 5%（3277/65535）但屏幕全亮、按键时明暗闪烁」。
+    /// 脏读数（max ≥ 0xFFFF，或超过已缓存良好值 4 倍）直接丢弃、保留唤醒前缓存，
+    /// 并安排一次 1.5s 后的重读（显示器初始化完成后通常回正常值）。
     func syncFromDisplay(_ display: DisplayDevice) {
-        queue.sync {
-            guard case .success(let v) = DDCController.shared.readVCP(self.channel.vcpCode, on: display.id),
-                  v.max > 0 else { return }
-            let mapped = Int(round(Double(v.current) * Double(Self.levelCount) / Double(v.max)))
-            let newLevel = min(Self.levelCount, Swift.max(0, mapped))
-            let key = defaultsKey(for: display)
-            self.levels[key] = newLevel
-            self.maxima[key] = v.max
-            self.targetValues[key] = v.current
-            self.actualValues[key] = v.current
-            self.displayIDs[key] = display.id
-            UserDefaults.standard.set(newLevel, forKey: key)
+        queue.sync { syncLocked(display) }
+    }
+
+    /// 仅在自身串行队列上执行；重读回调也在同一队列，直接调用避免 queue.sync 自锁。
+    private func syncLocked(_ display: DisplayDevice) {
+        let key = defaultsKey(for: display)
+        guard case .success(let v) = DDCController.shared.readVCP(self.channel.vcpCode, on: display.id),
+              v.max > 0 else { return }
+        let dirty = v.max >= 0xFFFF
+            || (maxima[key].map { v.max > $0 * 4 } ?? false)
+        if dirty {
+            if dirtySyncRetry.insert(key).inserted {
+                Diag.log("DDC \(channel.rawValue) 唤醒脏读数 max=\(v.max) cur=\(v.current)，1.5s 后重读")
+                queue.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                    guard let self else { return }
+                    self.dirtySyncRetry.remove(key)
+                    self.syncLocked(display)
+                }
+            }
+            return
         }
+        dirtySyncRetry.remove(key)
+        let current = min(v.current, v.max)
+        let mapped = Int(round(Double(current) * Double(Self.levelCount) / Double(v.max)))
+        let newLevel = min(Self.levelCount, Swift.max(0, mapped))
+        self.levels[key] = newLevel
+        self.maxima[key] = v.max
+        self.targetValues[key] = current
+        self.actualValues[key] = current
+        self.displayIDs[key] = display.id
+        UserDefaults.standard.set(newLevel, forKey: key)
     }
 
     /// 跳一步，返回调整后的档位（16 档，仅供状态显示/OSD 反推）。

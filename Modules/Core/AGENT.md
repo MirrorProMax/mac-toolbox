@@ -106,7 +106,7 @@
 
 ### MediaLevelService（多路隔离的唯一收口）
 - `start(brightnessAvailable:, volumeAvailable:)` 两个标志用 `||` 取并集；`reconfigure()` 算 `available && Preferences.xxxEnabled` → `enabledChannels` 同时赋给两个 monitor；（AudioMonitor 已随 HomePod 自动切回功能于 2026-12-07 整体移除。）
-- **唤醒 / 解锁后必须重建输入链路**：锁屏与睡眠会拆掉 CGEventTap 会话、关掉 IOHIDManager 设备句柄、让 IOAVService 失效。`observeSessionResume()` 同时监听 `NSWorkspace.didWakeNotification`、`screensDidWakeNotification`、`sessionDidBecomeActiveNotification` 与分布式 `com.apple.screenIsUnlocked`，合并后延迟 2s 执行 `DDCController.invalidate()` + `KeyMonitor.restart()` + `HIDKeyMonitor.restart()` + 重新 `syncFromDisplay`。**不要只依赖 tap 回调里的 `tapDisabledByTimeout` 重启用**：睡眠后 Mach port 可能已死，回调不会再来，`isRunning` 仍是 true。状态文件里的 `tapEnabled` / `hidRunning` 用于区分「已启动」与「实际可用」。
+- **唤醒 / 解锁后必须重建输入链路**：锁屏与睡眠会拆掉 CGEventTap 会话、关掉 IOHIDManager 设备句柄、让 IOAVService 失效。`observeSessionResume()` 同时监听 `NSWorkspace.didWakeNotification`、`screensDidWakeNotification`、`sessionDidBecomeActiveNotification` 与分布式 `com.apple.screenIsUnlocked`，合并后延迟 2s 执行 `DDCController.invalidate()` + `KeyMonitor.restart()` + `HIDKeyMonitor.restart()` + 重新 `syncFromDisplay`。**不要只依赖 tap 回调里的 `tapDisabledByTimeout` 重启用**：睡眠后 Mach port 可能已死，回调不会再来，`isRunning` 仍是 true。状态文件里的 `tapEnabled` / `hidRunning` 用于区分「已启动」与「实际可用」。**重建后的 `syncFromDisplay` 必须拒收脏读数**（2026-12-17 实测 Mi Monitor：唤醒后 DDC 先回 `max=0xFFFF=65535、cur=0` 的占位回复，照单全收会把步幅算成 ±3277、百分比按 /65535 显示——OSD 显示 5% 而屏幕全亮、按键明暗闪烁）：`NativeLevel.syncLocked` 丢弃 `max ≥ 0xFFFF` 或超过已缓存良好值 4 倍的读数，保留唤醒前缓存并 1.5s 后重读一次。
 - 合并后由 #02 模块一次登记两条通道，未启用的那一路键必须放行给系统。**不要**简化成忽略偏好开关的「媒体总开关」或无条件接管。
 
 ## 5. 不可随意改动 / 踩坑清单
