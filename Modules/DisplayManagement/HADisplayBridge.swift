@@ -16,8 +16,9 @@ import Darwin
 ///   本桥不直接写 DDC——键盘与家庭 App 都在目标值层互动，实际值的写入只有
 ///   NativeLevel 一条链路，不存在两个追赶器抢总线。
 ///   **HA 滑条绑定目标亮度**：目标值立即上报，实际亮度不上报（本机静默向目标对齐）。
-///   0 = 各屏最暗（不再息屏；息屏由菜单「手动息屏」承担）；
-///   从 0 调到 1~100 = 唤醒一次后写亮度。
+///   0 = Mac 侧息屏（IODisplayWrangler，不是把 DDC 调到 0）；息屏后任意用户活动
+///   （鼠标移动 / 按键）点亮屏幕，屏幕落到最低亮度，家庭侧同步为 1%。
+///   1~100 = 逐台映射写 DDC 亮度。
 /// - `light.显示器音量`（brightness 滑条 → **显示器 DDC 音量**（NativeLevel.volume
 ///   通道，与 #02-2 键盘同一链路、同一台目标屏）；2026-12-07 改绑——旧口径「Mac 系统
 ///   输出音量」对 HDMI/DP 显示器音频不可控（Mi Monitor 实测读写均失败）且与实体名
@@ -27,6 +28,9 @@ import Darwin
 /// 音量开关语义：OFF = 该通道写 0，ON = 恢复上次非零值。
 /// 注：曾有过独立的息屏/激活 switch 实体（`mactoolbox/display/sleep/*`），已移除；
 /// 连接时会发空 retain 清理 HA 残留，息屏/唤醒走菜单入口与亮度滑条 0。
+/// 2026-12-19：亮度滑条 0 真正息屏（Mac 侧 IODisplayWrangler），用户活动点亮后
+/// 落最低亮度并上报家庭 1%；唤醒检测走 CGEventTap 用户活动（本机实测
+/// CGDisplayIsAsleep / DDC 应答在息屏后都不变化，无法轮询屏幕状态）。
 final class HADisplayBridge {
     static let shared = HADisplayBridge()
 
@@ -69,6 +73,10 @@ final class HADisplayBridge {
     private var lastVolume = 30
     /// 亮度滑条 0 对应的「已息屏」状态。仅主线程访问（MQTT 回调统一切主线程）。
     private var isAsleep = false
+    /// 息屏期间的唤醒监听：只监听用户活动（鼠标移动 / 按键），检测到第一个活动即停用。
+    /// 实测本机息屏后 CGDisplayIsAsleep 与 DDC 应答都不变化，不能靠轮询屏幕状态判断唤醒。
+    private var wakeMonitorTap: CFMachPort?
+    private var wakeMonitorSource: CFRunLoopSource?
     /// 唤醒后 DDC 需要一点时间恢复应答，延迟写入；新命令到达会取消旧任务。
     private var pendingBrightnessWrite: DispatchWorkItem?
     /// 本机调光回传的防抖：亮度 / 音量各自合并，按住键连发时上限约 5 次/秒。
@@ -126,6 +134,8 @@ final class HADisplayBridge {
     }
 
     func stop() {
+        stopWakeMonitor()
+        isAsleep = false
         pendingBrightnessWrite?.cancel()
         pendingBrightnessWrite = nil
         for work in localLevelDebounce.values { work.cancel() }
@@ -139,22 +149,24 @@ final class HADisplayBridge {
         DisplayWake.setPreventSleep(false)
     }
 
-    /// 手动唤醒（菜单入口）。与亮度滑条 0→非零 等价，同步 HA 状态。
+    /// 手动唤醒（菜单入口）。与亮度滑条 0→1 等价：点亮后落最低亮度、家庭同步 1%。
     func wakeNow() {
         pendingBrightnessWrite?.cancel()
         pendingBrightnessWrite = nil
+        stopWakeMonitor()
         isAsleep = false
         DisplayWake.wakeDisplay()
-        publishBrightnessState(lastBrightness)
+        publishBrightnessState(1)
+        let work = DispatchWorkItem { [weak self] in
+            self?.writeChannelDDC(.brightness, percent: 1)
+        }
+        pendingBrightnessWrite = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
-    /// 手动息屏（菜单入口）。与亮度滑条归零等价，同步 HA 状态。
+    /// 手动息屏（菜单入口）。与亮度滑条归零等价：Mac 侧息屏、家庭同步 0%。
     func sleepNow() {
-        pendingBrightnessWrite?.cancel()
-        pendingBrightnessWrite = nil
-        isAsleep = true
-        DisplayWake.sleepDisplay()
-        publishBrightnessState(0)
+        enterSleep()
     }
 
     /// 通知驱动：任一配置变化即重建 / 停止，同步睡眠断言。
@@ -200,8 +212,11 @@ final class HADisplayBridge {
         // 亮度：只同步参考屏（第一台 DDC 屏）的调光：键盘/百分比调光只作用于光标屏，
         // 其它屏的调光不应污染家庭 App 的滑条。
         guard let ref = Self.referenceDisplay(), ref.stableKey == stableKey else { return }
-        // 本地能把亮度写进去说明显示器已在工作，清掉可能过期的睡眠标记。
-        if isAsleep && percent > 0 { isAsleep = false }
+        // 息屏中用户按了亮度键 = 唤醒：停监听、清睡眠标记（屏幕已点亮）。
+        if isAsleep && percent > 0 {
+            isAsleep = false
+            stopWakeMonitor()
+        }
 
         localLevelDebounce[channel]?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -342,9 +357,10 @@ final class HADisplayBridge {
     }
 
     private func publishStates() {
-        isAsleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
+        // 不用 CGDisplayIsAsleep 覆盖：实测本机息屏后它恒为 0，会把真实息屏状态冲掉。
+        // isAsleep 由本桥状态机独占维护（MQTT 回调统一在主线程）。
         if isAsleep {
-            // 息屏时 DDC 停止应答，不读亮度；上报 0，保留上次非零值用于唤醒恢复。
+            // 息屏时不上报亮度、不读 DDC；家庭侧保持 0。
             publishBrightnessState(0)
         } else if let ref = Self.referenceDisplay(),
                   case .success(let v) = DDCController.shared.readVCP(VCPCode.luminance, on: ref.id),
@@ -403,22 +419,32 @@ final class HADisplayBridge {
         }
     }
 
-    /// 亮度通道：**0~100 直接对应每台显示器的 min~100**（家庭 0 = 该屏最暗，不再息屏；
-    /// 息屏改由菜单「手动息屏」承担）。0→非零 = 若 Mac/显示器正在睡眠则唤醒一次；
-    /// 非零之间 = 只调光。音量通道保持单台、OFF = 写 0。
+    /// 亮度通道（2026-12-19 用户定稿）：**家庭 0% = Mac 侧息屏**（IODisplayWrangler），
+    /// 家庭 1~100% = 逐台映射写 DDC 亮度。
+    /// - 0%：息屏，停止唤醒监听之外的一切写入，家庭滑条保持 0。
+    /// - 息屏中收到非零：唤醒一次，屏幕点亮后落到**最低亮度**（家庭 1% 对应值），
+    ///   家庭侧同步为 1%（不是跳回记忆亮度）——由 `handleWakeActivity` 完成。
+    /// - 非息屏的非零→非零：只调光。
+    /// 音量通道保持单台、OFF = 写 0。
     private func setChannel(_ channel: LevelChannel, percent: Int) {
         let p = min(100, max(0, percent))
         if channel == .brightness {
             pendingBrightnessWrite?.cancel()
             pendingBrightnessWrite = nil
-            let needsWake = isAsleep && p > 0
+            if p == 0 {
+                enterSleep()
+                return
+            }
+            let needsWake = isAsleep
             isAsleep = false
             if needsWake {
+                stopWakeMonitor()
                 DisplayWake.wakeDisplay()
-                // 目标亮度立即上报，滑条立刻响应；DDC 等显示器恢复应答后再开始追赶。
-                publishBrightnessState(p)
+                // 唤醒后落到最低亮度（家庭 1%），而不是跳回记忆亮度；
+                // 家庭侧同步 1%。DDC 等显示器恢复应答后再写。
+                publishBrightnessState(1)
                 let work = DispatchWorkItem { [weak self] in
-                    self?.writeChannelDDC(channel, percent: p)
+                    self?.writeChannelDDC(channel, percent: 1)
                 }
                 pendingBrightnessWrite = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
@@ -426,6 +452,89 @@ final class HADisplayBridge {
             }
         }
         writeChannelDDC(channel, percent: p)
+    }
+
+    /// 家庭 0% → Mac 侧息屏（IODisplayWrangler），装唤醒监听。
+    /// 息屏前把每台跟随屏的 DDC 亮度降到最低（家庭 1% 对应值）：
+    /// 这样物理唤醒后屏幕点亮即为最低亮度，不会闪回原亮度。
+    private func enterSleep() {
+        guard preferencesBrightnessEnabled() else { return }
+        pendingBrightnessWrite?.cancel()
+        pendingBrightnessWrite = nil
+        if !isAsleep {
+            for display in Self.brightnessTargets().filter({
+                Preferences.haBrightnessFollow(for: $0.stableKey)
+            }) {
+                let minLevel = Preferences.haBrightnessMin(for: display.stableKey)
+                let maxLevel = Preferences.haBrightnessMax(for: display.stableKey)
+                let ddcPct = Self.ddcPercent(fromHAPercent: 1,
+                                             minLevel: minLevel, maxLevel: maxLevel)
+                NativeLevel.brightness.setPercent(ddcPct, on: display)
+            }
+            isAsleep = true
+            DisplayWake.sleepDisplay()
+            startWakeMonitor()
+        }
+        publishBrightnessState(0)
+    }
+
+    /// 亮度控制总开关：亮度键服务未启用时不该由 HA 息屏（否则亮度无法恢复）。
+    private func preferencesBrightnessEnabled() -> Bool {
+        Preferences.brightnessEnabled
+    }
+
+    // MARK: - 唤醒监听（用户活动 → 屏幕点亮 → 家庭 1%）
+
+    /// 息屏期间监听用户活动作为「屏幕被唤醒」信号。本机实测息屏后
+    /// CGDisplayIsAsleep / DDC 应答都不变化，无法轮询，故走 CGEventTap。
+    /// listenOnly 不吞事件；检测到第一个活动立即表面上报 1% 并停用监听。
+    private func startWakeMonitor() {
+        stopWakeMonitor()
+        let mask: CGEventMask = (1 << CGEventType.mouseMoved.rawValue)
+            | (1 << CGEventType.keyDown.rawValue)
+            | (1 << CGEventType.scrollWheel.rawValue)
+        guard let tap = CGEvent.tapCreate(tap: .cghidEventTap,
+                                          place: .headInsertEventTap,
+                                          options: .listenOnly,
+                                          eventsOfInterest: mask,
+                                          callback: { _, type, _, _ in
+                                              if type == .tapDisabledByTimeout
+                                                  || type == .tapDisabledByUserInput { return nil }
+                                              DispatchQueue.main.async {
+                                                  HADisplayBridge.shared.handleWakeActivity()
+                                              }
+                                              return nil
+                                          },
+                                          userInfo: nil) else {
+            Diag.log("唤醒监听：CGEventTap 建立失败（辅助功能未授权？）")
+            return
+        }
+        wakeMonitorTap = tap
+        wakeMonitorSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        if let source = wakeMonitorSource {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        CGEvent.tapEnable(tap: tap, enable: true)
+        Diag.log("唤醒监听：已启动")
+    }
+
+    private func stopWakeMonitor() {
+        if let tap = wakeMonitorTap { CGEvent.tapEnable(tap: tap, enable: false) }
+        if let source = wakeMonitorSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        wakeMonitorTap = nil
+        wakeMonitorSource = nil
+    }
+
+    /// 用户活动点亮屏幕：屏幕此时已是息屏前设好的最低亮度，
+    /// 家庭侧同步为 1%（0%=息屏，1%=最低亮度，避免两档同名）。
+    private func handleWakeActivity() {
+        guard isAsleep else { return }
+        isAsleep = false
+        stopWakeMonitor()
+        Diag.log("唤醒监听：检测到用户活动，屏幕点亮、上报家庭 1%")
+        publishBrightnessState(1)
     }
 
     /// 真正执行命令并回报状态。percent 0~100。
