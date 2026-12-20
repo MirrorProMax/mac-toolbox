@@ -49,34 +49,6 @@ enum DisplayWake {
         }
     }
 
-    // MARK: - DDC 硬关屏（#02-3 家庭亮度 0%）
-
-    /// 对指定屏写 DDC 0xD6=0x02（standby）：断背光、控制板重启后恢复。
-    /// 本机 Mi Monitor 2026-12-20 实测：写后 DDC 通道失联=屏幕真正熄灭；
-    /// 写回 0x01 后约 3s 屏幕自行点亮。与 Mac 侧 IODisplayWrangler 不同，
-    /// 这条路径绕过 UURemote 等持续注入的 UserIsActive，熄屏必定生效。
-    static func powerOff(_ displays: [DisplayDevice]) {
-        for d in displays {
-            let result = DDCController.shared.writeVCPOnly(VCPCode.power, value: 0x02, on: d.id)
-            if case .failure(let e) = result {
-                Diag.log("DDC 关屏失败 display=\(d.id)：\(e.localizedDescription)")
-            }
-        }
-        Diag.log("DDC 硬关屏：已对 \(displays.count) 台屏写 0xD6=0x02")
-    }
-
-    /// 对指定屏写 DDC 0xD6=0x01（on）点亮。显示器重启期间进程内旧 IOAVService 句柄失效，
-    /// 故唤醒方在延迟写亮度前必须 `DDCController.shared.invalidate()` 重新枚举。
-    static func powerOn(_ displays: [DisplayDevice]) {
-        for d in displays {
-            let result = DDCController.shared.writeVCPOnly(VCPCode.power, value: 0x01, on: d.id)
-            if case .failure(let e) = result {
-                Diag.log("DDC 点亮失败 display=\(d.id)：\(e.localizedDescription)")
-            }
-        }
-        Diag.log("DDC 硬唤醒：已对 \(displays.count) 台屏写 0xD6=0x01")
-    }
-
     private static func postMouseMoved(_ p: CGPoint) {
         // mouseMoved 事件不使用鼠标键参数，惯例传 .left（CoreGraphics 忽略）。
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
