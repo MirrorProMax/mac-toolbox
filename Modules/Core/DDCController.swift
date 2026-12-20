@@ -31,6 +31,9 @@ private let kDDCBufferSize = 12
 enum VCPCode {
     static let luminance: UInt8 = 0x10
     static let volume: UInt8 = 0x62
+    /// DDC 电源管理（MCCS 0xD6）：0x01=on，0x02=standby（断背光、控制板重启后恢复）。
+    /// 仅用于 #02-3 家庭亮度 0% 硬关屏；不用于常规亮度/音量。
+    static let power: UInt8 = 0xD6
 }
 
 struct DDCValue {
