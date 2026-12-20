@@ -16,9 +16,10 @@ import Darwin
 ///   本桥不直接写 DDC——键盘与家庭 App 都在目标值层互动，实际值的写入只有
 ///   NativeLevel 一条链路，不存在两个追赶器抢总线。
 ///   **HA 滑条绑定目标亮度**：目标值立即上报，实际亮度不上报（本机静默向目标对齐）。
-///   0 = 背光归零（DDC 亮度写 0）。Mac 侧 IODisplayWrangler/pmset 被 UURemote 挡住、
-///   DDC 电源码 0xD6 断电重启会花屏，故只灭背光、控制板与视频链路全程存活；
-///   熄屏后任意用户活动（鼠标移动 / 按键）写回最低亮度，家庭侧同步为 1%。
+///   0 = 背光归零（DDC 亮度写 0）+ 软件调暗（SoftwareDimmer 全屏黑窗口盖住帧缓冲）。
+///   Mac 侧 IODisplayWrangler/pmset 被 UURemote 挡住、DDC 电源码 0xD6 断电重启会花屏，
+///   故只灭背光、控制板与视频链路全程存活；黑窗口消余光、纯 Mac 侧不碰电源码。
+///   熄屏后任意用户活动（鼠标移动 / 按键）撤黑窗口+写回最低亮度，家庭侧同步为 1%。
 ///   1~100 = 逐台映射写 DDC 亮度。
 /// - `light.显示器音量`（brightness 滑条 → **显示器 DDC 音量**（NativeLevel.volume
 ///   通道，与 #02-2 键盘同一链路、同一台目标屏）；2026-12-07 改绑——旧口径「Mac 系统
@@ -32,7 +33,8 @@ import Darwin
 /// 2026-12-20：亮度滑条 0 用背光归零（DDC 亮度写 0）。先试过 DDC 电源码 0xD6=0x02，
 /// 实测控制板断电重启后视频链路未重建→花屏（需物理关开显示器才恢复），故弃用；
 /// Mac 侧 IODisplayWrangler/pmset 又被 UURemote 持续注入的 UserIsActive 挡住。
-/// 用户活动经 CGEventTap 检测 → 写回最低亮度、家庭同步 1%（无需电源码/句柄重建）。
+/// 2026-12-21（方案 2）：背光归零之上叠 SoftwareDimmer 全屏黑窗口消余光。
+/// 用户活动经 CGEventTap 检测 → 撤黑窗口+写回最低亮度、家庭同步 1%（无需电源码/句柄重建）。
 final class HADisplayBridge {
     static let shared = HADisplayBridge()
 
@@ -137,6 +139,7 @@ final class HADisplayBridge {
 
     func stop() {
         stopWakeMonitor()
+        SoftwareDimmer.undim()
         // 息屏（背光归零）中停用/重建桥（改配置、关 HA）必须先恢复亮度到最低档，
         // 否则屏幕停在 DDC=0 黑屏且唤醒监听已移除，用户无法恢复。
         if isAsleep {
@@ -460,11 +463,15 @@ final class HADisplayBridge {
         pendingBrightnessWrite?.cancel()
         pendingBrightnessWrite = nil
         if !isAsleep {
-            for display in Self.brightnessTargets().filter({
+            let targets = Self.brightnessTargets().filter({
                 Preferences.haBrightnessFollow(for: $0.stableKey)
-            }) {
+            })
+            for display in targets {
                 NativeLevel.brightness.setPercent(0, on: display)
             }
+            // DDC 背光归零之上叠软件调暗：盖黑窗口把帧缓冲压成纯黑，
+            // 消除背光归零后残留的余光。纯 Mac 侧、不碰电源码，绝不花屏。
+            SoftwareDimmer.dim(targets.map { $0.id })
             isAsleep = true
             startWakeMonitor()
         }
@@ -478,6 +485,7 @@ final class HADisplayBridge {
         guard isAsleep else { return }
         isAsleep = false
         stopWakeMonitor()
+        SoftwareDimmer.undim()
         pendingBrightnessWrite?.cancel()
         pendingBrightnessWrite = nil
         var minDDCPct = 1

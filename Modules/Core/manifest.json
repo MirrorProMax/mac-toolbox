@@ -28,7 +28,8 @@
 
     "MediaLevelService.swift",
     "MQTTClient.swift",
-    "DisplayWake.swift"
+    "DisplayWake.swift",
+    "SoftwareDimmer.swift"
   ],
   "resources": [],
   "moduleClass": null
