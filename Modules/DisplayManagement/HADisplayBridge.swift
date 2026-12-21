@@ -19,6 +19,7 @@ import Darwin
 ///   0 = 背光归零（DDC 亮度写 0）+ 软件调暗（SoftwareDimmer 全屏黑窗口盖住帧缓冲）。
 ///   Mac 侧 IODisplayWrangler/pmset 被 UURemote 挡住、DDC 电源码 0xD6 断电重启会花屏，
 ///   故只灭背光、控制板与视频链路全程存活；黑窗口消余光、纯 Mac 侧不碰电源码。
+///   键盘把亮度降到 0 也走同一套息屏（与家庭 0% 一致，2026-12-21 用户定稿）；
 ///   熄屏后任意用户活动（鼠标移动 / 按键）撤黑窗口+恢复到关屏前亮度，家庭侧同步该值。
 ///   1~100 = 逐台映射写 DDC 亮度。
 /// - `light.显示器音量`（brightness 滑条 → **显示器 DDC 音量**（NativeLevel.volume
@@ -34,6 +35,7 @@ import Darwin
 /// 实测控制板断电重启后视频链路未重建→花屏（需物理关开显示器才恢复），故弃用；
 /// Mac 侧 IODisplayWrangler/pmset 又被 UURemote 持续注入的 UserIsActive 挡住。
 /// 2026-12-21（方案 2）：背光归零之上叠 SoftwareDimmer 全屏黑窗口消余光。
+/// 键盘降到 0 经 handleNativeLevel 收 percent=0 → enterSleep（与家庭 0% 同一套）。
 /// 用户活动经 CGEventTap 检测 → 撤黑窗口+恢复关屏前亮度、家庭同步该值（无需电源码/句柄重建）。
 final class HADisplayBridge {
     static let shared = HADisplayBridge()
@@ -187,12 +189,21 @@ final class HADisplayBridge {
     }
 
     private func handleNativeLevel(_ note: Notification) {
-        guard Preferences.haEnabled, client != nil,
-              let info = note.userInfo,
+        guard let info = note.userInfo,
               let channelRaw = info[NativeLevelNotification.channel] as? String,
               let channel = LevelChannel(rawValue: channelRaw),
               let stableKey = info[NativeLevelNotification.stableKey] as? String,
               let percent = info[NativeLevelNotification.percent] as? Int else { return }
+
+        // 键盘把亮度降到 0 = 息屏，是 #02-1 的独立能力，不依赖 HA 是否启用/连接。
+        // 放在 HA guard 之前：即使没启用家庭，键盘降0也黑屏。
+        if channel == .brightness, percent == 0,
+           Self.referenceDisplay()?.stableKey == stableKey {
+            if !isAsleep { enterSleep() }
+            return
+        }
+
+        guard Preferences.haEnabled, client != nil else { return }
 
         // 音量：只同步音量目标屏（与命令下发同一台），DDC 百分比即家庭滑条百分比。
         if channel == .volume {
@@ -212,22 +223,21 @@ final class HADisplayBridge {
         // 亮度：只同步参考屏（第一台 DDC 屏）的调光：键盘/百分比调光只作用于光标屏，
         // 其它屏的调光不应污染家庭 App 的滑条。
         guard let ref = Self.referenceDisplay(), ref.stableKey == stableKey else { return }
-        // 息屏中用户按了亮度键 = 唤醒：点亮并恢复到关屏前亮度。
-        // 息屏时按键的档位写入本就未生效，唤醒后不再用本次档位覆盖，否则物理亮度
-        // 与家庭上报值不一致（物理已恢复关前值，档位却从 1% 起算）。
-        if isAsleep && percent > 0 {
+        // 息屏中按亮度键（非零）= 唤醒：恢复关屏前亮度，不用本次档位覆盖。
+        if isAsleep {
             wakeFromSleep()
             return
         }
 
+        // 非零亮度立即记住（不 debounce）：降到 0 时要用「最后非零档」恢复。
+        // debounce 只合并上报，避免连发时 MQTT 刷屏。
+        let haP = Self.haPercent(fromDDCPercent: percent,
+                                 minLevel: Preferences.haBrightnessMin(for: stableKey),
+                                 maxLevel: Preferences.haBrightnessMax(for: stableKey))
+        if haP > 0 { lastBrightness = haP }
         localLevelDebounce[channel]?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.client != nil, Preferences.haEnabled else { return }
-            // DDC 百分比 → 家庭滑条百分比（按该屏映射上下限反算），保持两端口径一致。
-            let haP = Self.haPercent(fromDDCPercent: percent,
-                                     minLevel: Preferences.haBrightnessMin(for: stableKey),
-                                     maxLevel: Preferences.haBrightnessMax(for: stableKey))
-            self.lastBrightness = max(1, haP)   // 0 只表示全暗，不覆盖唤醒记忆值
             self.publishBrightnessState(haP)
             self.localLevelDebounce[channel] = nil
         }
@@ -457,15 +467,19 @@ final class HADisplayBridge {
                 Preferences.haBrightnessFollow(for: $0.stableKey)
             })
             // 关屏前读参考屏真实亮度并记住，唤醒时恢复到这个值（不是最低亮度）。
-            // 主动读而非只依赖 lastBrightness 历史值：App 刚启动/记录未同步时也准确。
+            // 只在读到非零 DDC 时覆盖：家庭 0% 时 DDC 还是原值（如100）→ 记真实亮度；
+            // 键盘降到 0 时 DDC 已是 0 → 不覆盖，保留 handleNativeLevel 记的「最后非零档」，
+            // 否则 max(1,0)=1 会把记忆冲成最低亮度。
             if let ref = Self.referenceDisplay(),
                case .success(let v) = DDCController.shared.readVCP(VCPCode.luminance, on: ref.id),
                v.max > 0, v.max < 0xFFFF {   // 拒收睡眠/重启时的脏读数（cur=0 max=65535）
                 let ddcPct = Int(round(Double(v.current) * 100.0 / Double(v.max)))
-                let haP = Self.haPercent(fromDDCPercent: ddcPct,
-                                         minLevel: Preferences.haBrightnessMin(for: ref.stableKey),
-                                         maxLevel: Preferences.haBrightnessMax(for: ref.stableKey))
-                lastBrightness = max(1, haP)
+                if ddcPct > 0 {
+                    let haP = Self.haPercent(fromDDCPercent: ddcPct,
+                                             minLevel: Preferences.haBrightnessMin(for: ref.stableKey),
+                                             maxLevel: Preferences.haBrightnessMax(for: ref.stableKey))
+                    lastBrightness = max(1, haP)
+                }
             }
             for display in targets {
                 NativeLevel.brightness.setPercent(0, on: display)
