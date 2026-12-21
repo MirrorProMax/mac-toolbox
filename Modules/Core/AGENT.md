@@ -16,7 +16,7 @@
 | 文件 | 职责 | 谁在用 |
 | --- | --- | --- |
 | `Preferences.swift` | 所有 UserDefaults 键、默认值、读取器与写入器；忽略列表/窗口模式等类型定义 | 全部模块 + 宿主 |
-| `Notifications.swift` | `Notification.Name` 常量 + `.toolboxNativeLevelDidChange` 的 userInfo 键 | #01-1/#01-2/#02-1/#02-2/#02-3 + 宿主 |
+| `Notifications.swift` | `Notification.Name` 常量 + `.toolboxNativeLevelDidChange` 的 userInfo 键 + `.toolboxBrightnessFloorDown`（0% 档再按降进黑屏） | #01-1/#01-2/#02-1/#02-2/#02-3 + 宿主 |
 | `WindowManager.swift` | AX 窗口中心化布局核心：取焦点窗口、目标帧计算、写位置/尺寸、平滑动画 | #01-1 #01-2 及宿主 |
 | `StageManagerDetector.swift` | 判断 macOS 台前调度是否开启 | `Preferences.effectiveMargin` |
 | `IgnoredAppsStore.swift` | 忽略 App 列表的单例模型（`ObservableObject`），增删改查与持久化 | 设置 UI、#01-1、#01-2 |
@@ -102,6 +102,7 @@
   - **状态回传只在落定时发一次**（`postLevelDidChange`）：平滑路径在 `next == target` 那一刻、瞬时路径在写完 DDC 后，用全局队列异步 `.post(.toolboxNativeLevelDidChange)`，userInfo 带 `channel` / `stableKey` / **实际 DDC 值按该显示器 max 换算的百分比**（不是 16 档档位）。**绝不**在每 20ms 的 tick 里 post，也**不要**在 Core 里同步等待订阅者——按住键连发时目标持续前移、chaser 不收敛，全程只产生一条通知。#02-3 的 HA 桥据此把**本机**调光同步到家庭 App；桥自己下发的写入同样会触发落定通知回传，但被 HA 侧的值去重挡住（幂等，不会抖动）。同一处音量分支还会调 `VolumeOSD.shared.show(percent:displayID:)`：工具箱吞掉音量键后系统原生 OSD 不会出现，浮层显示的是真实 DDC 百分比；开关 `Preferences.volumeOSDEnabled` 每次显示时现读，关掉后完全不弹窗。
   - **亮度 OSD 由 `writeValue` 在目标值设定时触发（不是落定时，2026-12-13）**：`showBrightnessOSD(value:key:)` 把目标 DDC 值按该屏 max 换算成百分比交 `BrightnessOSD.shared.show`。**不要挪进 `postLevelDidChange`/chaser 收敛回调**——亮度平滑追赶下连发时 chaser 不收敛，落定触发会让按住键全程 OSD 不动、松手才弹一次。开关 `Preferences.brightnessOSDEnabled` 每次现读。`BrightnessOSD` 与 `VolumeOSD` 是两套独立实例，别合并。
 - `LevelKeyEngine`：单击立即 ±1，连发间隔 140ms→50ms 递减，`newPressGap=0.45s`、`releaseTimeout=1.5s`，按下瞬间锁定目标显示器，到顶/到底停写。**长按不能只看 down 事件续期**：K380 等 HID 键盘长按只发一次按下、不发系统连发，`HIDKeyMonitor` 用 `heldUsages` 维护硬件按下状态并传 `holdCheck` 闭包，看门狗/连发判据都改走 `sessionActive()`——硬件仍按住就每 1.5s 续期看门狗、连发不中断；CGEventTap 路径不传闭包，仍靠系统连发 down 续期。踩坑：`releaseTimeout` 曾把 1.5s 后的长按误判成松手，长按到一半卡住必须重新按（2026-12-08 修复）。
+  - **亮度 0% 档再按降低 = 独立黑屏档（2026-12-21）**：亮度通道在**全新按下**（`isNewPress`）、目标 DDC 已为 0、方向为降时，发 `.toolboxBrightnessFloorDown` 通知后 return，不调 `fireStep`。连发到 0 后按住不放走 `isNewPress=false` 分支，不会重复发——松手后再按才算新的一档。这让「0% 最低亮度档」与「黑屏档」成为相邻两档（黑屏由 HADisplayBridge 消费该通知）。**不要**把这条判断放进 `fireStep`——那里连发帧也会进来，长按到底会误触发黑屏。
 - `KeyMonitor` / `HIDKeyMonitor`：`enabledChannels` 是放行开关，未启用通道事件放行给系统（CGEvent 路径返回原 event，HID 路径直接 return）；音量键还需过 `DisplayAudioGate.isDisplayOutput` 双重门槛。
 
 ### MediaLevelService（多路隔离的唯一收口）

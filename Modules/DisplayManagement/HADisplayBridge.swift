@@ -19,8 +19,9 @@ import Darwin
 ///   0 = 背光归零（DDC 亮度写 0）+ 软件调暗（SoftwareDimmer 全屏黑窗口盖住帧缓冲）。
 ///   Mac 侧 IODisplayWrangler/pmset 被 UURemote 挡住、DDC 电源码 0xD6 断电重启会花屏，
 ///   故只灭背光、控制板与视频链路全程存活；黑窗口消余光、纯 Mac 侧不碰电源码。
-///   键盘把亮度降到 0 也走同一套息屏（与家庭 0% 一致，2026-12-21 用户定稿）；
-///   熄屏后任意用户活动（鼠标移动 / 按键）撤黑窗口+恢复到关屏前亮度，家庭侧同步该值。
+///   键盘把亮度降到 0 = 最低亮度档（屏幕还亮）；在 0% 档再按降低键才进入独立「黑屏」档
+///   —— 黑屏是 0% 之外的额外档位（2026-12-21 用户定稿）。家庭 App 拉 0% 仍直接黑屏。
+///   熄屏后任意用户活动（鼠标移动 / 按键）撤黑窗口+恢复到最低亮度档，家庭侧同步该值。
 ///   1~100 = 逐台映射写 DDC 亮度。
 /// - `light.显示器音量`（brightness 滑条 → **显示器 DDC 音量**（NativeLevel.volume
 ///   通道，与 #02-2 键盘同一链路、同一台目标屏）；2026-12-07 改绑——旧口径「Mac 系统
@@ -35,8 +36,9 @@ import Darwin
 /// 实测控制板断电重启后视频链路未重建→花屏（需物理关开显示器才恢复），故弃用；
 /// Mac 侧 IODisplayWrangler/pmset 又被 UURemote 持续注入的 UserIsActive 挡住。
 /// 2026-12-21（方案 2）：背光归零之上叠 SoftwareDimmer 全屏黑窗口消余光。
-/// 键盘降到 0 经 handleNativeLevel 收 percent=0 → enterSleep（与家庭 0% 同一套）。
-/// 用户活动经 CGEventTap 检测 → 撤黑窗口+恢复关屏前亮度、家庭同步该值（无需电源码/句柄重建）。
+/// 键盘降到 0 只是最低亮度档（handleNativeLevel percent=0 不黑屏）；在 0% 档再按降低键，
+/// LevelKeyEngine 发 .toolboxBrightnessFloorDown → brightnessFloorDown → enterSleep 进黑屏档。
+/// 用户活动经 CGEventTap 检测 → 撤黑窗口+恢复最低亮度档、家庭同步该值（无需电源码/句柄重建）。
 final class HADisplayBridge {
     static let shared = HADisplayBridge()
 
@@ -47,6 +49,19 @@ final class HADisplayBridge {
         NotificationCenter.default.addObserver(
             self, selector: #selector(nativeLevelDidChange(_:)),
             name: .toolboxNativeLevelDidChange, object: nil)
+        // 亮度已在 0% 档还按降低键 → 进入独立「黑屏」档位。
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(brightnessFloorDown),
+            name: .toolboxBrightnessFloorDown, object: nil)
+    }
+
+    /// 0% 档再按降低键：进入黑屏档（与家庭 0% 同一套息屏实现）。
+    /// 只在非息屏时响应；已进入黑屏再次按降低是幂等的，不重复装监听。
+    @objc private func brightnessFloorDown() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isAsleep else { return }
+            self.enterSleep()
+        }
     }
 
     // MARK: - 主题约定
@@ -195,11 +210,28 @@ final class HADisplayBridge {
               let stableKey = info[NativeLevelNotification.stableKey] as? String,
               let percent = info[NativeLevelNotification.percent] as? Int else { return }
 
-        // 键盘把亮度降到 0 = 息屏，是 #02-1 的独立能力，不依赖 HA 是否启用/连接。
-        // 放在 HA guard 之前：即使没启用家庭，键盘降0也黑屏。
+        // 键盘把亮度降到 0 = 最低亮度档（屏幕还亮着），不是黑屏。
+        // 黑屏是独立档位：只有在 0% 档再按降低键（LevelKeyEngine 发 floor-down 通知）才进入。
+        // 家庭侧 0% 保留给息屏，故最低亮度档上报 max(1, haP)，并记为该档唤醒目标
+        // （键盘是从 0% 档进黑屏的，唤醒就回这一档：Mac 最低亮度、家庭 1%）。
+        // 放在 HA guard 之前：这是 #02-1 的独立能力，不依赖 HA 是否启用/连接。
         if channel == .brightness, percent == 0,
            Self.referenceDisplay()?.stableKey == stableKey {
-            if !isAsleep { enterSleep() }
+            if !isAsleep {
+                let floorHaP = max(1, Self.haPercent(
+                    fromDDCPercent: 0,
+                    minLevel: Preferences.haBrightnessMin(for: stableKey),
+                    maxLevel: Preferences.haBrightnessMax(for: stableKey)))
+                lastBrightness = floorHaP
+                localLevelDebounce[channel]?.cancel()
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, self.client != nil, Preferences.haEnabled else { return }
+                    self.publishBrightnessState(floorHaP)
+                    self.localLevelDebounce[channel] = nil
+                }
+                localLevelDebounce[channel] = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(self.localLevelDebounceMs), execute: work)
+            }
             return
         }
 

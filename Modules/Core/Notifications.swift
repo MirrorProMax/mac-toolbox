@@ -23,6 +23,10 @@ extension Notification.Name {
     /// 调光同步到家庭 App。只在落定时发一次，不在每 20ms 的追赶循环里发。
     /// 桥自己下发的写入会在 NativeLevel 侧标记抑制，落定不回传，避免无意义的环。
     static let toolboxNativeLevelDidChange = Notification.Name("ToolboxNativeLevelDidChange")
+    /// 亮度已在最低档（0%）还按下降低键：进入独立「黑屏」档位。
+    /// 由 LevelKeyEngine 在全新按下时发出（连发到 0 后按住不放不重复发），
+    /// HADisplayBridge 据此息屏。让「0% 最低亮度档」和「黑屏档」成为相邻两档。
+    static let toolboxBrightnessFloorDown = Notification.Name("ToolboxBrightnessFloorDown")
 }
 
 /// `.toolboxNativeLevelDidChange` 的 userInfo 键。放 Core 供各模块共用，避免 feature 互相引用。

@@ -60,6 +60,16 @@ final class LevelKeyEngine {
 
             guard isNewPress else { return } // 连发帧只续期，不重复跳档
 
+            // 亮度已在最低档（0%）还按降低键 → 进入独立「黑屏」档位。
+            // 只在全新按下时触发：连发到 0 后按住不放走的是上面的 isNewPress=false 分支，
+            // 不会重复发信号，也不会把一次长按误判成多次「再按」。松手后再按才算新的一档。
+            if self.channel == .brightness, direction < 0,
+               self.levelController.targetDDC(for: display) == 0 {
+                Diag.log("媒体键：亮度已在 0% 档再按降低 → 黑屏档")
+                NotificationCenter.default.post(name: .toolboxBrightnessFloorDown, object: nil)
+                return
+            }
+
             self.cancelRepeat()
             self.pressedDirection = direction
             self.targetDisplay = display
