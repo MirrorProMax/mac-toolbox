@@ -368,11 +368,11 @@ enum Preferences {
         UserDefaults.standard.string(forKey: haTargetDisplayKey) ?? ""
     }
 
-    /// 各显示器亮度映射下限（家庭 App 滑条 0 对应的实际亮度百分比）。
+    /// 各显示器亮度映射下限（家庭 App 滑条 1% 对应的实际亮度百分比）。
     /// JSON dict：stableKey → -100~100。默认 0。
-    /// 映射模型（2026-12-07 用户定稿）：最低/最高即「家庭 0 / 100 对应的显示器亮度」，
-    /// 中间等比线性；最低可为负，负值段直接落 0（家庭 0 → 0）。
-    /// 例：-10 时家庭 0 → 0、家庭 5 → 0、家庭 10 → 1、家庭 100 → 最高。
+    /// 映射模型（2026-12-21 用户定稿）：家庭 0% 已被黑屏占用，亮度档从 1% 起——
+    /// 下限/上限即「家庭 1 / 100 对应的显示器亮度」，中间等比线性，起点平移到 (p-1)/99。
+    /// 下限可为负，负值段落 0（家庭 1 → 0）。例：20 时家庭 1 → 20、家庭 100 → 最高。
     static let haBrightnessMinKey = "haBrightnessMinLevels"
 
     static func haBrightnessMin(for stableKey: String) -> Int {

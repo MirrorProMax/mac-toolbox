@@ -13,9 +13,9 @@ private final class HADisplaySettingsState: ObservableObject {
 
     /// 亮度联动目标列表（在线屏在前，断开的灰显在后）。
     @Published var rows: [DisplayRow] = []
-    /// 每台显示器的亮度映射下限（家庭 App 0 对应的实际亮度）。
+    /// 每台显示器的亮度映射下限（家庭 App 1% 对应的实际亮度）。
     @Published var minLevels: [String: Int]
-    /// 每台显示器的亮度映射上限（家庭 App 100 对应的实际亮度）。
+    /// 每台显示器的亮度映射上限（家庭 App 100% 对应的实际亮度）。
     @Published var maxLevels: [String: Int]
     /// 每台显示器是否跟随家庭 App 亮度联动（新显示器默认 true）。
     @Published var follows: [String: Bool]
