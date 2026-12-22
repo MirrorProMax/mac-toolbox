@@ -22,7 +22,7 @@ struct BrightnessSettings: View {
                     Toggle("显示亮度 OSD", isOn: $osdEnabled)
                         .onChange(of: osdEnabled) { _, value in Preferences.setBrightnessOSDEnabled(value) }
 
-                    NumberRow("每次调整幅度", value: $brightnessStepPercent,
+                    NumberRow("步幅", value: $brightnessStepPercent,
                               formatter: stepFormatter, unit: "%",
                               help: "")
 

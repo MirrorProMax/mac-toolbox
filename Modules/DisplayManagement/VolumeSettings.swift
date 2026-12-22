@@ -18,7 +18,7 @@ struct VolumeSettings: View {
                     Toggle("显示音量 OSD", isOn: $osdEnabled)
                         .onChange(of: osdEnabled) { _, value in Preferences.setVolumeOSDEnabled(value) }
 
-                    NumberRow("每次调整幅度", value: $volumeStepPercent,
+                    NumberRow("步幅", value: $volumeStepPercent,
                               formatter: stepFormatter, unit: "%",
                               help: "")
                 }.padding(settingsCardInset)
