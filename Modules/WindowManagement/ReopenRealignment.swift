@@ -35,6 +35,8 @@ final class ReopenRealignment {
     private var watchTimer: Timer?
     /// 最近一次全局指针按下/抬起的时刻（判定尺寸变化是否用户手动）。
     private var lastPointerActivityAt = Date.distantPast
+    /// 浮层跳过日志节流，避免预览期间每 0.5s 一条。
+    private var lastOverlayLogAt = Date.distantPast
     private var mouseMonitor: Any?
     /// 上一轮采样的焦点窗口（pid + 宽度），用于「连续两轮一致才算稳定」。
     private var lastSample: (pid: pid_t, width: CGFloat)?
@@ -123,6 +125,12 @@ final class ReopenRealignment {
             return
         }
         let window = winRef as! AXUIElement
+        // 空格预览文件的 Quick Look 面板会成为 Finder 的 AX 焦点窗口，
+        // 不属于真实布局，排除它（不重试，避免预览期间反复探测）。
+        if WindowManager.isSystemOverlay(window) {
+            logOverlaySkip(window)
+            return
+        }
         guard !WindowManager.isCentering(window) else {  // #01-1 居中动画中，等它收尾
             retryCheck(hintBundleID)
             return
@@ -209,7 +217,14 @@ final class ReopenRealignment {
         var winRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
               let winRef else { resetSample(); return }
-        guard let frame = WindowManager.judgingFrame(winRef as! AXUIElement) else {
+        let win = winRef as! AXUIElement
+        // 预览面板的宽度会污染 Finder 的用户布局记忆，命中浮层直接重置采样。
+        if WindowManager.isSystemOverlay(win) {
+            resetSample()
+            logOverlaySkip(win)
+            return
+        }
+        guard let frame = WindowManager.judgingFrame(win) else {
             resetSample(); return
         }
         // 桌面窗口守卫：AX 焦点窗口与屏幕等大（Finder 桌面视图）时不采样。
@@ -254,6 +269,22 @@ final class ReopenRealignment {
         lastSample = nil
         changeInProgress = false
         changeUserDriven = false
+    }
+
+    private func logOverlaySkip(_ window: AXUIElement) {
+        let now = Date()
+        guard now.timeIntervalSince(lastOverlayLogAt) > 5 else { return }
+        lastOverlayLogAt = now
+        var subroleRef: CFTypeRef?, titleRef: CFTypeRef?
+        let subrole = (AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subroleRef) == .success)
+            ? (subroleRef as? String ?? "-") : "-"
+        let title = (AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef) == .success)
+            ? (titleRef as? String ?? "-") : "-"
+        var pid: pid_t = 0
+        AXUIElementGetPid(window, &pid)
+        let app = NSRunningApplication(processIdentifier: pid)
+        Diag.log("activateAlign skip overlay app=\(app?.bundleIdentifier ?? "-") "
+            + "subrole=\(subrole) title=\(title)")
     }
 
     /// 帧是否完整落在任一屏的「可见区」内（3pt 容差）。

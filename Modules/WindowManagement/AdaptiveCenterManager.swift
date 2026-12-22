@@ -89,10 +89,6 @@ final class AdaptiveCenterManager {
     private let edgeAnimationQuietPeriod: TimeInterval = 0.35
     /// 判定窗口上 / 下端已顶到屏幕可见区边缘的容差（pt）。
     private let verticalEdgeTolerance: CGFloat = 2
-    /// 系统面板的 AX 子角色：Siri / 聚焦搜索框 / 权限弹窗等系统浮层都是 `AXSystemDialog`，
-    /// 普通 App 窗口是 `AXStandardWindow` / `AXDialog`。cmd+空格 的搜索框即此类型。
-    /// 这一层只看窗口本身、不依赖进程归属，是排除浮层最稳的兜底。
-    private static let systemDialogSubrole = "AXSystemDialog"
     /// 连续多少轮读不到焦点窗口才真正清空状态（5 × 100ms = 500ms）。
     /// 浮层弹出 / 应用切换瞬间 `kAXFocusedApplicationAttribute` 会短暂返回 `cannotComplete`，
     /// 立刻清空状态会让焦点恢复后把原窗口误判成「窗口切换」而重新居中；
@@ -385,11 +381,8 @@ final class AdaptiveCenterManager {
     /// 说明：cmd+空格 的搜索框 `subrole = AXSystemDialog`、所属进程是 `com.apple.campo`（Siri），
     /// 而 `frontmostApplication` 仍是原 App —— 所以单看前台 App、或只列 `com.apple.Spotlight` 都会漏判。
     private func isExcludedApp(_ window: AXUIElement) -> Bool {
-        var subroleRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subroleRef) == .success,
-           let sub = subroleRef as? String, sub == Self.systemDialogSubrole {
-            return true
-        }
+        // 统一浮层判据：AXSystemDialog、Quick Look 预览面板、Finder 下非主窗口等。
+        if WindowManager.isSystemOverlay(window) { return true }
         var pid: pid_t = 0
         if AXUIElementGetPid(window, &pid) == .success,
            let app = NSRunningApplication(processIdentifier: pid), isExcluded(app) {

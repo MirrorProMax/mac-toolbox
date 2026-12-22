@@ -364,6 +364,41 @@ struct WindowManager {
         return (frontWinRef as! AXUIElement)
     }
 
+    /// 系统级临时浮层判据（#01-1 自适应居中与 #01-3 激活对齐共用）。
+    /// 空格预览文件时 Quick Look 面板会成为 Finder 的 AX 焦点窗口，尺寸随图片比例变化
+    /// （实测 470×891 / 732×891），若参与激活对齐或记忆采样，会被误当成 Finder 的
+    /// 用户布局而触发「窗口复位」。Finder 主窗口本身是 AXMain=true 的标准窗口，
+    /// 因此「Finder 下非主窗口」这条只挡预览面板，不影响真实 Finder 窗口。
+    static func isSystemOverlay(_ window: AXUIElement) -> Bool {
+        var subroleRef: CFTypeRef?
+        let subrole = (AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subroleRef) == .success)
+            ? (subroleRef as? String ?? "") : ""
+        // 实测空格预览面板的子角色就是 "Quick Look"（归属 com.apple.finder、标题「快速查看」），
+        // 与 AXSystemDialog 一样属于系统浮层。
+        if subrole == "AXSystemDialog" || subrole == "Quick Look" { return true }
+
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(window, &pid) == .success,
+              let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        let id = app.bundleIdentifier?.lowercased() ?? ""
+        let name = app.localizedName?.lowercased() ?? ""
+        if id.contains("quicklook") || id.contains("qlpreview")
+            || name.contains("quicklook") || name.contains("快速预览") {
+            return true
+        }
+        if app.activationPolicy != .regular,
+           let path = app.bundleURL?.path, path.hasPrefix("/System/") {
+            return true
+        }
+        if id == "com.apple.finder" {
+            var mainRef: CFTypeRef?
+            let isMain = (AXUIElementCopyAttributeValue(window, kAXMainAttribute as CFString, &mainRef) == .success)
+                ? (mainRef as? Bool ?? true) : true
+            if !isMain { return true }
+        }
+        return false
+    }
+
     /// 读取窗口的「判定用」帧（Cocoa 坐标）：优先 CG 渲染帧（真实呈现——AX 回读可能停在
     /// 「请求值」，见 `adjustCurrentWindow` 注释），拿不到退回 AX 帧。
     /// #01-2 点击复位与 #01-3 激活对齐共用同一判定基准。

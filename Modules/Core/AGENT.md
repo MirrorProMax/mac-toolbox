@@ -73,7 +73,8 @@
 ### WindowManager（#01-1/#01-2 共用）
 - 主入口 `adjustCurrentWindow()`（#01-2 点图标）、`targetFrame(for:frame:visible:screen:margin:)`（记忆模式目标布局）、`applyLayout(_:to:mode:bundleID:)`。
 - **手动复位绕过面积门槛（2026-12-11 用户要求，不可回退）**：`adjustCurrentWindow()` 的唯一跳过条件是 App 模式记录为「忽略」——手动点复位是明确意图，小窗口（面积 ≤ `ignoreResetArea` 阈值）也要尝试复位；此前「无模式记录时按面积 `return`」的门槛已删除。「忽略复位的窗口面积」阈值现在**只约束自动复位（#01-3 激活对齐，`ReopenRealignment`）**。两道独立保护仍在：忽略态 App 跳过、与屏幕等大的桌面窗口跳过（防把 Finder 桌面拖走）。
-- 读：`focusedWindow()`、`getFrame()`、`judgingFrame()`、`readStableFrame`（同步阻塞、0.8s/25ms，**只用于显式动作**，禁止进常驻轮询）。
+- 读：`focusedWindow()`、`getFrame()`、`judgingFrame()`、`readStableFrame`（同步阻塞、0.8s/25ms，**只用于显式动作**，禁止进常驻轮询）、`isSystemOverlay(_:)`（#01-1/#01-3 共用的系统浮层判据：`AXSystemDialog` / `Quick Look` 子角色、quicklook 进程、/System/ 非 regular 进程、Finder 下 `AXMain=false` 的窗口）。
+- **空格预览 Quick Look 面板排除（2026-12-22）**：Finder 空格预览时 Quick Look 面板会成为 Finder 的 AX 焦点窗口，实测 `subrole="Quick Look"`、`title="快速查看"`、归属 `com.apple.finder`、`AXMain=false`，尺寸随图片比例变化（470×891 / 732×891 / 1304×763）。若参与 #01-3 激活对齐/记忆采样，会被误当 Finder 布局触发复位并污染 `effectiveFrame.1.com.apple.finder`；`isSystemOverlay` 统一识别，#01-1 与 #01-3 都必须调用。
 - 写：`setPosition`（#01-1 自适应居中只用它，永不写尺寸）；`setFrame` / 动画里的 `writeAXSize` 只由 #01-2 复位使用。**没有 `setVerticalFill` / `setHorizontalFill`**（贴边补齐已移除，它曾把窗口拉到上下/左右铺满）。
 - **按轴独立可拉伸探测（2026-12-08）**：`applyFrame` 入口用 `resizableAxes()`（原 `canResize` 整窗一刀切已废弃）横向 / 纵向分别 ±4pt 双向探测——横向只写宽度、纵向只写高度。某轴拉不动（如「设置」宽度固定但高度可变）就把该轴的尺寸 + 位置都写回 from 当前值（既不拉伸也不平移，避免固定宽窗口被拽到目标 x 挪位），另一轴照常；两轴都拉不动才整体跳过。做法是构造 `resolvedTo` 裁剪目标帧后透传给下游 `setFrame`/`setTarget`/`recenterToActual`，固定轴的收尾居中自然以 from 为锚。探测每轴写回原尺寸清残留。
   - ⚠️ **步长必须 ≥ 4pt，不能用 ±1pt**：AX 上报的窗口帧是整数化的，真实宽度 740.5 会报成 741；此时写 742 / 740 都能「对上」（740 就是真实宽度）→ 固定宽度窗口被判成可拉伸 → 把它的 x 拽向目标位置，用户看到「打开设置 App 往左飘一下」。4pt 压过 0.5pt 的整数化误差上界。代价：真正可拉伸的窗口会有一次 4pt 抖动，只在显式动作路径发生。
