@@ -622,13 +622,16 @@ final class HADisplayBridge {
 
         // 音量：写目标显示器的 DDC。当前输出非显示器音频时无目标，不回报状态
         // （optimistic=false 会弹回），与键盘通道口径一致。
+        // 家庭侧命令向 5% 步幅四舍五入吸附（51→50、53→55）：写入、记忆、上报同一吸附值，
+        // 落定回传与乐观上报相等而被去重，不会抖动。键盘链路不经此处，步幅不受影响。
+        let snapped = min(100, ((p + 2) / 5) * 5)
         guard let d = volumeTargetDisplay() else {
-            Diag.log("MQTT 音量 无目标显示器（当前输出非显示器音频），跳过 p=\(p)")
+            Diag.log("MQTT 音量 无目标显示器（当前输出非显示器音频），跳过 p=\(snapped)")
             return
         }
-        NativeLevel.volume.setPercent(p, on: d)
-        if p > 0 { lastVolume = p }
-        publishVolumeState(p)
+        NativeLevel.volume.setPercent(snapped, on: d)
+        if snapped > 0 { lastVolume = snapped }
+        publishVolumeState(snapped)
     }
 
     /// 音量通道的目标显示器：与 #02-2 键盘同一台（目标屏 + 当前输出为显示器音频）。
