@@ -581,6 +581,9 @@ struct WindowManager {
         /// 目标布局中心（AX 坐标）。推进公式用「尺寸收敛到中心」而非独立插 x/y，
         /// 见 `chase` 注释。
         let targetCenterAX: CGPoint
+        /// 起点中心与目标中心重合（≤2pt）时只写尺寸、位置由中心严格推导：
+        /// 宽窄模式切换（天气等）属此类，少一条同步 AX IPC、中心零漂移、无位置尾段碎步。
+        let centerLocked: Bool
         /// 目标帧（Cocoa 坐标），终帧同步写入用。
         let targetCocoa: CGRect
         /// 用户定义步长（单位 pt）：size 每帧推进 stepPt（宽度总变化 = stepPt），
@@ -611,6 +614,8 @@ struct WindowManager {
             self.targetAX = targetFrameAX
             self.actualAX = toAXCoords(from)
             self.targetCenterAX = CGPoint(x: targetFrameAX.midX, y: targetFrameAX.midY)
+            self.centerLocked = abs(self.startAX.midX - targetFrameAX.midX) <= 2
+                && abs(self.startAX.midY - targetFrameAX.midY) <= 2
             self.targetCocoa = to
             self.stepPt = stepPt
             self.onFinish = onFinish
@@ -970,6 +975,19 @@ struct WindowManager {
         return (current + (diff > 0 ? s : -s), false)
     }
 
+    /// 连续缓出：每帧走 `min(step, dist × 0.5)`，进入尾段后速度按剩余距离平滑减半，
+    /// 直到 1pt 吸附——没有「全速巡航 → 最后一帧骤停」的节奏断点。
+    /// 仅用于中心锁定的宽窄切换（见 `chase`）；#01-1 与非锁定场景仍用 `advance`。
+    private static func easeOut(_ current: CGFloat, toward target: CGFloat,
+                                step: CGFloat) -> (value: CGFloat, reached: Bool) {
+        let diff = target - current
+        let dist = abs(diff)
+        if dist <= 1 { return (target, true) }
+        let s = min(step, max(1, dist * 0.5))
+        if s >= dist { return (target, true) }
+        return (current + (diff > 0 ? s : -s), false)
+    }
+
     /// chaser 的一个推进帧：每个有效帧把「实际」四条边各朝目标推进（`advance` 缓出模型：
     /// 远端 position 至多 2×stepPt、size 至多 stepPt——见 chase 内步长拆分注释，近端按剩余距离减速）→
     /// 去重写 AX → 四条边全部追上则收尾。
@@ -986,6 +1004,34 @@ struct WindowManager {
         // 写频上限：距上次实际写入不足 1/61 秒的 tick 直接跳过（见注释 1）。
         guard link.timestamp - chaser.lastWriteAt >= 1.0 / 61.0 else { return }
         chaser.lastWriteAt = link.timestamp
+
+        // **中心锁定分支（2026-12-24）**：起点与终点中心重合时，位置不再单独追赶，
+        // 直接由「目标中心 - 当前尺寸/2」推导，每帧只写一条 AX size IPC（少一次跨进程
+        // 同步调用，缓解天气等 App 偶发 300ms+ 卡顿）；步长取用户步长的一半，配合帧率
+        // 提升保持总时长；收尾按剩余距离 1/2 连续衰减（50→25→12→6→3→1），
+        // 无「匀速大跳后骤降小碎步」的节奏断裂。
+        if chaser.centerLocked {
+            let sizeStep = chaser.stepPt * 0.5
+            let wAdv = easeOut(chaser.actualAX.width, toward: chaser.targetAX.width, step: sizeStep)
+            let hAdv = easeOut(chaser.actualAX.height, toward: chaser.targetAX.height, step: sizeStep)
+            let w = wAdv.value, h = hAdv.value
+            let x = chaser.targetCenterAX.x - w / 2
+            let y = chaser.targetCenterAX.y - h / 2
+            chaser.actualAX = CGRect(x: x, y: y, width: w, height: h)
+            let sizeChanged = chaser.lastSize == nil
+                || abs(w - chaser.lastSize!.width) > 0.01
+                || abs(h - chaser.lastSize!.height) > 0.01
+            if sizeChanged {
+                writeAXSize(chaser.writer, CGSize(width: w, height: h))
+                chaser.lastSize = CGSize(width: w, height: h)
+            }
+            chaser.tickCount += 1
+            Diag.log("frameChaser frame=\(chaser.tickCount) t=\(String(format: "%.3f", link.timestamp)) actual=(\(String(format: "%.0f", x)), \(String(format: "%.0f", y)), \(String(format: "%.0f", w)), \(String(format: "%.0f", h)))")
+            guard wAdv.reached && hAdv.reached else { return }
+            Diag.log("frameChaser DONE after \(chaser.tickCount) frames")
+            finishChasing(chaser)
+            return
+        }
 
         // **步长拆分（2026-12-03 用户试验参数）**：size 步长 = 用户定义步长（宽度每帧
         // 变化 stepPt，居中对称展开时每条缘各分 stepPt/2）；position 步长 = 2×用户步长
@@ -1027,7 +1073,7 @@ struct WindowManager {
             chaser.lastSize = CGSize(width: w, height: h)
         }
         chaser.tickCount += 1
-        Diag.log("frameChaser frame=\(chaser.tickCount) actual=(\(String(format: "%.0f", x)), \(String(format: "%.0f", y)), \(String(format: "%.0f", w)), \(String(format: "%.0f", h)))")
+        Diag.log("frameChaser frame=\(chaser.tickCount) t=\(String(format: "%.3f", link.timestamp)) actual=(\(String(format: "%.0f", x)), \(String(format: "%.0f", y)), \(String(format: "%.0f", w)), \(String(format: "%.0f", h)))")
 
         // 四条边（宽、高、x、y）全部追上才收尾。
         guard wAdv.reached && hAdv.reached && xAdv.reached && yAdv.reached else { return }
