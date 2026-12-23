@@ -586,8 +586,9 @@ struct WindowManager {
         let centerLocked: Bool
         /// 目标帧（Cocoa 坐标），终帧同步写入用。
         let targetCocoa: CGRect
-        /// 用户定义步长（单位 pt）：size 每帧推进 stepPt（宽度总变化 = stepPt），
-        /// position 每帧至多 2×stepPt（平移段提速，试验参数见 chase）。一次变换期间锁定。
+        /// 用户定义步长（单位 pt）：中心锁定分支 size 每帧推进 stepPt（宽度总变化 = stepPt）；
+        /// 非锁定分支 size 每帧 stepPt、position 每帧至多 2×stepPt（平移段提速，见 chase）。
+        /// 一次变换期间锁定。
         let stepPt: CGFloat
         /// 到位后回调，参数是系统实际呈现的稳定帧（供记忆有效布局）。
         let onFinish: ((CGRect) -> Void)?
@@ -940,7 +941,7 @@ struct WindowManager {
         let writer = makeLowTimeoutWriter(window)
         let chaser = FrameChaser(window: window, writer: writer, from: from, to: to,
                                  stepPt: stepPt, onFinish: onFinish)
-        Diag.log("frameChaser START from=\(from) to=\(to) step=\(stepPt) dist=(\(String(format: "%.0f", abs(to.width - from.width))), \(String(format: "%.0f", abs(to.height - from.height))))")
+        Diag.log("frameChaser START from=\(from) to=\(to) step=\(stepPt) centerLocked=\(chaser.centerLocked) dist=(\(String(format: "%.0f", abs(to.width - from.width))), \(String(format: "%.0f", abs(to.height - from.height))))")
         chaser.linkTarget.onTick = { [weak chaser] link in
             guard let chaser else { return }
             WindowManager.chase(chaser, link)
@@ -1004,12 +1005,14 @@ struct WindowManager {
         chaser.lastWriteAt = link.timestamp
 
         // **中心锁定分支（2026-12-24）**：起点与终点中心重合时，位置由「目标中心 - 当前
-        // 尺寸/2」严格推导；线性等速每帧 10pt（用户试验值，最后不足一步直接吸附）。
+        // 尺寸/2」严格推导；线性等速每帧走 `chaser.stepPt`（即设置里的步幅，最后不足一步
+        // 直接吸附）。⚠️ 不要写死 10pt：曾硬编码 10pt 导致日志报 step=100、实际每帧只走
+        // 10pt，用户无法通过设置调节速度（2026-12-24 修正）。
         // 拉伸与位置交替提交：偶数帧写 size、奇数帧写 position，每帧只发一条 AX IPC，
         // 两帧合成一次「对称收缩」，视觉上拉伸与移动穿插进行、不再先单边拉伸后整体归位。
         // 中心仅在 ±sizeStep/2 内微抖、不累积；终帧 setFrame 一次写全帧精确对齐。
         if chaser.centerLocked {
-            let sizeStep: CGFloat = 10
+            let sizeStep = chaser.stepPt
             let wAdv = linearStep(chaser.actualAX.width, toward: chaser.targetAX.width, step: sizeStep)
             let hAdv = linearStep(chaser.actualAX.height, toward: chaser.targetAX.height, step: sizeStep)
             let w = wAdv.value, h = hAdv.value
