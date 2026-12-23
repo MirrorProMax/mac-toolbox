@@ -7,18 +7,17 @@
 - **#07-3 内存压力**（`RAM`）——环长 = 内存占用率，颜色 = 系统压力等级。
 - **#07-4 芯片温度**（`TMP`）——双环：上层彩色 = 「温度压力率」= 全部测温点之和 /（点数 × 100）= 平均温度 / 100（整体热压力）；底层中性色 = 最高温 / 100（单点峰值），底层露出的尾段即峰值超出平均的部分。N 动态取当前设备实际读到的测温点数（M4 约 40）。上层颜色按平均温度绝对阈值（< 60 绿 / < 80 橙 / ≥ 80 红），底层用跟随菜单栏外观的中性色（深色菜单栏白 / 浅色黑）。
 
-## 四个图标 = 四个独立 App
+## 四个图标 = 主 App 的动态图标
 
-macOS 27 把同一 App 的多个菜单栏图标视为一组，⌘ 拖动会一起动。因此四个圆环拆成四个独立 helper App，bundle ID 为 `com.example.mactoolbox.status.{cpu|gpu|ram|temp}`；系统视作四个独立图标，可各自 ⌘ 拖动排序、各自隐藏，位置由各自 `autosaveName` 记住。
+四个圆环与主 App 其余菜单栏图标（#01-2 复位、工具箱主图标）同属一个进程、连续成组，其它 App 和系统图标不会插入中间；代价是不能再各自 ⌘ 拖动排序（只能整组移动）。四环各自显隐、左键排行、右键设置页全部保留。
 
-- helper 放在主 App 的 `Contents/Library/LoginItems/StatusHelper-{kind}.app`，由主 App 用 `Process` 拉起 / 回收；四个进程共用一份二进制，靠 bundle ID 尾缀决定画哪个圆环。
-- 开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`，helper 每 5 秒读取决定显隐（开关响应最多慢 5 秒）；本机自签名（无 team ID）下 App Group 容器不生效，不要改回 App Group。
-- 点击图标（左 / 右键）激活主 App，弹出 #07 设置面板并停在对应页签。
-- 设置面板只有四个选项卡，每页一个「启用」开关，开关偏好键为 `systemMonitorCPU` / `systemMonitorGPU` / `systemMonitorRAM` / `systemMonitorTemp`；GPU 页另有「取最近 N 次」输入（默认 3 次，范围 1–10），偏好键 `systemMonitorGPUAverage`，同样镜像到共享 plist。
+- `SystemMonitorModule` 通过 `statusItemSpecs` 声明四个动态图标，`StatusIconEngine` 统一采集（5 秒一次）、只在数值变化超阈值时重绘，其余时间零重绘。
+- 开关与 GPU 平均次数直接读写 `UserDefaults`，偏好键 `systemMonitorCPU` / `systemMonitorGPU` / `systemMonitorRAM` / `systemMonitorTemp` / `systemMonitorGPUAverage` 保持不变。
+- 设置面板四个选项卡，每页一个「启用」开关；GPU 页另有「取最近 N 次」输入（默认 3 次，范围 1–10）。
 
 ## 排行榜（左键）
 
-左键点圆环弹排行窗（NSPopover，无标题栏 / 关闭按钮；点外部任意处自动关——accessory App 上 `.transient` 不可靠，靠全局鼠标监听兜底；点另一个圆环会自动关掉前一个——四个 helper 是独立进程，靠分布式通知互斥），右键进 #07 设置。排行每 5 秒刷新，按 App 聚合 Top 10：
+左键点圆环弹排行窗（NSPopover，无标题栏 / 关闭按钮；点外部任意处自动关——accessory App 上 `.transient` 不可靠，靠全局鼠标监听兜底；点另一个圆环会自动关掉前一个——同进程内由 `RankingPopoverController.active` 互斥），右键进 #07 设置对应页签。排行每 5 秒刷新，按 App 聚合 Top 10：
 
 - **CPU**：最近 5 秒各 App 的平均 CPU 占用率。
 - **内存**：各 App 当前物理内存占用。
@@ -36,7 +35,7 @@ macOS 27 把同一 App 的多个菜单栏图标视为一组，⌘ 拖动会一�
 - 内存环末尾有一段前景色尾段 = 可回收的边缘部分，通常很细。
 - 温度环是双环叠加（2026-12-12 用户在 E 方案基础上要求加最高温）：上层彩色填充率 `tempPressure` = 平均温度 / 100（整体热压力），底层中性色填充率 `tempMax / 100`（单点最高温），先画底层、上层盖住前面较短的一段，底层尾部露出即「峰值超出平均」。底层色跟随菜单栏外观（`foreground`：深色模式白 / 浅色模式黑），不用纯白以免浅色菜单栏隐形。此前是 E 方案单环（仅平均温），更早的多测温点叠加环代码（`makeTemperatureArcs` / `rankColor`）仍保留未调用，方便回退。单环时期实测平均温度 30–60℃、压力率 0.3–0.6、长期半满恒绿，这正是加底层峰值环的原因。温度数组与最高温都随 5 帧动画插值，两层过渡均平滑。
 - 环中间的标签用窄体 6pt；前景色跟随菜单栏按钮的实际外观（黑 / 白），因为系统浅色模式下菜单栏可能因深色壁纸自动变暗。
-- 圆环每 5 秒轮询一次，只在采样值变化超过阈值时锁定一个目标值、做 0.5 秒短动画（10fps × 5 帧），静止时零重绘：四项采样都由这个轮询驱动、同为 5 秒一次，阈值 CPU 2% / GPU 2% / 内存 0.8% / 温度 0.4°C；动画期间不再采样，只对锁定起止值做 smoothstep 缓动，第 5 帧精确到位。内存压力等级是离散值，不参与插值。这样四个 helper 从合计 2332 mJ/12s 降到 296 mJ/12s，轮询从 1s 拉到 5s 后进一步下降。
+- 圆环每 5 秒轮询一次，只在采样值变化超过阈值时锁定一个目标值、做 0.5 秒短动画（10fps × 5 帧），静止时零重绘：四项采样都由这个轮询驱动、同为 5 秒一次，阈值 CPU 2% / GPU 2% / 内存 0.8% / 温度 0.4°C；动画期间不再采样，只对锁定起止值做 smoothstep 缓动，第 5 帧精确到位。内存压力等级是离散值，不参与插值。这样从最初 30fps 常驻重绘的 2332 mJ/12s 降到 296 mJ/12s，轮询从 1s 拉到 5s 后进一步下降；收回主 App 后又省掉四个 helper 进程的常驻开销。
 
 ## 隐私与权限
 
@@ -44,4 +43,4 @@ CPU/GPU/内存三项来自系统公开的 Mach / IOKit 接口；温度走 IOHID 
 
 ## 构建
 
-由根 `build.sh` 统一构建；本模块 `manifest.json` 的 `kind = feature`，`--modules 07` 可单独打包（会一并编译并内嵌四个 helper App）。核心采集代码不与其它模块互相引用。更多实现约定见本目录 `AGENT.md`。
+由根 `build.sh` 统一构建；本模块 `manifest.json` 的 `kind = feature`，`--modules 07` 可单独打包（四个圆环随主 App 一起编译）。核心采集代码不与其它模块互相引用。更多实现约定见本目录 `AGENT.md`。

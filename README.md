@@ -1,8 +1,8 @@
 # Mac 工具箱 · MacToolbox
 
-一个 macOS 菜单栏 App，用**模块化架构**把多个小工具聚合成同一 App 的多套功能。菜单栏常驻「工具箱」图标（左键打开设置窗口，右键弹出功能菜单）；模块可声明「独立图标」能力，开启时由宿主额外生成图标（如 #01-2 复位窗口）。#07 系统监控的四个圆环是例外：它们是四个独立 helper App 的图标，因此能各自 ⌘ 拖动排序。
+一个 macOS 菜单栏 App，用**模块化架构**把多个小工具聚合成同一 App 的多套功能。菜单栏常驻「工具箱」图标（左键打开设置窗口，右键弹出功能菜单）；模块可声明「独立图标」能力，开启时由宿主额外生成图标（如 #01-2 复位窗口、#07 四个圆环）。全部图标同属主 App、连续成组，不会被其它 App 的图标插进中间，只能整组 ⌘ 拖动。
 
-首次生成的目标顺序（从左到右）为**按模块编号升序，工具箱恒最右**（当前即窗口复位 → CPU → GPU → RAM → TMP → 工具箱）。NSStatusBar 把新图标插到最左，故创建按编号逆序：工具箱最早建，`StatusHelperHost` 倒序拉起 helper 圆环，宿主独立图标的创建时机由 `ToolboxAppDelegate.hostIconCreationDelay()` 按编号比较动态推导——**改模块编号时顺序自动跟随，无需改调度代码**。`autosaveName` 记住位置后创建顺序失效，图标可各自 ⌘ 拖动微调。
+首次生成的目标顺序（从左到右）为**按模块编号升序，工具箱恒最右**（当前即窗口复位 → CPU → GPU → RAM → TMP → 工具箱）。NSStatusBar 把新图标插到最左，故工具箱主图标最早建，`StatusItemManager` 把各模块的 `statusItemSpecs` 按编号升序展平后整体倒序创建——**改模块编号时顺序自动跟随，无需改调度代码**。所有图标共用 `com.example.mactoolbox.statusitem.*` 前缀的 `autosaveName` 记住成组位置。
 
 > 所有模块均已脱敏：不含个人姓名、私人仓库地址、本机路径、设备标识或凭据。
 
@@ -12,7 +12,6 @@
 App/                  宿主层（稳定，新增功能时无需改动）
   ToolboxModule.swift     能力定义 ModuleCapabilities + 模块协议 + 注册表
   StatusItemManager.swift 独立菜单栏图标的统一创建 / 移除
-  StatusHelperHost.swift  #07 四个独立 helper 进程的启动/回收与开关镜像（仅打包 #07 时编译）
   MenuBarController.swift 主菜单：消费 .menu 能力
   ToolboxSettingsView.swift 设置窗口：App 通用项 + 消费 .settings / .browserExtension
   ToolboxGeneralSettingsView.swift App 级设置面板（开机启动等）
@@ -30,7 +29,7 @@ Modules/              功能模块，每个目录自带 manifest.json
   PDFWidthAligner/     #04 PDF 宽度对齐
   SafariImageSaver/    #05 Safari 图片保存
   EjectLock/           #06 推出键自定义
-  SystemMonitor/       #07 系统监控（#07-1 CPU / #07-2 GPU / #07-3 内存压力 / #07-4 芯片温度，四个独立 helper App 图标）
+  SystemMonitor/       #07 系统监控（#07-1 CPU / #07-2 GPU / #07-3 内存压力 / #07-4 芯片温度，四个动态圆环图标）
 ```
 
 **核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只认识 `ToolboxModule` 协议声明的能力，不 import、不硬编码任何具体模块。因此：
@@ -54,12 +53,11 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 **复合模块**只需声明多项能力。#01 窗口管理就是例子：`.menu + .settings + .lifecycle + .statusItem`。若某个模块想同时拥有独立图标和文件处理，再补一个 `.fileHandling` 并在 `FileHandlingSpec` 里给出功能实例即可，宿主侧不用改一行。
 
-**#07 是唯一例外**：macOS 27 把同一 App 的多个菜单栏图标视为一组，⌘ 拖动会一起动，所以四个圆环拆成四个独立 bundle ID 的 helper App，不走 `.statusItem`。宿主仅在打包 07 时用编译开关 `INCLUDE_STATUS_HELPERS` 挂上 `App/StatusHelperHost.swift`；新增常规功能仍按能力契约接入，不要照抄这条例外。
-
 三种形态的现成范例：
 
 - **#04 PDF 宽度对齐**：`.fileHandling` —— 接收文件并处理（接收区域开关归 App 层）。
 - **#01 窗口管理**：`.menu + .settings + .lifecycle + .statusItem` —— 菜单里是 #01-1/#01-2 两个开关，菜单栏上是独立复位按钮（复合）。
+- **#07 系统监控**：`.settings + .statusItem + .lifecycle` —— 一个模块声明四个动态图标（`statusItemSpecs` + `imageProvider`），由宿主定时器统一刷新。
 - **#05 Safari 图片保存**：`.browserExtension` —— 扩展随工具箱一起构建并内嵌（`Contents/PlugIns/`），装一次 App 即可在 Safari 启用，宿主统一渲染引导。
 
 ## 功能编号
@@ -107,7 +105,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 #06 推出键自定义：外接键盘（如罗技 K380）的推出 / Eject 键可配两种互斥动作——**长按锁定**（默认 500 毫秒）或**单击切换 Siri**（面板显示则关、隐藏则开，只针对 Siri）。两种模式共用 200~10000 毫秒的时长阈值：锁屏模式下是触发时长，单击模式下是「短按」上限，按到阈值再松手不触发；按住不放只判定一次。自带独立 HID 监听，`--modules 06` 单独打包即可使用。锁屏优先调用 `login.framework` 的 `SACLockScreenImmediate`（动态查找，缺失回退 ⌘⌃Q，回退需辅助功能）。
 
-**#07 系统监控**：菜单栏四个圆环分别显示 CPU 占用率、GPU 占用率、内存压力和芯片温度，默认全开、各有独立开关；设置里四个选项卡对应 #07-1~#07-4，点图标直接打开对应页。四个图标是四个独立 helper App（bundle ID `com.example.mactoolbox.status.{cpu|gpu|ram|temp}`），放在主 App 的 `Contents/Library/LoginItems/`，由主 App 用 `Process` 拉起；开关真相源是 `~/Library/Application Support/MacToolbox/status-visibility.plist`（本机自签名下 App Group 不生效）。圆环只在采样值变化超过阈值时锁定目标、做 0.5 秒短动画（10fps × 5 帧，静止时零重绘），四项每 5 秒轮询一次，GPU 取最近 3 次平均（约 15 秒，次数可在设置页改成 1–10 次），温度在后台队列采样；温度图标为双环——上层彩色平均温、底层中性色最高温。左键圆环看排行（CPU / 内存 / 能耗影响，每 5 秒刷新），GPU 看 2.5 分钟趋势；点外部自动关；右键进 #07 设置。详细约定见 `Modules/SystemMonitor/AGENT.md`。
+**#07 系统监控**：菜单栏四个圆环分别显示 CPU 占用率、GPU 占用率、内存压力和芯片温度，默认全开、各有独立开关；设置里四个选项卡对应 #07-1~#07-4，右键图标直接打开对应页。四个圆环收回主 App，通过 `statusItemSpecs` 的 `imageProvider` 绘制，与工具箱其余图标连续成组；开关与 GPU 平均次数读写 `UserDefaults`。圆环只在采样值变化超过阈值时锁定目标、做 0.5 秒短动画（10fps × 5 帧，静止时零重绘），四项每 5 秒轮询一次，GPU 取最近 3 次平均（约 15 秒，次数可在设置页改成 1–10 次），温度在后台队列采样；温度图标为双环——上层彩色平均温、底层中性色最高温。左键圆环看排行（CPU / 内存 / 能耗影响，每 5 秒刷新），GPU 看 2.5 分钟趋势；点外部自动关；右键进 #07 设置。详细约定见 `Modules/SystemMonitor/AGENT.md`。
 
 **设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 #01~#07 的面板只放各自模块的「是否启用」开关与业务参数（#01 / #02 / #07 内部都用标签页分子功能）。新增模块时，App 层设置无需新增任何项目。
 
@@ -164,7 +162,7 @@ TCC 权限还绑定 App 路径，所以固定安装到 `/Applications`，不要�
 
 - 需要辅助功能权限：#01-1 自适应居中、#01-2 复位、#02-1 亮度控制（亮度键）、#02-2 音量控制（音量键）、#03 退出锁（拦截 ⌘Q）。#06 推出键自定义的监听不需要辅助功能；仅当系统锁屏 API 不可用、回退到 ⌘⌃Q 时才需要。
 - #05 Safari 扩展已内嵌在工具箱里，需在 Safari 设置中启用一次（首次勾「允许未签名扩展」）；#04 PDF 宽度对齐用原生 PDFKit 实现，已编译进 App，**无需 Python / PyMuPDF 等任何外部依赖**。
-- 除 #02-3 会连接局域网内用户自配的 MQTT broker 外，其余模块默认不联网、不上传数据；偏好只存本机 `UserDefaults` 与共享 plist。各模块隐私说明见其 README。
+- 除 #02-3 会连接局域网内用户自配的 MQTT broker 外，其余模块默认不联网、不上传数据；偏好只存本机 `UserDefaults`。各模块隐私说明见其 README。
 
 ## 开源前须知
 

@@ -18,12 +18,10 @@ final class WindowManagementModule: ToolboxModule {
         let resetOn = Preferences.windowReset
         return [
             .toggle(centerOn ? "自适应居中：已开启" : "自适应居中：已关闭",
-                    isOn: centerOn, target: self, action: #selector(toggleAdaptive),
-                    toolTip: "切换窗口或跨屏时自动居中"),
+                    isOn: centerOn, target: self, action: #selector(toggleAdaptive)),
             .separator(),
             .toggle(resetOn ? "复位窗口：已开启" : "复位窗口：已关闭",
-                    isOn: resetOn, target: self, action: #selector(toggleReset),
-                    toolTip: "开关：控制菜单栏上『复位窗口』按钮的显示"),
+                    isOn: resetOn, target: self, action: #selector(toggleReset)),
         ]
     }
 
@@ -46,7 +44,6 @@ final class WindowManagementModule: ToolboxModule {
     /// 独立复位按钮：显隐由 #01-2 开关控制，点击才执行复位。
     let statusItemSpec: StatusItemSpec? = StatusItemSpec(
         symbolName: "macwindow",
-        toolTip: "点击复位当前窗口",
         enabledKey: Preferences.windowResetKey,
         enabledDefault: Preferences.windowResetDefault,
         changeNotification: .toolboxWindowResetDidChange,

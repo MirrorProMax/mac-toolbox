@@ -23,18 +23,6 @@ struct SystemMonitorSettings: View {
     }
 }
 
-/// @AppStorage 写入标准域（键不变），这里把四个开关值与 GPU 平均次数镜像到共享 plist。
-/// helper 每 5 秒读该文件决定显隐；GPU helper 每次采样读次数，无需跨进程通知。
-private func syncBridge(gpuAverage: Int? = nil) {
-    let standard = UserDefaults.standard
-    var values: [IndicatorKind: Bool] = [:]
-    for k in IndicatorKind.allCases {
-        values[k] = standard.object(forKey: k.preferenceKey) != nil
-            ? standard.bool(forKey: k.preferenceKey) : true
-    }
-    StatusBridge.writeAll(values, gpuAverage: gpuAverage)
-}
-
 private struct IndicatorToggle: View {
     let kind: IndicatorKind
     @AppStorage private var enabled: Bool
@@ -45,13 +33,7 @@ private struct IndicatorToggle: View {
     }
 
     var body: some View {
-        Toggle("", isOn: Binding(
-            get: { enabled },
-            set: { newValue in
-                enabled = newValue
-                syncBridge()
-            }
-        )).labelsHidden()
+        Toggle("", isOn: $enabled).labelsHidden()
     }
 }
 
@@ -81,15 +63,10 @@ private struct GPUMonitorSettings: View {
                 Spacer()
                 IndicatorToggle(kind: .gpu)
             }
-            NumberRow("取最近", value: Binding(
-                get: { average },
-                set: { newValue in
-                    average = newValue
-                    syncBridge(gpuAverage: newValue)
-                }
-            ), formatter: integerFormatter(min: StatusBridge.gpuAverageMin,
-                                           max: StatusBridge.gpuAverageMax),
-               unit: "次", help: "", fieldWidth: 44)
+            NumberRow("取最近", value: $average,
+                      formatter: integerFormatter(min: StatusBridge.gpuAverageMin,
+                                                  max: StatusBridge.gpuAverageMax),
+                      unit: "次", help: "", fieldWidth: 44)
         }
         .formStyle(.grouped)
     }

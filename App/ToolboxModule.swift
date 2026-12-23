@@ -25,14 +25,6 @@ struct ModuleCapabilities: OptionSet {
     static let lifecycle = ModuleCapabilities(rawValue: 1 << 5)
 }
 
-/// 模块是否贡献「独立 helper App 的菜单栏图标」（如 #07 的四个圆环）。
-/// 宿主据此在按编号推导图标生成顺序时，知道 helper 图标属于哪个模块——
-/// 改编号时只需改模块 `code`，顺序自动跟随，无需改调度代码。
-protocol StatusHelperProvider: AnyObject {
-    /// 本模块贡献的 helper 图标数量，用于估算它们入栏所需时间。
-    var helperIndicatorCount: Int { get }
-}
-
 /// 「独立菜单栏图标」能力的声明。图标由宿主的 StatusItemManager 统一创建 / 移除。
 struct StatusItemSpec {
     let symbolName: String
@@ -44,22 +36,33 @@ struct StatusItemSpec {
     /// 开关变化通知，宿主监听后即时刷新图标。
     let changeNotification: Notification.Name?
     /// 动态图标提供者：非 nil 时宿主按 refreshInterval 定时调用它更新图标图像
-    /// （#07 圆环短动画曾用它，现已拆成独立 helper，主 App 不再使用）。参数是菜单栏按钮的 effectiveAppearance——
+    /// （#07 的四个圆环用它）。参数是菜单栏按钮的 effectiveAppearance——
     /// 菜单栏可能在系统浅色模式下因深色壁纸自动变暗，与 NSApp 外观不一致，
     /// 必须用按钮自己的外观来选前景色。返回 nil 表示本轮保持原图。
     let imageProvider: ((NSAppearance?) -> NSImage?)?
     /// 动态刷新间隔（秒）。仅在 imageProvider 非 nil 时生效；
     /// 同一个模块的多个动态图标共用宿主的一个定时器，取其中最小间隔。
     let refreshInterval: TimeInterval
-    /// 左键点击图标执行的功能。
-    let onClick: () -> Void
+    /// 左键点击图标执行的功能。需要以按钮为锚点弹 popover 时用 onAnchorClick。
+    let onClick: (() -> Void)?
+    let onAnchorClick: ((NSView) -> Void)?
+    /// 右键行为；nil 时由宿主统一弹该模块设置浮窗。
+    let onRightClick: (() -> Void)?
+    /// 无障碍标签（不显示为界面文案），供系统朗读与自动化识别。
+    let accessibilityLabel: String?
+    /// 菜单栏位置记忆名；nil 时由宿主按 spec key 生成稳定名。
+    let autosaveName: String?
 
-    init(symbolName: String, toolTip: String,
+    init(symbolName: String, toolTip: String = "",
          enabledKey: String? = nil, enabledDefault: Bool = true,
          changeNotification: Notification.Name? = nil,
          imageProvider: ((NSAppearance?) -> NSImage?)? = nil,
          refreshInterval: TimeInterval = 1.0,
-         onClick: @escaping () -> Void) {
+         onClick: (() -> Void)? = nil,
+         onAnchorClick: ((NSView) -> Void)? = nil,
+         onRightClick: (() -> Void)? = nil,
+         accessibilityLabel: String? = nil,
+         autosaveName: String? = nil) {
         self.symbolName = symbolName
         self.toolTip = toolTip
         self.enabledKey = enabledKey
@@ -68,6 +71,10 @@ struct StatusItemSpec {
         self.imageProvider = imageProvider
         self.refreshInterval = refreshInterval
         self.onClick = onClick
+        self.onAnchorClick = onAnchorClick
+        self.onRightClick = onRightClick
+        self.accessibilityLabel = accessibilityLabel
+        self.autosaveName = autosaveName
     }
 }
 
@@ -116,7 +123,7 @@ protocol ToolboxModule: AnyObject {
     var fileHandlingSpec: FileHandlingSpec? { get }
     var statusItemSpec: StatusItemSpec? { get }
     /// 一个模块声明多个独立图标。默认把 `statusItemSpec` 包成单元素数组，
-    /// 因此单图标模块（#01）只需实现旧字段。#07 的四个图标已拆成独立 helper App，不再用此字段。
+    /// 因此单图标模块（#01）只需实现旧字段；#07 的四个圆环由此字段声明。
     var statusItemSpecs: [StatusItemSpec] { get }
     var browserExtensionSpec: BrowserExtensionSpec? { get }
     var lifecycleSpec: LifecycleSpec? { get }

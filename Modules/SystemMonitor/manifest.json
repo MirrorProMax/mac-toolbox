@@ -2,14 +2,17 @@
   "code": "07",
   "name": "系统监控",
   "symbol": "gauge.medium",
-  "summary": "菜单栏用四个圆环显示 CPU、GPU、内存压力与芯片温度（#07-1 / #07-2 / #07-3 / #07-4），可分别开关、单独排序。四个图标是独立 helper App。",
+  "summary": "菜单栏用四个圆环显示 CPU、GPU、内存压力与芯片温度（#07-1 / #07-2 / #07-3 / #07-4），可分别开关。四个图标与主 App 其余图标同属一组。",
   "kind": "feature",
   "sources": [
     "IndicatorKind.swift",
+    "StatusIconEngine.swift",
     "SystemMonitorModule.swift",
     "SystemMetrics.swift",
     "RingIcon.swift",
-    "SystemMonitorSettings.swift"
+    "SystemMonitorSettings.swift",
+    "ProcessRanking.swift",
+    "RankingView.swift"
   ],
   "resources": [],
   "moduleClass": "SystemMonitorModule"

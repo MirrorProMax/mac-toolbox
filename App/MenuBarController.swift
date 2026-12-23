@@ -5,7 +5,11 @@ import UniformTypeIdentifiers
 /// 主菜单栏图标：唯一常驻图标。左键开设置窗口、右键弹功能菜单、拖入文件展开收集容器。
 /// 本类不含任何具体功能，菜单项全部由各模块通过 ToolboxModule 协议贡献。
 final class MenuBarController: NSObject {
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let statusItem: NSStatusItem = {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.autosaveName = "com.example.mactoolbox.statusitem.wrench"
+        return item
+    }()
     private let dropState = DropCollectorState()
     private lazy var collector = DropCollectorPanel(
         state: dropState,
@@ -68,8 +72,6 @@ final class MenuBarController: NSObject {
         } else {
             button.title = "工具箱"
         }
-        button.toolTip = "左键呼出/关闭设置（被其它窗口挡住时点一下即置顶）；右键打开功能菜单；拖动文件时图标下方会展开接收区域"
-
         let view = MenuBarDropTargetView(frame: button.bounds)
         view.autoresizingMask = [.width, .height]
         // 左键三态切换设置窗口（见 ToolboxAppDelegate.toggleSettings）；右键才是功能菜单。

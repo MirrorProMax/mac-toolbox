@@ -80,20 +80,22 @@ struct RankingView: View {
 }
 
 /// 左键点圆环弹出的排行详情：用 NSPopover（无标题栏 / 关闭按钮，点外部自动关闭）。
-/// popover 关闭即停止采样，不让 helper 常驻无谓地读进程。
+/// popover 关闭即停止采样，不让主 App 常驻无谓地读进程。
 final class RankingPopoverController: NSObject, NSPopoverDelegate {
+    /// 四个圆环同在主 App 进程内，一个全局活动指针即可实现互斥，无需跨进程通知。
+    private weak static var active: RankingPopoverController?
+
+    static func closeActive() { active?.popover.close() }
+
     private let model: ProcessRanking
-    private let kind: IndicatorKind
     private let popover = NSPopover()
     private var started = false
-    private var closeObserver: NSObjectProtocol?
     /// 菜单栏 App 是 accessory（无主窗口、永不激活），`.transient` 的「点外部关闭」
     /// 依赖常规 App 的激活状态切换，在 accessory 上不可靠——点其他 App / 桌面不会关。
     /// 用全局鼠标监听补上：监听到本 App 之外的点击就主动关（popover 自身点击不走 global monitor）。
     private var outsideClickMonitor: Any?
 
     init(kind: IndicatorKind) {
-        self.kind = kind
         self.model = ProcessRanking(kind: kind)
         super.init()
         popover.contentViewController = NSHostingController(
@@ -101,26 +103,9 @@ final class RankingPopoverController: NSObject, NSPopoverDelegate {
         popover.contentSize = NSSize(width: 420, height: 520)
         popover.behavior = .transient   // 点 popover 外部任意处自动关闭
         popover.delegate = self
-
-        // 跨进程互斥：别的 helper 弹出前会广播关闭通知，收到就关掉自己。
-        // object 是发起方 kind.rawValue，用来过滤自己（避免自己关自己）。
-        // 主线程队列：popover.close() 必须在主线程调用。
-        closeObserver = DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name(StatusBridge.closeRankingNotification),
-            object: nil, queue: .main
-        ) { [weak self] note in
-            guard let self, self.started else { return }
-            guard let source = note.object as? String, source != self.kind.rawValue else { return }
-            self.popover.close()
-        }
     }
 
-    deinit {
-        if let closeObserver {
-            DistributedNotificationCenter.default().removeObserver(closeObserver)
-        }
-        removeOutsideClickMonitor()
-    }
+    deinit { removeOutsideClickMonitor() }
 
     private func installOutsideClickMonitor() {
         guard outsideClickMonitor == nil else { return }
@@ -146,11 +131,9 @@ final class RankingPopoverController: NSObject, NSPopoverDelegate {
             popover.close()
             return
         }
-        // 先让其他三个 helper 关掉各自的 popover（含停止采样），再弹自己的。
-        // 自己刚要弹，广播里带自己的 kind，监听端会过滤掉，不会误关。
-        DistributedNotificationCenter.default().post(
-            name: Notification.Name(StatusBridge.closeRankingNotification),
-            object: kind.rawValue)
+        // 关掉其它圆环的 popover（含停止采样），再弹自己的。
+        Self.active?.popover.close()
+        Self.active = self
         model.start()
         started = true
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
@@ -159,6 +142,7 @@ final class RankingPopoverController: NSObject, NSPopoverDelegate {
 
     // MARK: NSPopoverDelegate
     func popoverDidClose(_ notification: Notification) {
+        if Self.active === self { Self.active = nil }
         removeOutsideClickMonitor()
         model.stop()
         started = false

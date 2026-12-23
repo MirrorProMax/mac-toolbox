@@ -81,29 +81,15 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         IgnoredAppsStore.shared.reload()
 
         // 独立图标由宿主统一管理；模块只声明 StatusItemSpec。
-        // 创建时机由编号动态推导（见 hostIconCreationDelay），使屏幕从左到右
-        // 恒为「模块编号升序 + 工具箱最右」——用户改编号时无需改调度代码。
+        // 工具箱主图标已建（最右），这里按模块编号升序、每模块内倒序创建，
+        // 使屏幕从左到右恒为「模块编号升序 + 工具箱最右」。
         statusItemManager = StatusItemManager()
+        statusItemManager?.start()
 
         // 独立图标右键 → 该模块的设置浮窗（如右键 #01-2 复位按钮直接看 #01-2 设置）。
         NotificationCenter.default.addObserver(
             self, selector: #selector(showQuickSettings(_:)),
             name: .toolboxQuickSettingsRequest, object: nil)
-
-#if INCLUDE_STATUS_HELPERS
-        // #07 四个图标是独立 helper App：把开关值镜像到共享 plist 供它们读取，
-        // 拉起/回收 helper 进程，并接收图标点击弹出的 #07 设置请求。
-        StatusHelperHost.shared.start()
-        let dnc = DistributedNotificationCenter.default()
-        dnc.addObserver(self, selector: #selector(statusIconOpenSettings(_:)),
-                        name: Notification.Name(StatusBridge.openSettingsNotification), object: nil)
-#endif
-
-        // helper 进程异步入栏；宿主独立图标的创建时机按编号动态推导（见方法注释）。
-        let delay = hostIconCreationDelay()
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            self?.statusItemManager?.start()
-        }
 
         // 常规窗口被关闭（红点 / Cmd+W）时回收 .accessory 策略。
         // AppKit 只有 willClose 通知，触发时该窗口 isVisible 仍是 true，不能当作「还有
@@ -120,67 +106,13 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// 宿主独立图标（statusItemSpecs）的创建延迟，按编号动态推导。
-    ///
-    /// 背景：NSStatusBar 把新图标插到最左，所以屏幕上「从左到右」= 创建顺序的逆序。
-    /// 工具箱主图标最早创建 → 恒最右。要让其余图标按模块编号升序排列，
-    /// 关键在于两类创建源的先后：
-    /// - helper 图标（#07 等，独立进程）：由 StatusHelperHost 在启动时立刻拉起；
-    /// - 宿主独立图标（statusItemSpecs，如复位按钮）：由本类创建，时机由本方法决定。
-    ///
-    /// 推导规则（host 指宿主独立图标，helper 指独立 helper 图标）：
-    /// - 无 helper 图标 → 0，立即创建（无需等待谁）；
-    /// - host 最小编号 < helper 最小编号 → host 应排在 helper 左侧 → 晚于 helper 入栏，
-    ///   延迟 = helper 图标数 × 单个入栏耗时，让 helper 先上屏；
-    /// - host 最小编号 > helper 最小编号 → host 应排在 helper 右侧 → 早于 helper 入栏，
-    ///   延迟 0，立刻创建。
-    ///
-    /// 于是把某模块从 #01 改成 #08 时，它携带的图标会自动从「最后建」变成「最先建」，
-    /// 无需改调度代码——这正是用户 2026-12-11 要求的「生成顺序动态化」。
-    /// 注：helper 进程异步上屏，同一侧内的精确次序靠各源自身倒序（见两处 reversed）。
-    private func hostIconCreationDelay() -> TimeInterval {
-        let helperModules = ModuleRegistry.shared.modules.filter { $0 is StatusHelperProvider }
-        let helperCount = helperModules.reduce(0) { total, module in
-            total + ((module as? StatusHelperProvider)?.helperIndicatorCount ?? 0)
-        }
-        guard helperCount > 0 else { return 0 }
-
-        let minHostCode = ModuleRegistry.shared.modules(with: .statusItem)
-            .map(\.code).min()
-        let minHelperCode = helperModules.map(\.code).min()
-        guard let host = minHostCode, let helper = minHelperCode else { return 0 }
-
-        if host < helper {
-            // host 排在 helper 左侧，等 helper 全部入栏后再建（每个预留 0.3s）。
-            return 0.3 * TimeInterval(helperCount)
-        }
-        return 0
-    }
-
     func applicationWillTerminate(_ notification: Notification) {
         for module in ModuleRegistry.shared.modules(with: .lifecycle) {
             module.lifecycleSpec?.stop()
         }
         statusItemManager?.stop()
-#if INCLUDE_STATUS_HELPERS
-        StatusHelperHost.shared.stop()
-        DistributedNotificationCenter.default().removeObserver(self)
-#endif
         NotificationCenter.default.removeObserver(self)
     }
-
-#if INCLUDE_STATUS_HELPERS
-    /// #07 独立 helper 图标被点击：弹 #07 设置浮窗，并停在点中的那个页签。
-    @objc private func statusIconOpenSettings(_ note: Notification) {
-        // DistributedNotification 的 object 只能是字符串；兼容 NSNumber 以便进程内直接发。
-        let tab: Int? = (note.object as? NSNumber)?.intValue
-            ?? (note.object as? String).flatMap(Int.init)
-        if let tab {
-            UserDefaults.standard.set(tab, forKey: StatusBridge.settingsKey)
-        }
-        NotificationCenter.default.post(name: .toolboxQuickSettingsRequest, object: "07")
-    }
-#endif
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettings()

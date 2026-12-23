@@ -5,7 +5,7 @@
 ## 1. 仓库定位
 
 - 本仓库是一个**面向开源**的 macOS 菜单栏 App，采用**宿主 + 可插拔模块**架构。
-- `App/` 是宿主层，**稳定不变**：只依赖 `ToolboxModule` 能力与 `ModuleCapabilities` 契约，不 import 任何具体模块。菜单、设置、独立图标、文件处理、扩展引导、生命周期各通道按能力过滤消费，全部遍历 `ModuleRegistry` 生成。唯一例外是 #07 的四个独立 helper 进程由 `App/StatusHelperHost.swift` 管理（多进程生命周期必须挂接在 App 启动 / 退出点）；仅打包 #07 时编译该文件并定义 `INCLUDE_STATUS_HELPERS`，其它模块禁止照此往宿主加专属代码。
+- `App/` 是宿主层，**稳定不变**：只依赖 `ToolboxModule` 能力与 `ModuleCapabilities` 契约，不 import 任何具体模块。菜单、设置、独立图标、文件处理、扩展引导、生命周期各通道按能力过滤消费，全部遍历 `ModuleRegistry` 生成。宿主不认识任何具体功能，也不含任何模块的专属代码。
 - 每个功能是一个独立目录 `Modules/<模块名>/`，自带 `manifest.json`（编号、名称、符号、源文件列表、资源、模块类名）。核心公共代码在 `Modules/Core/`，始终参与编译。
 - `build.sh` 扫描 manifest，`scripts/gen_modules.py` 收集选中模块源码并生成 `build/.generated/GeneratedModules.swift` 注册表（构建产物，不入库）。打包时用 `--modules 01,03` 指定要包含的模块；`Core` 自动包含。
 - **能力契约**：`App/ToolboxModule.swift` 的 `ModuleCapabilities` 定义六项能力：`.menu`（`MenuSpec`）、`.settings`（`SettingsSpec`）、`.fileHandling`（`FileHandlingSpec`）、`.statusItem`（`StatusItemSpec`）、`.browserExtension`（`BrowserExtensionSpec`）、`.lifecycle`（`LifecycleSpec`）。模块声明哪些能力就提供哪些 spec；复合模块声明多项即可。
@@ -29,7 +29,7 @@
   - `Modules/EjectLock/`（#06）— 推出键自定义（长按锁屏 / 单击切换 Siri；自带独立 HID 监听）
   - ~~`Modules/HomePodConnect/`~~ 已移除（2026-12-04）：AirPlay 设备只在投音活跃时出现在 CoreAudio 列表，HomePod 空闲时程序化切换无解。原 #07 编号已于 2026-12-10 复用给系统监控。
   - `Modules/WebDAVService/`（#08）— 网页文件服务：HTTPS + 账号密码 + 多个共享文件夹，iPhone Safari 直接浏览 / 上传 / 下载；自签证书可刷新 / 导出 / 隔空投送。2026-12-14 去掉 URL 令牌（HTTPS + 账号密码已够）。Apple「文件」App 内置服务器只支持 SMB，故不走 WebDAV。目录名保留历史。详见模块 `AGENT.md`。
-  - `Modules/SystemMonitor/`（#07）— 系统监控：#07-1 CPU / #07-2 GPU / #07-3 内存压力 / #07-4 芯片温度，设置面板四个选项卡、每页一个「启用」开关。四个圆环是四个独立 helper App 的图标（独立 bundle ID + `autosaveName`，可各自 ⌘ 拖动排序），放在主 App 的 `Contents/Library/LoginItems/`，由 `App/StatusHelperHost.swift` 用 `Process` 拉起；开关真相源是共享 plist，不走 App Group、不走 `statusItemSpecs`。呈现值以插值动画平滑过渡（底层采样节奏不变）；温度走 IOHID 私有接口在后台队列采样（全扫约 42ms，不阻塞主线程）。详见模块 `AGENT.md`。
+  - `Modules/SystemMonitor/`（#07）— 系统监控：#07-1 CPU / #07-2 GPU / #07-3 内存压力 / #07-4 芯片温度，设置面板四个选项卡、每页一个「启用」开关。四个圆环收回主 App，通过 `statusItemSpecs` 的 `imageProvider` 动态绘制，与 #01 复位图标、工具箱主图标同属一个进程并连续成组，其他 App 图标不会插入中间；失去各自 ⌘ 拖动排序的能力（显隐、左键排行、右键设置页保留）。呈现值以插值动画平滑过渡（底层采样节奏不变）；温度走 IOHID 私有接口在后台队列采样（全扫约 42ms，不阻塞主线程）。详见模块 `AGENT.md`。
 
 ## 2. 脱敏红线（必须遵守）
 
@@ -79,12 +79,12 @@
 - **宿主主菜单**：`ToolboxAppDelegate.buildMainMenu()` 在 `applicationWillFinishLaunching` 里给 App 配完整 `NSApp.mainMenu`（App/文件/编辑/窗口）。菜单栏 App（LSUIElement）默认无主菜单，Cmd+W（关闭窗口）、Cmd+M（最小化）、Cmd+C/V/X/A/Z 等标准键等效全靠主菜单菜单项提供——缺了它窗口收不到这些命令。窗口类 action 用 `performClose:` / `performMiniaturize:` / `performZoom:`，target 留空走第一响应者链自动作用于 keyWindow。accessory 状态下菜单栏不显示但键等效照常生效，切 `.regular` 才显形。别退回 `NSEvent` 局部监听那种补丁。#03 退出锁的 Cmd+Q 拦截在 CGEventTap 层（早于 AppKit 分发），与主菜单键等效不冲突。
 - **Dock 图标（activation policy）**：菜单栏 App 平时 `.accessory`（无 Dock 图标、无运行白点），有常规窗口（设置/关于/快速设置）可见时临时切 `.regular`（Dock 出现图标），窗口全关切回 `.accessory`。`ToolboxAppDelegate.updateActivationPolicy(excluding:)` 是唯一切换点，状态存在 `showingRegularWindows`。**坑**：AppKit 只有 `NSWindow.willCloseNotification`，触发时该窗口 `isVisible` 仍是 `true`，若直接数 `isVisible` 会误判「还有可见窗口」而不切回 accessory，Dock 白点常亮——所以 `windowWillClose` 调 `updateActivationPolicy(excluding: win)` 把正在关的窗口显式排除。菜单栏 `toggleSettings` 走 `orderOut` 不走 close，它自己紧接着调 `updateActivationPolicy()` 即可。切换会写 `Diag.log`（grep `activationPolicy` 可核对）。别退回只监听 willClose 又不去重排除的写法。
 - **应用图标**：矢量源图 `Resources/AppIcon.svg`，改图后跑 `./scripts/make_icon.sh` 生成 `Resources/AppIcon.icns`（入库）；`build.sh` 把它拷进 `Contents/Resources/`，`App/Info.plist` 用 `CFBundleIconFile` 声明。生成脚本只依赖系统自带 `swiftc` / `iconutil`。
-- **独立图标首次生成顺序（按编号动态）**：目标屏幕从左到右 = 模块编号升序 + 工具箱恒最右（当前 `窗口复位(#01-2) → CPU → GPU → RAM → TMP → 工具箱`）。NSStatusBar 把新图标插到最左，故创建按编号逆序：工具箱最早建（`MenuBarController`），helper 图标由 `StatusHelperHost.launchAll()` 倒序拉起，宿主独立图标（`statusItemSpecs`）的创建时机由 `ToolboxAppDelegate.hostIconCreationDelay()` 按编号比较动态推导——host 最小编号小于 helper 最小编号则延迟到 helper 入栏后（晚建排左），大于则立即建（早建排右）。**用户改模块编号（如窗口复位 #01→#08）时顺序自动跟随，禁止再写死具体编号/图标名的调度**。提供 helper 图标的模块实现 `StatusHelperProvider`（声明 `helperIndicatorCount`）即可参与推导。helper 进程异步上屏，同侧内精确次序靠各源自身 `reversed()`。`autosaveName` 记住位置后此顺序失效，以 ⌘ 拖动实际位置为准。
+- **独立图标首次生成顺序（按编号动态）**：目标屏幕从左到右 = 模块编号升序 + 工具箱恒最右（当前 `窗口复位(#01-2) → CPU → GPU → RAM → TMP → 工具箱`）。全部图标都在主 App 进程内：`MenuBarController` 最早建工具箱主图标（最右），`StatusItemManager.refreshAll()` 把各模块的 `statusItemSpecs` 按模块编号升序展平后**整体倒序**创建（NSStatusBar 把新图标插到最左）。**用户改模块编号时顺序自动跟随，禁止写死具体编号/图标名的调度**。每个图标设固定 `autosaveName`（主图标 `com.example.mactoolbox.statusitem.wrench`、其余 `com.example.mactoolbox.statusitem.<code>#<index>`），共用前缀让系统把整组留在相邻槽位，避免系统图标插进中间；不要复用已废弃的 `com.example.mactoolbox.status.{cpu|gpu|ram|temp}`（那是旧 helper 的位置名，会导致组被打散）。
 - **签名身份必须稳定**：`build.sh` 优先用本机固定自签名证书 `MacToolbox Local Signing`（由 `scripts/setup-signing.sh` 生成，私钥只进钥匙串、禁止入库），找不到时回退到改名前的 `MacToolkit Local Signing` 以保留已授予的 TCC 授权，最后才 ad-hoc。禁止把 ad-hoc 当默认发布方式——其 cdhash 每次构建都变，会让辅助功能等 TCC 授权静默失效、反复弹框；且 ad-hoc 构建过一次就可能让固定证书的旧授权失效，需要用户重新授权一次。CI / 发布时用 `SIGN_IDENTITY` 指定 Developer ID 证书。
 - **安装位置固定**：`build.sh` 构建后自动安装到 `/Applications/Mac 工具箱.app` 并替换旧实例。TCC 授权同时绑定签名身份与 App 路径，禁止让用户从 `build/` 等临时目录运行正式 App，否则路径变化会导致授权再次失效。
 - **重建后必定自动拉起**：`build.sh` 会先按**安装目录内的可执行路径前缀**（`/Applications/Mac 工具箱.app/Contents/MacOS/`）识别并 `pkill` 旧实例，安装后**无条件** `open -a` 重新拉起，并轮询 4 秒确认进程真的活着（`open` 返回 0 不代表没崩），失败则重试一次并提示看 `~/Library/Logs/DiagnosticReports`。需要静默构建时加 `--no-launch`。**不要改回按可执行文件名匹配**：改名后旧实例（如 `MacToolkit`）不会被新名字 `MacToolbox` 匹配到，会出现「新版本已安装、旧进程仍在跑」的假生效。**也不要改回「构建前在跑才启动」**：菜单栏 App 没有 Dock 图标，一旦某次 `open` 没成功，状态就会一路传递，之后每次构建都不再启动，用户只看到图标凭空消失。
 
-- **#07 helper 的选择性打包**：`build.sh` 先算 `INCLUDES_STATUS`（`all` 或包含 `07`），仅此时把 `App/StatusHelperHost.swift` 加入主 App 源码、传 `-D INCLUDE_STATUS_HELPERS`，并编译 / 内嵌 / 签名四个 helper App。`ToolboxAppDelegate` 里所有 helper 引用都包在 `#if INCLUDE_STATUS_HELPERS` 内：不含 07 时 `IndicatorKind` / `StatusBridge` 都不参与编译，否则 `--modules 01` 会因为找不到这两个符号直接编译失败。helper 用固定自签名证书 + 空 entitlements（开关走 plist，不用 App Group）；重装前按 `pgrep -f "StatusHelper-"` 杀旧进程，避免累积。
+- **旧版 #07 helper 的升级清理**：2026-12-24 起四个圆环收回主 App，helper 源码与编译 / 签名 / 宿主进程管理全部移除；但 `build.sh` 保留一段按 `pgrep -f "StatusHelper-"` 杀旧进程的清理逻辑，供从旧版本升级上来的用户清掉残留图标进程。新增功能一律走模块 manifest，不再往宿主加编译开关或专属分支。
 
 ## 5. 发布前检查清单
 

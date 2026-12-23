@@ -7,7 +7,7 @@ import AppKit
 /// 复合模块（图标 + 文件处理等）也只需多声明一项能力。
 ///
 /// 一个模块可以声明多个图标（`statusItemSpecs`）：key 用 `code#index` 区分。
-/// 带 `imageProvider` 的图标由宿主的一个定时器统一刷新（当前模块均无动态图标；#07 圆环已拆成独立 helper，自行事件驱动绘制）。
+/// 带 `imageProvider` 的图标由宿主的一个定时器统一刷新（#07 的四个圆环即动态图标）。
 final class StatusItemManager {
     private var items: [String: NSStatusItem] = [:]         // key = "code#index"
     private var specs: [String: StatusItemSpec] = [:]       // 仅保存已启用的图标，动态刷新用
@@ -56,12 +56,14 @@ final class StatusItemManager {
     }
 
     private func refreshAll() {
-        for module in ModuleRegistry.shared.modules(with: .statusItem) {
-            // NSStatusBar 把新图标插到已有图标的左侧，所以倒序创建才能让
-            // 屏幕上从左到右的顺序与 statusItemSpecs 的数组顺序一致。
-            for (index, spec) in module.statusItemSpecs.enumerated().reversed() {
-                refresh(module: module, index: index, spec: spec)
-            }
+        // NSStatusBar 把新图标插到已有图标的左侧，所以先按「模块编号升序 + 图标顺序」
+        // 展平，再整体倒序创建，屏幕上从左到右才会与展平顺序一致（#01 复位在最左，
+        // #07 四圆环随后，工具箱主图标恒最右）。
+        let all = ModuleRegistry.shared.modules(with: .statusItem).flatMap { module in
+            module.statusItemSpecs.enumerated().map { (module, $0.offset, $0.element) }
+        }
+        for (module, index, spec) in all.reversed() {
+            refresh(module: module, index: index, spec: spec)
         }
         syncRefreshTimer()
     }
@@ -88,6 +90,7 @@ final class StatusItemManager {
             specs[k] = spec
             if items[k] == nil {
                 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                item.autosaveName = spec.autosaveName ?? "com.example.mactoolbox.statusitem.\(k)"
                 configure(item, with: spec, module: module, key: k)
                 items[k] = item
             }
@@ -112,7 +115,10 @@ final class StatusItemManager {
         } else {
             item.button?.title = module.name
         }
-        item.button?.toolTip = spec.toolTip
+        item.button?.toolTip = spec.toolTip.isEmpty ? nil : spec.toolTip
+        if let label = spec.accessibilityLabel {
+            item.button?.setAccessibilityLabel(label)
+        }
 
         let target = StatusItemTarget(spec: spec)
         targets[key] = target
@@ -125,10 +131,20 @@ final class StatusItemManager {
         if let button = item.button, module.capabilities.contains(.settings) {
             let view = StatusItemClickView(frame: button.bounds)
             view.autoresizingMask = [.width, .height]
-            view.onLeftClick = { spec.onClick() }
+            view.onLeftClick = {
+                if let onAnchorClick = spec.onAnchorClick {
+                    onAnchorClick(button)
+                } else {
+                    spec.onClick?()
+                }
+            }
             view.onRightClick = {
-                NotificationCenter.default.post(name: .toolboxQuickSettingsRequest,
-                                                object: module.code)
+                if let onRightClick = spec.onRightClick {
+                    onRightClick()
+                } else {
+                    NotificationCenter.default.post(name: .toolboxQuickSettingsRequest,
+                                                    object: module.code)
+                }
             }
             button.addSubview(view)
         }
@@ -158,6 +174,7 @@ final class StatusItemManager {
             guard let provider = spec.imageProvider,
                   let item = items[k],
                   let image = provider(item.button?.effectiveAppearance) else { continue }
+            if item.button?.image === image { continue }
             item.button?.image = image
         }
     }
@@ -181,5 +198,5 @@ private final class StatusItemClickView: NSView {
 private final class StatusItemTarget: NSObject {
     private let spec: StatusItemSpec
     init(spec: StatusItemSpec) { self.spec = spec }
-    @objc func performClick() { spec.onClick() }
+    @objc func performClick() { spec.onClick?() }
 }

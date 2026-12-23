@@ -30,8 +30,7 @@ private func cfRelease(_ object: UnsafeRawPointer?) -> Void
 final class SystemMetrics {
     static let shared = SystemMetrics()
 
-    /// 该实例负责采集的指标。主 App 内四个图标共用 shared（采全部）；
-    /// 四个独立 helper 各自只采自己那一项，避免每个进程都后台扫温度。
+    /// 该实例负责采集的指标。四个图标收回主 App 后共用 shared（focus = nil，采全部）。
     let focus: IndicatorKind?
     init(focus: IndicatorKind? = nil) { self.focus = focus }
 
@@ -64,13 +63,13 @@ final class SystemMetrics {
 
     private var lastCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
     /// GPU 保留最近 N 次原始读数求平均（N 由 #07-2 设置页决定，默认 3 次）。
-    /// GPU 采样由 helper 的 5s 轮询驱动，3 次就是最近约 15 秒；只影响显示值，不改采样节奏。
+    /// GPU 采样由引擎的 5s 轮询驱动，3 次就是最近约 15 秒；只影响显示值，不改采样节奏。
     private var gpuSamples: [Double] = []
     private var cached: Snapshot?
     private var cachedAt = Date.distantPast
-    /// CPU / 内存的合并窗口；helper 拆分后每个进程只采自己那一项，这里只做本实例内的去抖。
+    /// CPU / 内存的合并窗口，只做本实例内的去抖。
     private let cacheWindow: TimeInterval = 0.4
-    /// GPU 去抖上限 1s；实际采样由 helper 的 5s 轮询驱动（窗口不成为瓶颈）。
+    /// GPU 去抖上限 1s；实际采样由引擎的 5s 轮询驱动（窗口不成为瓶颈）。
     private let gpuCacheWindow: TimeInterval = 1.0
 
     // MARK: - 呈现层：目标锁定 + 定时长缓动
@@ -121,17 +120,17 @@ final class SystemMetrics {
     private var temps: [Double] = []
     private var tempLoading = false
     private var lastTempRequest = Date.distantPast
-    /// 温度采集节流上限 1s；实际由 helper 的 5s 轮询驱动（不会更快）。
+    /// 温度采集节流上限 1s；实际由引擎的 5s 轮询驱动（不会更快）。
     private let tempInterval: TimeInterval = 1.0
 
 
-    /// 取一次快照（由 helper 的 5s 轮询驱动）。GPU 1s 去抖，CPU / 内存 0.4s 去抖；温度只读后台缓存（不阻塞）。
+    /// 取一次快照（由引擎的 5s 轮询驱动）。GPU 1s 去抖，CPU / 内存 0.4s 去抖；温度只读后台缓存（不阻塞）。
     func snapshot() -> Snapshot {
         if focus == nil || focus == .temp { requestTemperatureIfNeeded() }
         let now = Date()
         let window = (focus == .gpu) ? gpuCacheWindow : cacheWindow
         if let cached, now.timeIntervalSince(cachedAt) < window { return cached }
-        // focus 只采自己那一项：helper 拆分后每个进程只画一个圆环，不浪费别的指标。
+        // focus 只采自己那一项；主 App 共用 shared（focus = nil）时采全部四项。
         let memory: (used: Double, total: Double) = (focus == nil || focus == .ram)
             ? sampleMemory() : (used: 0, total: 0)
         let snapshot = Snapshot(cpu: (focus == nil || focus == .cpu) ? sampleCPU() : 0,
@@ -148,7 +147,7 @@ final class SystemMetrics {
     }
 
     /// 一个采样周期只采一次：把当前实际值锁定为本轮动画目标，返回动画起点的呈现值。
-    /// helper 必须从起点开始画，而不是先画目标再插值回去——那正是「抽搐」的来源。
+    /// 引擎必须从起点开始画，而不是先画目标再插值回去——那正是「抽搐」的来源。
     func beginDisplayAnimation() -> Snapshot {
         let target = snapshot()
         animationTo = target
@@ -301,7 +300,7 @@ final class SystemMetrics {
             }
             service = IOIteratorNext(iterator)
         }
-        // 保留最近 N 次读数求平均，平滑掉单帧尖峰；N 从共享 plist 读，设置页改完下轮采样生效。
+        // 保留最近 N 次读数求平均，平滑掉单帧尖峰；N 从 UserDefaults 读，设置页改完下轮采样生效。
         let window = StatusBridge.gpuAverageCount()
         gpuSamples.append(peak)
         if gpuSamples.count > window {
