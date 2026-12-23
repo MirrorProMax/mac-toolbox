@@ -581,8 +581,8 @@ struct WindowManager {
         /// 目标布局中心（AX 坐标）。推进公式用「尺寸收敛到中心」而非独立插 x/y，
         /// 见 `chase` 注释。
         let targetCenterAX: CGPoint
-        /// 起点中心与目标中心重合（≤2pt）时只写尺寸、位置由中心严格推导：
-        /// 宽窄模式切换（天气等）属此类，少一条同步 AX IPC、中心零漂移、无位置尾段碎步。
+        /// 起点中心与目标中心重合（≤2pt）时位置由中心严格推导、尺寸与位置交替写入：
+        /// 宽窄模式切换（天气等）属此类，每帧只发一条同步 AX IPC、中心零漂移。
         let centerLocked: Bool
         /// 目标帧（Cocoa 坐标），终帧同步写入用。
         let targetCocoa: CGRect
@@ -1003,10 +1003,11 @@ struct WindowManager {
         guard link.timestamp - chaser.lastWriteAt >= 1.0 / 61.0 else { return }
         chaser.lastWriteAt = link.timestamp
 
-        // **中心锁定分支（2026-12-24）**：起点与终点中心重合时，位置不再单独追赶，
-        // 直接由「目标中心 - 当前尺寸/2」推导，每帧只写一条 AX size IPC；线性等速
-        // 每帧固定 5pt（用户试验值，最后不足一步直接吸附），速度恒定、无尾段小碎步。
-        // WorkBuddy 实测宽→窄 750pt：150 帧 / 2.68s（~55fps，帧间隔 18ms）。
+        // **中心锁定分支（2026-12-24）**：起点与终点中心重合时，位置由「目标中心 - 当前
+        // 尺寸/2」严格推导；线性等速每帧 5pt（用户试验值，最后不足一步直接吸附）。
+        // 拉伸与位置交替提交：偶数帧写 size、奇数帧写 position，每帧只发一条 AX IPC，
+        // 两帧合成一次「对称收缩」，视觉上拉伸与移动穿插进行、不再先单边拉伸后整体归位。
+        // 中心仅在 ±sizeStep/2 内微抖、不累积；终帧 setFrame 一次写全帧精确对齐。
         if chaser.centerLocked {
             let sizeStep: CGFloat = 5
             let wAdv = linearStep(chaser.actualAX.width, toward: chaser.targetAX.width, step: sizeStep)
@@ -1015,12 +1016,23 @@ struct WindowManager {
             let x = chaser.targetCenterAX.x - w / 2
             let y = chaser.targetCenterAX.y - h / 2
             chaser.actualAX = CGRect(x: x, y: y, width: w, height: h)
-            let sizeChanged = chaser.lastSize == nil
-                || abs(w - chaser.lastSize!.width) > 0.01
-                || abs(h - chaser.lastSize!.height) > 0.01
-            if sizeChanged {
-                writeAXSize(chaser.writer, CGSize(width: w, height: h))
-                chaser.lastSize = CGSize(width: w, height: h)
+            if chaser.tickCount % 2 == 0 {
+                let sizeChanged = chaser.lastSize == nil
+                    || abs(w - chaser.lastSize!.width) > 0.01
+                    || abs(h - chaser.lastSize!.height) > 0.01
+                if sizeChanged {
+                    writeAXSize(chaser.writer, CGSize(width: w, height: h))
+                    chaser.lastSize = CGSize(width: w, height: h)
+                }
+            } else {
+                let point = CGPoint(x: x, y: y)
+                let posChanged = chaser.lastPosition == nil
+                    || abs(x - chaser.lastPosition!.x) > 0.01
+                    || abs(y - chaser.lastPosition!.y) > 0.01
+                if posChanged {
+                    writeAXPosition(chaser.writer, point)
+                    chaser.lastPosition = point
+                }
             }
             chaser.tickCount += 1
             Diag.log("frameChaser frame=\(chaser.tickCount) t=\(String(format: "%.3f", link.timestamp)) actual=(\(String(format: "%.0f", x)), \(String(format: "%.0f", y)), \(String(format: "%.0f", w)), \(String(format: "%.0f", h)))")
