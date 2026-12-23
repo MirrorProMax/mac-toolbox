@@ -975,17 +975,15 @@ struct WindowManager {
         return (current + (diff > 0 ? s : -s), false)
     }
 
-    /// 连续缓出：每帧走 `min(step, dist × 0.5)`，进入尾段后速度按剩余距离平滑减半，
-    /// 直到 1pt 吸附——没有「全速巡航 → 最后一帧骤停」的节奏断点。
-    /// 仅用于中心锁定的宽窄切换（见 `chase`）；#01-1 与非锁定场景仍用 `advance`。
-    private static func easeOut(_ current: CGFloat, toward target: CGFloat,
-                                step: CGFloat) -> (value: CGFloat, reached: Bool) {
+    /// 线性等速推进：每帧固定走 `step` pt，剩余距离不足一步时直接吸附到目标。
+    /// 用于中心锁定的宽窄切换（见 `chase`），速度全程恒定、无尾段 1pt 空转帧；
+    /// #01-1 与非锁定场景仍用 `advance`。
+    private static func linearStep(_ current: CGFloat, toward target: CGFloat,
+                                   step: CGFloat) -> (value: CGFloat, reached: Bool) {
         let diff = target - current
         let dist = abs(diff)
-        if dist <= 1 { return (target, true) }
-        let s = min(step, max(1, dist * 0.5))
-        if s >= dist { return (target, true) }
-        return (current + (diff > 0 ? s : -s), false)
+        if dist <= step { return (target, true) }
+        return (current + (diff > 0 ? step : -step), false)
     }
 
     /// chaser 的一个推进帧：每个有效帧把「实际」四条边各朝目标推进（`advance` 缓出模型：
@@ -1008,12 +1006,12 @@ struct WindowManager {
         // **中心锁定分支（2026-12-24）**：起点与终点中心重合时，位置不再单独追赶，
         // 直接由「目标中心 - 当前尺寸/2」推导，每帧只写一条 AX size IPC（少一次跨进程
         // 同步调用，缓解天气等 App 偶发 300ms+ 卡顿）；步长取用户步长的一半，配合帧率
-        // 提升保持总时长；收尾按剩余距离 1/2 连续衰减（50→25→12→6→3→1），
-        // 无「匀速大跳后骤降小碎步」的节奏断裂。
+        // 提升保持总时长；推进用线性等速（每帧固定 step，最后不足一步直接吸附到目标），
+        // 速度全程恒定、无尾段小碎步空转帧。
         if chaser.centerLocked {
             let sizeStep = chaser.stepPt * 0.5
-            let wAdv = easeOut(chaser.actualAX.width, toward: chaser.targetAX.width, step: sizeStep)
-            let hAdv = easeOut(chaser.actualAX.height, toward: chaser.targetAX.height, step: sizeStep)
+            let wAdv = linearStep(chaser.actualAX.width, toward: chaser.targetAX.width, step: sizeStep)
+            let hAdv = linearStep(chaser.actualAX.height, toward: chaser.targetAX.height, step: sizeStep)
             let w = wAdv.value, h = hAdv.value
             let x = chaser.targetCenterAX.x - w / 2
             let y = chaser.targetCenterAX.y - h / 2
