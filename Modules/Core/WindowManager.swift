@@ -1004,12 +1004,11 @@ struct WindowManager {
         chaser.lastWriteAt = link.timestamp
 
         // **中心锁定分支（2026-12-24）**：起点与终点中心重合时，位置不再单独追赶，
-        // 直接由「目标中心 - 当前尺寸/2」推导，每帧只写一条 AX size IPC（少一次跨进程
-        // 同步调用，缓解天气等 App 偶发 300ms+ 卡顿）；步长取用户步长的一半，配合帧率
-        // 提升保持总时长；推进用线性等速（每帧固定 step，最后不足一步直接吸附到目标），
-        // 速度全程恒定、无尾段小碎步空转帧。
+        // 直接由「目标中心 - 当前尺寸/2」推导，每帧只写一条 AX size IPC；线性等速
+        // 每帧固定 5pt（用户试验值，最后不足一步直接吸附），速度恒定、无尾段小碎步。
+        // WorkBuddy 实测宽→窄 750pt：150 帧 / 2.68s（~55fps，帧间隔 18ms）。
         if chaser.centerLocked {
-            let sizeStep = chaser.stepPt * 0.5
+            let sizeStep: CGFloat = 5
             let wAdv = linearStep(chaser.actualAX.width, toward: chaser.targetAX.width, step: sizeStep)
             let hAdv = linearStep(chaser.actualAX.height, toward: chaser.targetAX.height, step: sizeStep)
             let w = wAdv.value, h = hAdv.value
