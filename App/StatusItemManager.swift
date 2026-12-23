@@ -1,28 +1,46 @@
 import AppKit
 
-/// 宿主级「独立菜单栏图标」管理器。
+/// 工具箱主图标的交互入口（由 MenuBarController 注入），与模块子项共享同一个 NSStatusItem。
+struct MenuBarMainActions {
+    var onLeftClick: () -> Void
+    var onRightClick: () -> Void
+    var onDragEnter: () -> Void
+    var onDragExit: () -> Void
+    var onDrop: ([URL]) -> Void
+}
+
+/// 宿主级「菜单栏图标组」管理器。
 ///
-/// 模块只声明 StatusItemSpec，不直接持有 NSStatusItem。本类负责创建、配置、
-/// 按开关键显示/移除所有独立图标。这样「模块怎样影响菜单栏」完全由 App 层定义，
-/// 复合模块（图标 + 文件处理等）也只需多声明一项能力。
-///
-/// 一个模块可以声明多个图标（`statusItemSpecs`）：key 用 `code#index` 区分。
-/// 带 `imageProvider` 的图标由宿主的一个定时器统一刷新（#07 的四个圆环即动态图标）。
+/// 模块只声明 StatusItemSpec，不直接持有 NSStatusItem。整个工具箱只创建一个
+/// NSStatusItem，内部由 MenuBarGroupView 按模块编号升序排布各子项、主图标恒最右。
+/// 系统只看到一个图标：⌘ 拖动必然整组移动，其他 App 的图标无法插入中间。
 final class StatusItemManager {
-    private var items: [String: NSStatusItem] = [:]         // key = "code#index"
-    private var specs: [String: StatusItemSpec] = [:]       // 仅保存已启用的图标，动态刷新用
-    private var targets: [String: StatusItemTarget] = [:]   // 强引用 action target
+    private let item: NSStatusItem = {
+        let created = NSStatusBar.system.statusItem(withLength: MenuBarGroupView.slotWidth)
+        created.autosaveName = "com.example.mactoolbox.statusitem.group"
+        return created
+    }()
+    private let groupView = MenuBarGroupView()
+    private let mainActions: MenuBarMainActions
+    private var specs: [String: StatusItemSpec] = [:]   // key = "code#index"，仅已启用
     private var observers: [NSObjectProtocol] = []
     private var refreshTimer: Timer?
 
-    init() {
-        let center = NotificationCenter.default
-        observers.append(center.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.refreshAll() })
+    init(mainActions: MenuBarMainActions) {
+        self.mainActions = mainActions
+        let button = item.button
+        button?.image = nil
+        button?.title = ""
+        groupView.autoresizingMask = [.width, .height]
+        groupView.frame = NSRect(x: 0, y: 0, width: MenuBarGroupView.slotWidth,
+                                 height: button?.bounds.height ?? MenuBarGroupView.defaultHeight)
+        button?.addSubview(groupView)
     }
 
     deinit { removeObservers() }
+
+    /// 主图标锚点（弹功能菜单 / 接收面板用）。
+    var anchor: NSView { groupView.mainAnchor() ?? groupView }
 
     func start() {
         let center = NotificationCenter.default
@@ -34,19 +52,19 @@ final class StatusItemManager {
                 ) { [weak self] _ in self?.refreshAll() })
             }
         }
+        observers.append(center.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.refreshAll() })
         refreshAll()
     }
 
     func stop() {
         refreshTimer?.invalidate()
         refreshTimer = nil
-        for (_, item) in items {
-            NSStatusBar.system.removeStatusItem(item)
-        }
-        items.removeAll()
-        specs.removeAll()
-        targets.removeAll()
         removeObservers()
+        groupView.removeFromSuperview()
+        NSStatusBar.system.removeStatusItem(item)
+        specs.removeAll()
     }
 
     private func removeObservers() {
@@ -55,104 +73,86 @@ final class StatusItemManager {
         observers.removeAll()
     }
 
-    private func refreshAll() {
-        // NSStatusBar 把新图标插到已有图标的左侧，所以先按「模块编号升序 + 图标顺序」
-        // 展平，再整体倒序创建，屏幕上从左到右才会与展平顺序一致（#01 复位在最左，
-        // #07 四圆环随后，工具箱主图标恒最右）。
-        let all = ModuleRegistry.shared.modules(with: .statusItem).flatMap { module in
-            module.statusItemSpecs.enumerated().map { (module, $0.offset, $0.element) }
-        }
-        for (module, index, spec) in all.reversed() {
-            refresh(module: module, index: index, spec: spec)
-        }
-        syncRefreshTimer()
-    }
-
     private func key(_ module: ToolboxModule, _ index: Int) -> String {
         "\(module.code)#\(index)"
     }
 
-    private func refresh(module: ToolboxModule, index: Int, spec: StatusItemSpec) {
-        let k = key(module, index)
-
-        let enabled: Bool
-        if let enabledKey = spec.enabledKey {
-            if UserDefaults.standard.object(forKey: enabledKey) == nil {
-                enabled = spec.enabledDefault
-            } else {
-                enabled = UserDefaults.standard.bool(forKey: enabledKey)
-            }
-        } else {
-            enabled = true
+    private func isEnabled(_ spec: StatusItemSpec) -> Bool {
+        guard let enabledKey = spec.enabledKey else { return true }
+        if UserDefaults.standard.object(forKey: enabledKey) == nil {
+            return spec.enabledDefault
         }
-
-        if enabled {
-            specs[k] = spec
-            if items[k] == nil {
-                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-                item.autosaveName = spec.autosaveName ?? "com.example.mactoolbox.statusitem.\(k)"
-                configure(item, with: spec, module: module, key: k)
-                items[k] = item
-            }
-        } else {
-            specs.removeValue(forKey: k)
-            if let item = items.removeValue(forKey: k) {
-                NSStatusBar.system.removeStatusItem(item)
-                targets.removeValue(forKey: k)
-            }
-        }
+        return UserDefaults.standard.bool(forKey: enabledKey)
     }
 
-    private func configure(_ item: NSStatusItem, with spec: StatusItemSpec,
-                           module: ToolboxModule, key: String) {
-        // 动态图标先画一帧，避免等到第一次定时器触发前出现空白。
-        if let provider = spec.imageProvider, let image = provider(item.button?.effectiveAppearance) {
-            item.button?.image = image
-        } else if let image = NSImage(systemSymbolName: spec.symbolName, accessibilityDescription: module.name)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)) {
-            image.isTemplate = true
-            item.button?.image = image
-        } else {
-            item.button?.title = module.name
+    private func refreshAll() {
+        let all = ModuleRegistry.shared.modules(with: .statusItem).flatMap { module in
+            module.statusItemSpecs.enumerated().map { (module, $0.offset, $0.element) }
         }
-        item.button?.toolTip = spec.toolTip.isEmpty ? nil : spec.toolTip
-        if let label = spec.accessibilityLabel {
-            item.button?.setAccessibilityLabel(label)
-        }
-
-        let target = StatusItemTarget(spec: spec)
-        targets[key] = target
-        item.button?.sendAction(on: [.leftMouseUp])
-        item.button?.target = target
-        item.button?.action = #selector(StatusItemTarget.performClick)
-
-        // 透明覆盖层区分左右键：左键仍执行图标功能，右键弹出该模块的设置浮窗。
-        // 不修改 StatusItemSpec 契约——宿主按「有 settings 能力」统一处理。
-        if let button = item.button, module.capabilities.contains(.settings) {
-            let view = StatusItemClickView(frame: button.bounds)
-            view.autoresizingMask = [.width, .height]
-            view.onLeftClick = {
-                if let onAnchorClick = spec.onAnchorClick {
-                    onAnchorClick(button)
-                } else {
-                    spec.onClick?()
+        var slots: [MenuBarSlot] = []
+        specs.removeAll()
+        for (module, index, spec) in all {
+            let k = key(module, index)
+            guard isEnabled(spec) else { continue }
+            specs[k] = spec
+            let image = spec.imageProvider?(groupView.effectiveAppearance)
+                ?? defaultImage(symbolName: spec.symbolName, pointSize: 15, weight: .regular)
+            slots.append(MenuBarSlot(
+                key: k,
+                image: image,
+                symbolName: spec.imageProvider == nil ? spec.symbolName : nil,
+                accessibilityLabel: spec.accessibilityLabel ?? module.name,
+                onLeftClick: { anchor in
+                    if let onAnchorClick = spec.onAnchorClick {
+                        onAnchorClick(anchor)
+                    } else {
+                        spec.onClick?()
+                    }
+                },
+                onRightClick: {
+                    if let onRightClick = spec.onRightClick {
+                        onRightClick()
+                    } else {
+                        NotificationCenter.default.post(name: .toolboxQuickSettingsRequest,
+                                                        object: module.code)
+                    }
                 }
-            }
-            view.onRightClick = {
-                if let onRightClick = spec.onRightClick {
-                    onRightClick()
-                } else {
-                    NotificationCenter.default.post(name: .toolboxQuickSettingsRequest,
-                                                    object: module.code)
-                }
-            }
-            button.addSubview(view)
+            ))
         }
+        slots.append(mainSlot())
+        groupView.update(slots: slots, drag: MenuBarDragHandlers(
+            onDragEnter: mainActions.onDragEnter,
+            onDragExit: mainActions.onDragExit,
+            onDrop: mainActions.onDrop))
+        item.length = groupView.totalWidth
+        syncRefreshTimer()
+    }
+
+    private func mainSlot() -> MenuBarSlot {
+        let image = defaultImage(symbolName: "wrench.and.screwdriver",
+                                 pointSize: 16, weight: .medium)
+            ?? defaultImage(symbolName: "square.stack.3d.up", pointSize: 16, weight: .medium)
+        return MenuBarSlot(
+            key: "main",
+            image: image,
+            symbolName: "wrench.and.screwdriver",
+            accessibilityLabel: "Mac 工具箱",
+            onLeftClick: { [weak self] _ in self?.mainActions.onLeftClick() },
+            onRightClick: { [weak self] in self?.mainActions.onRightClick() }
+        )
+    }
+
+    private func defaultImage(symbolName: String, pointSize: CGFloat,
+                              weight: NSFont.Weight) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        return image
     }
 
     // MARK: - 动态图标刷新
 
-    /// 所有已启用、带 imageProvider 的图标共用一个定时器，间隔取最小值。
     private func syncRefreshTimer() {
         let intervals = specs.values.compactMap { $0.imageProvider != nil ? $0.refreshInterval : nil }
         guard let interval = intervals.min() else {
@@ -172,10 +172,8 @@ final class StatusItemManager {
     private func tickDynamic() {
         for (k, spec) in specs {
             guard let provider = spec.imageProvider,
-                  let item = items[k],
-                  let image = provider(item.button?.effectiveAppearance) else { continue }
-            if item.button?.image === image { continue }
-            item.button?.image = image
+                  let image = provider(groupView.effectiveAppearance) else { continue }
+            groupView.setImage(image, for: k)
         }
     }
 }
@@ -183,20 +181,4 @@ final class StatusItemManager {
 extension Notification.Name {
     /// object = 模块 code；宿主收到后弹出该模块的独立设置浮窗。
     static let toolboxQuickSettingsRequest = Notification.Name("toolboxQuickSettingsRequest")
-}
-
-/// 覆盖在状态图标按钮上的透明视图：左键转发功能，右键请求设置浮窗。
-private final class StatusItemClickView: NSView {
-    var onLeftClick: (() -> Void)?
-    var onRightClick: (() -> Void)?
-
-    override func mouseDown(with event: NSEvent) { onLeftClick?() }
-    override func rightMouseDown(with event: NSEvent) { onRightClick?() }
-}
-
-/// 独立图标的 action target。必须强引用，否则 NSMenuItem / NSStatusBarButton 只做弱引用。
-private final class StatusItemTarget: NSObject {
-    private let spec: StatusItemSpec
-    init(spec: StatusItemSpec) { self.spec = spec }
-    @objc func performClick() { spec.onClick?() }
 }

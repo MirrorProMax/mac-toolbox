@@ -5,7 +5,6 @@ import SwiftUI
 /// 功能的行为（菜单、设置、图标、监听）全部由 ModuleRegistry 中的模块自己实现。
 final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
-    private var statusItemManager: StatusItemManager?
     private var settingsWC: NSWindowController?
     private var aboutWC: NSWindowController?
     private var quickSettingsWC: NSWindowController?
@@ -80,13 +79,10 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         menuBarController = MenuBarController(appDelegate: self)
         IgnoredAppsStore.shared.reload()
 
-        // 独立图标由宿主统一管理；模块只声明 StatusItemSpec。
-        // 工具箱主图标已建（最右），这里按模块编号升序、每模块内倒序创建，
-        // 使屏幕从左到右恒为「模块编号升序 + 工具箱最右」。
-        statusItemManager = StatusItemManager()
-        statusItemManager?.start()
+        // 菜单栏图标组（唯一 NSStatusItem）由 MenuBarController 创建，
+        // 模块子项按编号升序排在左侧、工具箱主图标恒最右。
 
-        // 独立图标右键 → 该模块的设置浮窗（如右键 #01-2 复位按钮直接看 #01-2 设置）。
+        // 子项右键 → 该模块的设置浮窗（如右键 #01-2 复位按钮直接看 #01-2 设置）。
         NotificationCenter.default.addObserver(
             self, selector: #selector(showQuickSettings(_:)),
             name: .toolboxQuickSettingsRequest, object: nil)
@@ -110,7 +106,7 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         for module in ModuleRegistry.shared.modules(with: .lifecycle) {
             module.lifecycleSpec?.stop()
         }
-        statusItemManager?.stop()
+        menuBarController?.stop()
         NotificationCenter.default.removeObserver(self)
     }
 

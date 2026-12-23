@@ -17,7 +17,7 @@ struct ModuleCapabilities: OptionSet {
     static let settings = ModuleCapabilities(rawValue: 1 << 1)
     /// 接收拖入工具箱图标的文件并处理。
     static let fileHandling = ModuleCapabilities(rawValue: 1 << 2)
-    /// 开启时在菜单栏生成带功能的独立图标。
+    /// 在菜单栏图标组中贡献子项（整组共用一个 NSStatusItem）。
     static let statusItem = ModuleCapabilities(rawValue: 1 << 3)
     /// 以浏览器扩展形态存在，由宿主提供引导入口。
     static let browserExtension = ModuleCapabilities(rawValue: 1 << 4)
@@ -25,10 +25,9 @@ struct ModuleCapabilities: OptionSet {
     static let lifecycle = ModuleCapabilities(rawValue: 1 << 5)
 }
 
-/// 「独立菜单栏图标」能力的声明。图标由宿主的 StatusItemManager 统一创建 / 移除。
+/// 「菜单栏图标组子项」能力的声明。子项由宿主的 StatusItemManager 挂进唯一 NSStatusItem。
 struct StatusItemSpec {
     let symbolName: String
-    let toolTip: String
     /// 开关键：nil 表示常驻；非 nil 时按 UserDefaults 布尔值决定是否显示。
     let enabledKey: String?
     /// 键未写入时的默认开关值。
@@ -50,10 +49,8 @@ struct StatusItemSpec {
     let onRightClick: (() -> Void)?
     /// 无障碍标签（不显示为界面文案），供系统朗读与自动化识别。
     let accessibilityLabel: String?
-    /// 菜单栏位置记忆名；nil 时由宿主按 spec key 生成稳定名。
-    let autosaveName: String?
 
-    init(symbolName: String, toolTip: String = "",
+    init(symbolName: String,
          enabledKey: String? = nil, enabledDefault: Bool = true,
          changeNotification: Notification.Name? = nil,
          imageProvider: ((NSAppearance?) -> NSImage?)? = nil,
@@ -61,10 +58,8 @@ struct StatusItemSpec {
          onClick: (() -> Void)? = nil,
          onAnchorClick: ((NSView) -> Void)? = nil,
          onRightClick: (() -> Void)? = nil,
-         accessibilityLabel: String? = nil,
-         autosaveName: String? = nil) {
+         accessibilityLabel: String? = nil) {
         self.symbolName = symbolName
-        self.toolTip = toolTip
         self.enabledKey = enabledKey
         self.enabledDefault = enabledDefault
         self.changeNotification = changeNotification
@@ -74,7 +69,6 @@ struct StatusItemSpec {
         self.onAnchorClick = onAnchorClick
         self.onRightClick = onRightClick
         self.accessibilityLabel = accessibilityLabel
-        self.autosaveName = autosaveName
     }
 }
 
@@ -122,7 +116,7 @@ protocol ToolboxModule: AnyObject {
     var settingsSpec: SettingsSpec? { get }
     var fileHandlingSpec: FileHandlingSpec? { get }
     var statusItemSpec: StatusItemSpec? { get }
-    /// 一个模块声明多个独立图标。默认把 `statusItemSpec` 包成单元素数组，
+    /// 一个模块声明多个菜单栏子项。默认把 `statusItemSpec` 包成单元素数组，
     /// 因此单图标模块（#01）只需实现旧字段；#07 的四个圆环由此字段声明。
     var statusItemSpecs: [StatusItemSpec] { get }
     var browserExtensionSpec: BrowserExtensionSpec? { get }

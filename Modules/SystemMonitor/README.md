@@ -9,7 +9,7 @@
 
 ## 四个图标 = 主 App 的动态图标
 
-四个圆环与主 App 其余菜单栏图标（#01-2 复位、工具箱主图标）同属一个进程、连续成组，其它 App 和系统图标不会插入中间；代价是不能再各自 ⌘ 拖动排序（只能整组移动）。四环各自显隐、左键排行、右键设置页全部保留。
+四个圆环与主 App 其余菜单栏图标（#01-2 复位、工具箱主图标）装进**同一个 NSStatusItem 的复合视图**，系统只看到一个图标，⌘ 拖动必然整组移动、其它 App 和系统图标无法插入中间；代价是不能再各自 ⌘ 拖动排序。四环各自显隐、左键排行、右键设置页全部保留。
 
 - `SystemMonitorModule` 通过 `statusItemSpecs` 声明四个动态图标，`StatusIconEngine` 统一采集（5 秒一次）、只在数值变化超阈值时重绘，其余时间零重绘。
 - 开关与 GPU 平均次数直接读写 `UserDefaults`，偏好键 `systemMonitorCPU` / `systemMonitorGPU` / `systemMonitorRAM` / `systemMonitorTemp` / `systemMonitorGPUAverage` 保持不变。

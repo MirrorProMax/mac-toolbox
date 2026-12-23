@@ -77,6 +77,7 @@ SOURCES=(
   "$APP_SRC/ToolboxAppDelegate.swift"
   "$APP_SRC/ToolboxModule.swift"
   "$APP_SRC/StatusItemManager.swift"
+  "$APP_SRC/MenuBarGroupView.swift"
   "$GEN/GeneratedModules.swift"
   "$APP_SRC/MenuBarController.swift"
   "$APP_SRC/DropCollectorPanel.swift"

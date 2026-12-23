@@ -2,14 +2,11 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 主菜单栏图标：唯一常驻图标。左键开设置窗口、右键弹功能菜单、拖入文件展开收集容器。
+/// 主菜单栏图标组：整个工具箱只占一个 NSStatusItem，左键开设置窗口、右键弹功能菜单、
+/// 拖入文件展开收集容器；模块子项由 StatusItemManager 挂进同一复合视图。
 /// 本类不含任何具体功能，菜单项全部由各模块通过 ToolboxModule 协议贡献。
 final class MenuBarController: NSObject {
-    private let statusItem: NSStatusItem = {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.autosaveName = "com.example.mactoolbox.statusitem.wrench"
-        return item
-    }()
+    private var statusItemManager: StatusItemManager!
     private let dropState = DropCollectorState()
     private lazy var collector = DropCollectorPanel(
         state: dropState,
@@ -20,7 +17,6 @@ final class MenuBarController: NSObject {
             self?.dropState.clear()
         }
     )
-    private var dropView: MenuBarDropTargetView?
     /// 全局拖拽会话监视：文件拖拽在任何地方开始时展开接收区域。
     private lazy var dragWatcher = DragSessionWatcher()
     private weak var appDelegate: ToolboxAppDelegate?
@@ -28,17 +24,19 @@ final class MenuBarController: NSObject {
     init(appDelegate: ToolboxAppDelegate) {
         self.appDelegate = appDelegate
         super.init()
-        configureButton()
+        configureGroup()
         configureDragWatcher()
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
+    func stop() { statusItemManager?.stop() }
+
     /// 拖拽会话开始 → 在图标下方展开接收面板；会话结束 → 没收到文件就收起。
     private func configureDragWatcher() {
         dragWatcher.onSessionStart = { [weak self] in
             guard let self, Preferences.dropZoneAutoShow else { return }
-            self.collector.show(anchor: self.statusItem.button)
+            self.collector.show(anchor: self.statusItemManager.anchor)
         }
         dragWatcher.onSessionEnd = { [weak self] in
             guard let self else { return }
@@ -49,53 +47,29 @@ final class MenuBarController: NSObject {
         dragWatcher.start()
     }
 
-    private func configureButton() {
+    private func configureGroup() {
         // 注册菜单 / 模块触发展开接收区域的入口（如点 #04）。
         DropZoneOpener.shared.show = { [weak self] in
             guard let self else { return }
-            self.collector.show(anchor: self.statusItem.button)
+            self.collector.show(anchor: self.statusItemManager.anchor)
         }
-        guard let button = statusItem.button else { return }
-        let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
-        let candidates = ["wrench.and.screwdriver", "square.stack.3d.up", "square.grid.2x2"]
-        var chosen: NSImage?
-        for name in candidates {
-            if let image = NSImage(systemSymbolName: name, accessibilityDescription: "Mac 工具箱")?
-                .withSymbolConfiguration(config) {
-                chosen = image
-                break
+        statusItemManager = StatusItemManager(mainActions: MenuBarMainActions(
+            onLeftClick: { [weak self] in self?.appDelegate?.toggleSettings() },
+            onRightClick: { [weak self] in self?.showMenu() },
+            onDragEnter: { [weak self] in
+                guard let self else { return }
+                self.dropState.isTargeted = true
+                self.collector.show(anchor: self.statusItemManager.anchor)
+            },
+            onDragExit: { [weak self] in self?.dropState.isTargeted = false },
+            onDrop: { [weak self] urls in
+                guard let self else { return }
+                self.dropState.add(urls)
+                // 松手投放后立即收起，不再停留在展开列表等待选功能。
+                self.collector.hide()
             }
-        }
-        if let image = chosen {
-            image.isTemplate = true
-            button.image = image
-        } else {
-            button.title = "工具箱"
-        }
-        let view = MenuBarDropTargetView(frame: button.bounds)
-        view.autoresizingMask = [.width, .height]
-        // 左键三态切换设置窗口（见 ToolboxAppDelegate.toggleSettings）；右键才是功能菜单。
-        view.onClick = { [weak self] event in
-            if event.type == .rightMouseDown {
-                self?.showMenu()
-            } else {
-                self?.appDelegate?.toggleSettings()
-            }
-        }
-        view.onDragEnter = { [weak self] in
-            guard let self else { return }
-            self.dropState.isTargeted = true
-            self.collector.show(anchor: button)
-        }
-        view.onDragExit = { [weak self] in self?.dropState.isTargeted = false }
-        view.onDrop = { [weak self] urls in
-            guard let self else { return }
-            self.dropState.add(urls)
-            // 松手投放后立即收起，不再停留在展开列表等待选功能。
-            self.collector.hide()
-        }
-        button.addSubview(view)
-        dropView = view
+        ))
+        statusItemManager.start()
     }
 
     // MARK: - 菜单（由模块注册表生成）
@@ -149,12 +123,9 @@ final class MenuBarController: NSObject {
         quit.target = self
         menu.addItem(quit)
 
-        if let button = statusItem.button {
-            let point = NSPoint(x: 0, y: button.bounds.height + 4)
-            menu.popUp(positioning: nil, at: point, in: button)
-        } else {
-            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-        }
+        let anchor = statusItemManager.anchor
+        let point = NSPoint(x: 0, y: anchor.bounds.height + 4)
+        menu.popUp(positioning: nil, at: point, in: anchor)
     }
 
     @objc private func showSettings() { appDelegate?.showSettings() }
@@ -176,43 +147,6 @@ final class MenuBarController: NSObject {
         alert.alertStyle = result.isError ? .warning : .informational
         alert.addButton(withTitle: "关闭")
         alert.runModal()
-    }
-}
-
-/// 覆盖在菜单栏按钮上的透明视图：负责点击与文件拖放。
-private final class MenuBarDropTargetView: NSView {
-    var onClick: ((NSEvent) -> Void)?
-    var onDragEnter: (() -> Void)?
-    var onDragExit: (() -> Void)?
-    var onDrop: (([URL]) -> Void)?
-
-    override func awakeFromNib() { super.awakeFromNib(); register() }
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        register()
-    }
-    required init?(coder: NSCoder) { super.init(coder: coder); register() }
-
-    private func register() { registerForDraggedTypes([.fileURL]) }
-
-    override func mouseDown(with event: NSEvent) { onClick?(event) }
-    override func rightMouseDown(with event: NSEvent) { onClick?(event) }
-
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        onDragEnter?()
-        return .copy
-    }
-    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { .copy }
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) { onDragExit?() }
-    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool { true }
-
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        var urls: [URL] = []
-        sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: nil)?.forEach { obj in
-            if let url = obj as? URL { urls.append(url) }
-        }
-        if !urls.isEmpty { onDrop?(urls) }
-        return true
     }
 }
 

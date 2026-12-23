@@ -32,7 +32,7 @@ final class DropCollectorPanel {
 
     private let panel: NSPanel
     private let state: DropCollectorState
-    private weak var anchor: NSStatusBarButton?
+    private weak var anchor: NSView?
     private var onChoose: ((FileFeature, [URL]) -> Void)?
     private var onDismiss: (() -> Void)?
     private var sizeCancellable: AnyCancellable?
@@ -114,7 +114,7 @@ final class DropCollectorPanel {
     }
 
     /// 把面板定位到菜单栏按钮正下方。已可见时不重新定位——用户可能刚把它拖到别处。
-    func show(anchor: NSStatusBarButton?) {
+    func show(anchor: NSView?) {
         reappearPollTimer?.invalidate()
         reappearPollTimer = nil
         self.anchor = anchor
