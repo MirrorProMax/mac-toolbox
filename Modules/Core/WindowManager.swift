@@ -947,12 +947,15 @@ struct WindowManager {
         link.add(to: .main, forMode: .common)
     }
 
-    /// 缓出（ease-out）推进 `current` 朝 `target`：远端全速巡航（每帧最多 `step` pt），
-    /// 剩余距离进入收尾区（< `step`）后步长按剩余距离的 1/4 衰减 → 柔和减速着陆；
+    /// 缓出（ease-out）推进 `current` 朝 `target`：远端全速巡航（每帧 `step` pt），
+    /// 只在最后 1/4 步长的收尾区内按剩余距离的 1/2 衰减 → 柔和减速着陆；
     /// 剩余不足 1pt 时吸附到目标并标记到位。
     ///
-    /// 非线性带来的观感差异：线性模型在终点处「最后一帧突然停住」；缓出模型速度随
-    /// 距离收窄自然衰减（每帧走剩余的 25%，指数收敛），结束前有一段肉眼可见的减速。
+    /// 收尾区必须远小于步长（2026-12-24 修正）：旧实现用 `dist < step` 作收尾区，
+    /// 而 #01-2 给 position 的步长是 size 的 2 倍（200pt vs 100pt），导致位置在距目标
+    /// 200pt 就提前进入 1/4 衰减（每帧仅 ~12pt），追不上尺寸每帧右移 50pt 的目标中心 →
+    /// 窗口中心先漂 ~130pt，再用 20 帧慢慢磨回来（天气 App 实测 28 帧 / 2s，后半程几乎不动）。
+    /// 收尾区收紧到 step/4、衰减 1/2 后，同一变换约 13 帧完成、中心漂移 ≤12pt。
     /// 仍不依赖时间：同一帧距下的轨迹只由剩余距离决定，跳帧不损失轨迹精度。
     /// 最小步长固定 1pt（用户约定）：减速段的下限，防止极近距离时一帧走不到、
     /// 又够不着吸附线的停滞。#01-2（FrameChaser）与 #01-1（PositionChaser）共用本函数。
@@ -961,8 +964,8 @@ struct WindowManager {
         let diff = target - current
         let dist = abs(diff)
         if dist <= 1 { return (target, true) }            // 亚像素：吸附，避免无限逼近
-        // 收尾区比例衰减；下限固定 1pt（用户约定）。
-        let s = min(step, max(1, dist * 0.25))
+        let easeZone = max(4, step * 0.25)
+        let s = dist < easeZone ? max(1, dist * 0.5) : step
         if s >= dist { return (target, true) }
         return (current + (diff > 0 ? s : -s), false)
     }
