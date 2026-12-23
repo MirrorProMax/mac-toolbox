@@ -1004,12 +1004,12 @@ struct WindowManager {
         chaser.lastWriteAt = link.timestamp
 
         // **中心锁定分支（2026-12-24）**：起点与终点中心重合时，位置由「目标中心 - 当前
-        // 尺寸/2」严格推导；线性等速每帧 5pt（用户试验值，最后不足一步直接吸附）。
+        // 尺寸/2」严格推导；线性等速每帧 10pt（用户试验值，最后不足一步直接吸附）。
         // 拉伸与位置交替提交：偶数帧写 size、奇数帧写 position，每帧只发一条 AX IPC，
         // 两帧合成一次「对称收缩」，视觉上拉伸与移动穿插进行、不再先单边拉伸后整体归位。
         // 中心仅在 ±sizeStep/2 内微抖、不累积；终帧 setFrame 一次写全帧精确对齐。
         if chaser.centerLocked {
-            let sizeStep: CGFloat = 5
+            let sizeStep: CGFloat = 10
             let wAdv = linearStep(chaser.actualAX.width, toward: chaser.targetAX.width, step: sizeStep)
             let hAdv = linearStep(chaser.actualAX.height, toward: chaser.targetAX.height, step: sizeStep)
             let w = wAdv.value, h = hAdv.value
