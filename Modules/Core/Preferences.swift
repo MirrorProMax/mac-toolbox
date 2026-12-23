@@ -76,8 +76,8 @@ enum Preferences {
     static let haDeviceNameKey = "haDeviceName"
     /// 平滑变化开关（#01-2 窗口动画 / #02-1 亮度渐变共用）。
     static let smoothAnimationKey = "smoothAnimation"
-    /// #01-2 平滑变换的每帧步长（单位 pt）：语义 = **每条边缘**每帧移动的距离（用户约定），
-    /// 宽度变化平摊到两条边，宽度总变化为 2×步长/帧（chase 内部 ×2）。
+    /// #01-2 平滑变换的每帧步长（单位 pt）：语义 = **宽度 / 高度每帧的总变化量**
+    ///（对称收缩时左右缘各分步长/2，两缘合计仍是步长，不是 2×步长）。
     /// 追上即停。默认 100，范围 0~100（越界回落 100）。与 #02-1 亮度无关（亮度按 DDC 单位追赶）。
     /// ⚠️ 持久层键名保留历史写法 "…Px"：改字符串会让用户已保存的设置全部丢失。
     static let animationStepPtKey = "animationStepPx"
