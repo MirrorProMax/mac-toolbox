@@ -30,6 +30,8 @@ Modules/              功能模块，每个目录自带 manifest.json
   SafariImageSaver/    #05 Safari 图片保存
   EjectLock/           #06 推出键自定义
   SystemMonitor/       #07 系统监控（#07-1 CPU / #07-2 GPU / #07-3 内存压力 / #07-4 芯片温度，四个动态圆环图标）
+  WebDAVService/       #08 网页文件服务（HTTPS + 账号密码，Safari 浏览 / 上传 / 下载）
+  SteamEnhancer/       #09 Steam增强（#09-1 失焦自动最小化）
 ```
 
 **核心机制**：`build.sh` 扫描各模块的 `manifest.json`，把选中模块的源码交给编译器，并生成 `GeneratedModules.swift` 注册表。App 宿主只认识 `ToolboxModule` 协议声明的能力，不 import、不硬编码任何具体模块。因此：
@@ -73,6 +75,8 @@ Modules/              功能模块，每个目录自带 manifest.json
 | #05 | Safari 图片保存 | `Modules/SafariImageSaver` |
 | #06 | 推出键自定义 | `Modules/EjectLock` |
 | #07 | 系统监控 | `Modules/SystemMonitor` |
+| #08 | 网页文件服务 | `Modules/WebDAVService` |
+| #09 | Steam增强 | `Modules/SteamEnhancer` |
 
 **子功能编号**：模块内并列的独立功能用 `#主-子` 标注。编号用于源码 / 文档 / 沟通，并在设置面板里以带编号的标签页或 GroupBox 呈现；不影响 `code` / 排序 / 偏好键。当前：
 
@@ -88,6 +92,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 | #07-2 | GPU 占用率 | `Modules/SystemMonitor` |
 | #07-3 | 内存压力 | `Modules/SystemMonitor` |
 | #07-4 | 芯片温度 | `Modules/SystemMonitor` |
+| #09-1 | 失焦自动最小化 | `Modules/SteamEnhancer` |
 
 新增子功能时沿用同一规则：主编号是模块，子编号从 1 起按顺序排，菜单里各自成段、设置面板里作为带编号的 GroupBox 或标签页。
 
@@ -107,7 +112,9 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 **#07 系统监控**：菜单栏四个圆环分别显示 CPU 占用率、GPU 占用率、内存压力和芯片温度，默认全开、各有独立开关；设置里四个选项卡对应 #07-1~#07-4，右键图标直接打开对应页。四个圆环通过 `statusItemSpecs` 的 `imageProvider` 绘制，与工具箱其余图标同在一个 NSStatusItem 复合视图中，只能整组拖动；开关与 GPU 平均次数读写 `UserDefaults`。圆环只在采样值变化超过阈值时锁定目标、做 0.5 秒短动画（10fps × 5 帧，静止时零重绘），四项每 5 秒轮询一次，GPU 取最近 3 次平均（约 15 秒，次数可在设置页改成 1–10 次），温度在后台队列采样；温度图标为双环——上层彩色平均温、底层中性色最高温。左键圆环看排行（CPU / 内存 / 能耗影响，每 5 秒刷新），GPU 看 2.5 分钟趋势；点外部自动关；右键进 #07 设置。详细约定见 `Modules/SystemMonitor/AGENT.md`。
 
-**设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 #01~#07 的面板只放各自模块的「是否启用」开关与业务参数（#01 / #02 / #07 内部都用标签页分子功能）。新增模块时，App 层设置无需新增任何项目。
+**#09 Steam增强**：#09-1 开启后，Steam 主界面一旦失焦即自动最小化（台前调度下缩到左边），默认关闭。主窗口归属 accessory 进程 `com.valvesoftware.steam.helper`，不响应标准 AX 最小化，因此先试 AX 再兜底临时激活投递 ⌘M 并恢复原前台；需要辅助功能授权，不联网。详见 `Modules/SteamEnhancer/AGENT.md`。
+
+**设置分层**：设置窗口左侧第一项是「App 应用设置」，只放整个应用级别的项目（当前为开机自动启动，状态直接读系统登录项）。编号 #01~#09 的面板只放各自模块的「是否启用」开关与业务参数（#01 / #02 / #07 内部都用标签页分子功能）。新增模块时，App 层设置无需新增任何项目。
 
 **平滑变化**：#01-2 窗口动画与 #02-1 亮度渐变共用 `smoothAnimation` 开关（默认开启）。两者都是「目标 / 实际」分离的追赶模型：触发时只定义目标，独立 chaser 把实际值推进到目标后即停止、不占后台。
 - **#01-2 窗口**：设置项「每帧步长」（`animationStepPt`，默认 100pt，范围 0~100，**0 = 不做过渡（瞬移）**）。**全项目长度单位统一为 pt**（逻辑点，Retina 屏 1pt = 2×2 px；AX / CGWindow / CGRect 报的都已是 pt）。size 每帧推进步长（宽度总变化 = 步长），position 每帧至多 2×步长（平移段提速）——远端全速巡航，接近目标后按剩余距离比例减速（缓出曲线，柔和着陆）。与屏幕刷新率无关（写频上限 60Hz）。持久层键名仍沿用历史的 `animationStepPx`（改字符串会让用户已存设置丢失）。
