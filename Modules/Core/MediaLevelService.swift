@@ -46,6 +46,7 @@ final class MediaLevelService {
         resumeWorkItem = nil
         for (center, token) in resumeObservers { center.removeObserver(token) }
         resumeObservers.removeAll()
+        NativeKeyRemap.shared.uninstall()
         KeyMonitor.shared.stop()
         HIDKeyMonitor.shared.stop()
         statusTimer?.invalidate()
@@ -69,6 +70,7 @@ final class MediaLevelService {
         HIDKeyMonitor.shared.enabledChannels = channels
 
         if channels.isEmpty {
+            NativeKeyRemap.shared.uninstall()
             KeyMonitor.shared.stop()
             HIDKeyMonitor.shared.stop()
             statusTimer?.invalidate()
@@ -79,6 +81,7 @@ final class MediaLevelService {
 
         KeyMonitor.shared.start()
         HIDKeyMonitor.shared.start()
+        if channels.contains(.brightness) { NativeKeyRemap.shared.install() }
         for display in DDCController.shared.externalDisplays() {
             if brightnessOn { NativeLevel.brightness.syncFromDisplay(display) }
             if volumeOn { NativeLevel.volume.syncFromDisplay(display) }

@@ -25,6 +25,7 @@
     "LevelKeyEngine.swift",
     "KeyMonitor.swift",
     "HIDKeyMonitor.swift",
+    "NativeKeyRemap.swift",
 
     "MediaLevelService.swift",
     "MQTTClient.swift",
