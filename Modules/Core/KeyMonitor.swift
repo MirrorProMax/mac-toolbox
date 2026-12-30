@@ -16,6 +16,9 @@ final class KeyMonitor {
 
     /// NX_SYSDEFINED = 14（Apple 键盘媒体键事件），CGEventType 未暴露命名常量。
     private let systemDefinedType = CGEventType(rawValue: 14)!
+    /// 原始事件留痕去重（同一 data 1 秒内只记一次），避免 data=0 的系统事件刷爆日志。
+    private var lastSysDefData: Int64 = -1
+    private var lastSysDefLogAt = Date.distantPast
 
     private init() {}
 
@@ -90,10 +93,13 @@ final class KeyMonitor {
             let mid = (data >> 8) & 0xFF
             let keyState = (low == 0x0A || low == 0x0B) ? low : mid
             isDown = keyState == 0x0A
-            // 记录所有带负载的 NX_SYSDEFINED：不同键盘/OS 的媒体键 keycode 未必落在
-            // 144/145/158/160/161 白名单内，只按白名单打日志会把「不兼容的键」变成静默放行。
-            if data != 0 {
+            // 记录所有 NX_SYSDEFINED（含 data=0）：macOS 27.3 上 Apple 内建键盘亮度键的
+            // 实际事件形态尚未确认，只按白名单或 data != 0 过滤会再次造成静默放行盲区。
+            let now = Date()
+            if data != lastSysDefData || now.timeIntervalSince(lastSysDefLogAt) > 1.0 {
                 Diag.log("媒体键 NX_SYSDEFINED: data=0x\(String(data, radix: 16)) keycode=\(keycode) keyState=0x\(String(keyState, radix: 16))")
+                lastSysDefData = data
+                lastSysDefLogAt = now
             }
             guard keyState == 0x0A || keyState == 0x0B else { return Unmanaged.passRetained(event) }
         } else if type == .keyDown || type == .keyUp {
