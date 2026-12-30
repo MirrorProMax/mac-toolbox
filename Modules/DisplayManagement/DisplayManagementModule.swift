@@ -88,12 +88,16 @@ private struct DisplayManagementSettings: View {
     var body: some View {
         TabView(selection: $tab) {
             BrightnessSettings()
+                .padding(.top, 24)
                 .tabItem { Label("1. 亮度", systemImage: "sun.max") }.tag(0)
             VolumeSettings()
+                .padding(.top, 24)
                 .tabItem { Label("2. 音量", systemImage: "speaker.wave.2") }.tag(1)
             HADisplaySettings()
+                .padding(.top, 24)
                 .tabItem { Label("3. 接入 Home Assistant", systemImage: "house") }.tag(2)
             SidecarAutoConnectSettings()
+                .padding(.top, 24)
                 .tabItem { Label("4. Sidecar", systemImage: "ipad.and.arrow.forward") }.tag(3)
         }
         // 贴合详情区可用高度，不设 minHeight：早先的 minHeight:560 会把整个设置窗口

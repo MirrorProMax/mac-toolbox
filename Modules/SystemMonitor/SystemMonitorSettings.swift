@@ -9,12 +9,16 @@ struct SystemMonitorSettings: View {
     var body: some View {
         TabView(selection: $tab) {
             CPUMonitorSettings()
+                .padding(.top, 24)
                 .tabItem { Label("1. CPU", systemImage: "cpu") }.tag(0)
             GPUMonitorSettings()
+                .padding(.top, 24)
                 .tabItem { Label("2. GPU", systemImage: "gauge.medium") }.tag(1)
             RAMMonitorSettings()
+                .padding(.top, 24)
                 .tabItem { Label("3. 内存", systemImage: "memorychip") }.tag(2)
             TemperatureMonitorSettings()
+                .padding(.top, 24)
                 .tabItem { Label("4. 温度", systemImage: "thermometer") }.tag(3)
         }
         // 贴合详情区可用高度，不设 minHeight（minHeight 会把设置窗口根视图撑爆、

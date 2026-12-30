@@ -152,16 +152,26 @@ final class ToolboxAppDelegate: NSObject, NSApplicationDelegate {
         IgnoredAppsStore.shared.reload()
         if settingsWC == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: ToolboxSettingsView()))
-            window.title = "Mac 工具箱设置"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 820, height: 620))
             window.center()
             settingsWC = NSWindowController(window: window)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(updateSettingsTitle),
+                name: SettingsSelection.selectionDidChange, object: nil)
         }
+        updateSettingsTitle()
         settingsWC?.showWindow(nil)
         updateActivationPolicy()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func updateSettingsTitle() {
+        let code = SettingsSelection.shared.selectedCode
+        let pane = code == "__app__" ? "应用设置"
+            : ModuleRegistry.shared.modules.first(where: { $0.code == code })?.name
+        settingsWC?.window?.title = pane.map { "Mac 工具箱 — \($0)" } ?? "Mac 工具箱设置"
     }
 
     /// 菜单栏图标左键三态（避免「设置窗口在后面看不见，点图标反而被关掉」的错觉）：

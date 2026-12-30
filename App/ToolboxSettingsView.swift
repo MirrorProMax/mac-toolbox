@@ -6,8 +6,12 @@ import SwiftUI
 /// 不再每次重置为 #01（2026-12-07 用户要求）。onAppear 会校验保存的编号仍然存在。
 final class SettingsSelection: ObservableObject {
     static let shared = SettingsSelection()
+    static let selectionDidChange = Notification.Name("settingsSelectionDidChange")
     @Published var selectedCode: String = ModuleRegistry.shared.modules.first?.code ?? "" {
-        didSet { UserDefaults.standard.set(selectedCode, forKey: Self.storageKey) }
+        didSet {
+            UserDefaults.standard.set(selectedCode, forKey: Self.storageKey)
+            NotificationCenter.default.post(name: Self.selectionDidChange, object: nil)
+        }
     }
     private static let storageKey = "settingsSelectedModule"
     private init() {
@@ -58,7 +62,7 @@ struct ToolboxSettingsView: View {
                     Text("应用设置")
                     Spacer(minLength: 4)
                 }
-                .padding(.vertical, 5).padding(.horizontal, 6)
+                .padding(.vertical, 6).padding(.horizontal, 6)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
                         .fill(selection.selectedCode == appEntryCode ? Color.accentColor.opacity(0.18) : Color.clear)
@@ -85,7 +89,7 @@ struct ToolboxSettingsView: View {
                                 Image(systemName: "puzzlepiece.extension").foregroundStyle(.secondary)
                             }
                         }
-                        .padding(.vertical, 5).padding(.horizontal, 6)
+                        .padding(.vertical, 6).padding(.horizontal, 6)
                         .background(
                             RoundedRectangle(cornerRadius: 6)
                                 .fill(selection.selectedCode == module.code ? Color.accentColor.opacity(0.18) : Color.clear)
