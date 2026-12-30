@@ -15,9 +15,17 @@ enum DisplayResolver {
     /// 返回光标所在的 Online 显示器 ID；光标在左右边缘 1pt 内或落在全部显示器之外
     ///（UC 的 iPad / 桥接期）时返回 nil——绝不兜底本机显示器，亮度键放行给系统
     /// 由 macOS 原生接管（光标在哪系统调哪）。
+    /// 真实光标位置（CG 坐标系：主屏左上为原点，y 向下）。
+    /// 不能用 `CGEvent(source: nil)?.location`：在 CGEventTap 回调期间它可能返回当前
+    /// 键盘 / NX_SYSDEFINED 事件的坐标而非鼠标位置，导致目标屏误判、亮度键放行给系统。
+    private static func cursorPoint() -> CGPoint? {
+        let p = NSEvent.mouseLocation  // AppKit 坐标系：主屏左下为原点，y 向上
+        guard let mainHeight = NSScreen.screens.first?.frame.height else { return nil }
+        return CGPoint(x: p.x, y: mainHeight - p.y)
+    }
+
     static func cursorDisplayID() -> CGDirectDisplayID? {
-        guard let event = CGEvent(source: nil) else { return nil }
-        let point = event.location
+        guard let point = cursorPoint() else { return nil }
         var count: UInt32 = 0
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         guard CGGetOnlineDisplayList(16, &ids, &count) == CGError.success else { return nil }
@@ -42,7 +50,7 @@ enum DisplayResolver {
     /// 亮度键落空时必须能一眼看出「是光标压根在 Mi 上，还是解析错了」——
     /// 用户报「指针在 Sidecar 上却改了主屏」时，光靠 ddc 日志分不清这两种。
     static func cursorDescription() -> String {
-        guard let point = CGEvent(source: nil)?.location else { return "光标=?（无事件源）" }
+        guard let point = cursorPoint() else { return "光标=?（无事件源）" }
         var count: UInt32 = 0
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         guard CGGetOnlineDisplayList(16, &ids, &count) == CGError.success else {

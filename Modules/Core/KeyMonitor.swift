@@ -83,8 +83,16 @@ final class KeyMonitor {
         if type == systemDefinedType {
             let data = event.getIntegerValueField(.eventSourceUserData)
             keycode = (data >> 16) & 0xFF
-            let keyState = data & 0xFF
+            // NX_SYSDEFINED 的按键状态字节在不同 macOS / 键盘布局下可能落在最低字节
+            // (data & 0xFF) 或次低字节 ((data >> 8) & 0xFF)。两种都认，只认明确的
+            // down(0x0A) / up(0x0B)，避免解析失败后静默放行给系统（表现为调内建屏亮度）。
+            let low = data & 0xFF
+            let mid = (data >> 8) & 0xFF
+            let keyState = (low == 0x0A || low == 0x0B) ? low : mid
             isDown = keyState == 0x0A
+            if [144, 145, 158, 160, 161].contains(keycode) {
+                Diag.log("媒体键 NX_SYSDEFINED: data=0x\(String(data, radix: 16)) keycode=\(keycode) keyState=0x\(String(keyState, radix: 16))")
+            }
             guard keyState == 0x0A || keyState == 0x0B else { return Unmanaged.passRetained(event) }
         } else if type == .keyDown || type == .keyUp {
             keycode = event.getIntegerValueField(.keyboardEventKeycode)

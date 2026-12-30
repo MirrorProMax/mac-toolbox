@@ -120,6 +120,7 @@
 5. `Info.plist` 的 `NSAccessibilityUsageDescription` 与 `main.swift` 的 `.accessory` / `LSUIElement` 必须保留。
 6. `gen_modules.py` docstring 写 `resources.txt`，实际产出与 `build.sh` 读的是 `resources.tsv`；`build/.generated/` 是产物禁止手改。
 7. 忽略列表 UI 的 `addCandidates` 排除自身 App 与已存在项，`addFromFile` 用 NSOpenPanel 读 Bundle ID。
+8. **媒体键与光标解析的跨机型兼容（2026-12-30）**：`KeyMonitor` 解析 `NX_SYSDEFINED`(type 14) 时，按键状态字节在不同 macOS / 键盘布局下可能落在 `data & 0xFF` 或 `(data >> 8) & 0xFF`，两种都要认且只认明确的 down(0x0A)/up(0x0B)——写死一种会导致解析失败后**静默放行给系统**（现象：外接屏 OSD 不弹、内建屏亮度变化、日志里甚至没有「亮度键放行」条目）。`DisplayResolver.cursorPoint()` 统一用 `NSEvent.mouseLocation` 转 CG 坐标（主屏高度减 y），禁止在 CGEventTap 回调里用 `CGEvent(source: nil)?.location`——回调期它可能返回当前键盘事件坐标而非真实鼠标位置，造成目标屏误判。DDC 设备发现本身就是通用 EDID 枚举，不需要为某台显示器加专属配置。
 
 ## 6. 修改指引与验证
 
