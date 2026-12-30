@@ -41,9 +41,14 @@ final class HIDKeyMonitor {
                 let page = IOHIDElementGetUsagePage(elem)
                 let usage = IOHIDElementGetUsage(elem)
                 guard page == 0x0C else { return }
+                let v = IOHIDValueGetIntegerValue(value)
+                // 先把 Consumer Control 页的二值按键全量留痕，再过滤白名单：
+                // 不同键盘的亮度/音量键 usage 可能不同，只按白名单打日志无法发现新键位。
+                if (0x60...0xEF).contains(usage) && (v == 0 || v == 1) {
+                    DebugLog.line("HID RAW page=0x0C usage=0x\(String(format: "%02X", usage)) value=\(v)")
+                }
                 let isKey = [0x6F, 0x70, 0xE9, 0xEA, 0xE2].contains(usage)
                 guard isKey else { return }
-                let v = IOHIDValueGetIntegerValue(value)
                 HIDKeyMonitor.shared.handle(usage: usage, value: v)
             },
             nil

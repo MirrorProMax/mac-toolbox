@@ -90,7 +90,9 @@ final class KeyMonitor {
             let mid = (data >> 8) & 0xFF
             let keyState = (low == 0x0A || low == 0x0B) ? low : mid
             isDown = keyState == 0x0A
-            if [144, 145, 158, 160, 161].contains(keycode) {
+            // 记录所有带负载的 NX_SYSDEFINED：不同键盘/OS 的媒体键 keycode 未必落在
+            // 144/145/158/160/161 白名单内，只按白名单打日志会把「不兼容的键」变成静默放行。
+            if data != 0 {
                 Diag.log("媒体键 NX_SYSDEFINED: data=0x\(String(data, radix: 16)) keycode=\(keycode) keyState=0x\(String(keyState, radix: 16))")
             }
             guard keyState == 0x0A || keyState == 0x0B else { return Unmanaged.passRetained(event) }
