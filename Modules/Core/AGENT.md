@@ -120,11 +120,13 @@
 5. `Info.plist` 的 `NSAccessibilityUsageDescription` 与 `main.swift` 的 `.accessory` / `LSUIElement` 必须保留。
 6. `gen_modules.py` docstring 写 `resources.txt`，实际产出与 `build.sh` 读的是 `resources.tsv`；`build/.generated/` 是产物禁止手改。
 7. 忽略列表 UI 的 `addCandidates` 排除自身 App 与已存在项，`addFromFile` 用 NSOpenPanel 读 Bundle ID。
-8. **macOS 27.3 内建亮度键不可接管 + 自定义快捷键兜底（2026-12-30 最终结论）**：
-   - **实测结论（别再重试）**：Apple 内建键盘 F1/F2 亮度键在 macOS 27.3 上于 HID/WindowServer 层被直接消费，既不发带负载的 `NX_SYSDEFINED` 给 CGEventTap（探针只抓到 `type=14, data=0x0, keycode=0` 的手势/时间戳事件），也不经 `IOHIDManager` 的 Consumer Control 页；「隐私与安全 → 输入监控」和「系统与 App 保护覆盖」两项权限都已授权并重启 App 仍无效；`hidutil UserKeyMapping`（元素描述键与官方 64 位整数格式都试过）亦无法重映射，已 `hidutil property --set '{"UserKeyMapping":[]}'` 还原。**合成 `NX_SYSDEFINED keycode=144` 能被 `KeyMonitor` 正常识别**，证明解析代码和 tap 本身没坏——问题在系统事件路由，不在显示器、DDC 或键盘布局。
-   - **通用兜底入口**：`KeyMonitor.consumesCustomLevelShortcut` 在 `.keyDown/.keyUp` 分支识别 `⌃⌥↑/↓`（外接屏亮度 ±）与 `⌃⌥←/→`（外接屏音量 ±），复用 `LevelKeyEngine` 的步进/连发/黑屏档与 `BrightnessOSD`/`VolumeOSD`，吞掉事件。目标屏优先 `DisplayResolver.target()`，否则回退 `DDCController.shared.externalDisplays().first`——按专用组合键即明确要调外接屏，不要求先移光标。这组是普通按键事件，已被探针证实能稳定被 CGEventTap 捕获，且只需原有辅助功能权限。
+8. **macOS 27.3 内建亮度键的接管路径（2026-12-30 订正）**：
+   - **已实测排除**：Apple 内建键盘 F1/F2 在 27.3 上不发带负载的 `NX_SYSDEFINED` 给 CGEventTap（探针只见 `type=14, data=0x0, keycode=0` 手势事件），也不经 `IOHIDManager` Consumer Control 页；「输入监控」+「系统与 App 保护覆盖」授权并重启 App 后仍抓不到。合成 `NX_SYSDEFINED keycode=144` 能被 `KeyMonitor` 正常识别 → 解析与 tap 没坏。**但「不可接管」的结论是错的**：BetterDisplay 在 27.3 上仍能接管，走的是下面这条「受限访问」路径。
+   - **BetterDisplay 的机制（官方文档确认）**：27.3 起默认 **Limited Access（受限访问）**＝「有针对性的键盘映射 + 注册备用功能键快捷键」，免额外权限。具体：用 `hidutil UserKeyMapping` 把内建亮度/音量键在 HID 层重映射到空闲的 **F13–F20**（备用亮度键优先 **F14=0x65 降 / F15=0x66 升**，其余依次 F16–F18、F14、F15、F19、F13、F20），使原生亮度快捷键（绑在 F1/F2）不再被触发；同时用全局快捷键监听映射后的 F14/F15，自己执行 DDC + OSD；退出时移除自己的映射。**Input Monitoring** 模式在此之上加仅监听 event tap 抑制原生操作；**Full Access** 才是主动事件 tap，对应 27.3 的「系统与 App 保护覆盖」。
+   - **本轮 `hidutil` 试验失败的原因（别再照抄）**：当时目标键写成了 `0x700000068/69`（实为 F17/F18，不是 F13/F14），且两个源 usage（Consumer `0xC0000006F/70` 与键盘页 `0x70000003A/3B`）撞到同一目标键造成映射冲突，同时未注册任何对应快捷键监听。试验映射已 `hidutil property --set '{"UserKeyMapping":[]}'` 还原。
+   - **当前已落地的通用兜底**：`KeyMonitor.consumesCustomLevelShortcut` 识别 `⌃⌥↑/↓`（外接屏亮度 ±）与 `⌃⌥←/→`（外接屏音量 ±），复用 `LevelKeyEngine` / OSD；目标屏 `DisplayResolver.target() ?? externalDisplays().first`。若要进一步做到「直接按 F1/F2 接管」，需按 BetterDisplay 的映射 + 快捷键两件套实现（含退出还原与冲突避让）。
    - `DisplayResolver.cursorPoint()` 统一用 `NSEvent.mouseLocation` 转 CG 坐标（主屏高度减 y），禁止在 CGEventTap 回调里用 `CGEvent(source: nil)?.location`。DDC 设备发现是通用 EDID 枚举，不需要为某台显示器加专属配置；L27qe 的 EDID 0x18 DDC/CI 位为 0 但 I2C 实测可读写，别按该位过滤。
-   - 早先「状态字节位布局 `data & 0xFF` vs `(data >> 8) & 0xFF`」的归因已被证伪，保留双layout兼容无害但不要再往这个方向排障。全量留痕（所有 `NX_SYSDEFINED` + page 0x0C 二值上报）保留在 `KeyMonitor` / `HIDKeyMonitor`，便于后续系统版本变化复查。
+   - 早先「状态字节位布局 `data & 0xFF` vs `(data >> 8) & 0xFF`」的归因已被证伪。全量留痕保留在 `KeyMonitor` / `HIDKeyMonitor`，便于后续系统版本变化复查。
 
 ## 6. 修改指引与验证
 
