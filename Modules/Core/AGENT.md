@@ -120,7 +120,11 @@
 5. `Info.plist` 的 `NSAccessibilityUsageDescription` 与 `main.swift` 的 `.accessory` / `LSUIElement` 必须保留。
 6. `gen_modules.py` docstring 写 `resources.txt`，实际产出与 `build.sh` 读的是 `resources.tsv`；`build/.generated/` 是产物禁止手改。
 7. 忽略列表 UI 的 `addCandidates` 排除自身 App 与已存在项，`addFromFile` 用 NSOpenPanel 读 Bundle ID。
-8. **媒体键与光标解析的跨机型兼容（2026-12-30）**：`KeyMonitor` 解析 `NX_SYSDEFINED`(type 14) 时，按键状态字节在不同 macOS / 键盘布局下可能落在 `data & 0xFF` 或 `(data >> 8) & 0xFF`，两种都要认且只认明确的 down(0x0A)/up(0x0B)；`DisplayResolver.cursorPoint()` 统一用 `NSEvent.mouseLocation` 转 CG 坐标（主屏高度减 y），禁止在 CGEventTap 回调里用 `CGEvent(source: nil)?.location`。DDC 设备发现本身就是通用 EDID 枚举，不需要为某台显示器加专属配置。**排障铁律（2026-12-30 实测补充）**：按键解析失败时是「静默放行」（外接屏 OSD 不弹、内建屏亮度变化，日志里连「亮度键放行」都没有），所以**禁止只按 keycode/HID usage 白名单写日志**——`KeyMonitor` 对所有 `data != 0` 的 `NX_SYSDEFINED`、`HIDKeyMonitor` 对所有 page 0x0C / usage 0x60–0xEF 的二值上报都全量留痕（`/tmp/mactoolbox_diag.log` 与 `/tmp/media_assistant_hid_events.log`），拿到原始字节后再扩白名单，不靠猜。
+8. **macOS 27.3 内建亮度键不可接管 + 自定义快捷键兜底（2026-12-30 最终结论）**：
+   - **实测结论（别再重试）**：Apple 内建键盘 F1/F2 亮度键在 macOS 27.3 上于 HID/WindowServer 层被直接消费，既不发带负载的 `NX_SYSDEFINED` 给 CGEventTap（探针只抓到 `type=14, data=0x0, keycode=0` 的手势/时间戳事件），也不经 `IOHIDManager` 的 Consumer Control 页；「隐私与安全 → 输入监控」和「系统与 App 保护覆盖」两项权限都已授权并重启 App 仍无效；`hidutil UserKeyMapping`（元素描述键与官方 64 位整数格式都试过）亦无法重映射，已 `hidutil property --set '{"UserKeyMapping":[]}'` 还原。**合成 `NX_SYSDEFINED keycode=144` 能被 `KeyMonitor` 正常识别**，证明解析代码和 tap 本身没坏——问题在系统事件路由，不在显示器、DDC 或键盘布局。
+   - **通用兜底入口**：`KeyMonitor.consumesCustomLevelShortcut` 在 `.keyDown/.keyUp` 分支识别 `⌃⌥↑/↓`（外接屏亮度 ±）与 `⌃⌥←/→`（外接屏音量 ±），复用 `LevelKeyEngine` 的步进/连发/黑屏档与 `BrightnessOSD`/`VolumeOSD`，吞掉事件。目标屏优先 `DisplayResolver.target()`，否则回退 `DDCController.shared.externalDisplays().first`——按专用组合键即明确要调外接屏，不要求先移光标。这组是普通按键事件，已被探针证实能稳定被 CGEventTap 捕获，且只需原有辅助功能权限。
+   - `DisplayResolver.cursorPoint()` 统一用 `NSEvent.mouseLocation` 转 CG 坐标（主屏高度减 y），禁止在 CGEventTap 回调里用 `CGEvent(source: nil)?.location`。DDC 设备发现是通用 EDID 枚举，不需要为某台显示器加专属配置；L27qe 的 EDID 0x18 DDC/CI 位为 0 但 I2C 实测可读写，别按该位过滤。
+   - 早先「状态字节位布局 `data & 0xFF` vs `(data >> 8) & 0xFF`」的归因已被证伪，保留双layout兼容无害但不要再往这个方向排障。全量留痕（所有 `NX_SYSDEFINED` + page 0x0C 二值上报）保留在 `KeyMonitor` / `HIDKeyMonitor`，便于后续系统版本变化复查。
 
 ## 6. 修改指引与验证
 

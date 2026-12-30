@@ -72,6 +72,38 @@ final class KeyMonitor {
 
     var isAuthorized: Bool { AXIsProcessTrusted() }
 
+    /// 处理自定义外接屏调节组合键，返回 true 表示已吞掉事件。
+    /// 目标屏优先取光标所在管辖屏；光标不在管辖屏时回退到第一台外接屏——
+    /// 主动按下这组专用键即明确表达「要调外接屏」，无需先把鼠标挪过去。
+    private func consumesCustomLevelShortcut(type: CGEventType, event: CGEvent) -> Bool {
+        let flags = event.flags
+        guard flags.contains(.maskControl), flags.contains(.maskAlternate),
+              !flags.contains(.maskCommand), !flags.contains(.maskShift) else { return false }
+        let code = event.getIntegerValueField(.keyboardEventKeycode)
+        let channel: LevelChannel
+        let direction: Int
+        switch code {
+        case 126: channel = .brightness; direction = 1     // ⌃⌥↑
+        case 125: channel = .brightness; direction = -1    // ⌃⌥↓
+        case 123: channel = .volume;     direction = 1     // ⌃⌥←
+        case 124: channel = .volume;     direction = -1    // ⌃⌥→
+        default: return false
+        }
+        guard enabledChannels.contains(channel) else { return false }
+        guard let display = DisplayResolver.target() ?? DDCController.shared.externalDisplays().first else {
+            Diag.log("自定义快捷键：无可用外接屏，放行")
+            return false
+        }
+        let engine = channel == .brightness ? LevelKeyEngine.brightness : .volume
+        if type == .keyDown {
+            Diag.log("自定义快捷键：\(channel.rawValue) \(direction > 0 ? "+" : "-") display=\(display.id)")
+            engine.keyDown(direction, on: display)
+        } else {
+            engine.keyUp(direction)
+        }
+        return true
+    }
+
     // MARK: - 事件处理
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -103,6 +135,11 @@ final class KeyMonitor {
             }
             guard keyState == 0x0A || keyState == 0x0B else { return Unmanaged.passRetained(event) }
         } else if type == .keyDown || type == .keyUp {
+            // macOS 27.3 起 Apple 内建键盘 F1/F2 亮度键在 HID/WindowServer 层被直接消费，
+            // CGEventTap、IOHIDManager、hidutil 重映射均拦不到（合成事件能抓到，真实按键抓不到）。
+            // 因此提供一组专用组合键兜底，复用同一套 LevelKeyEngine / OSD：
+            //   ⌃⌥↑ / ⌃⌥↓ = 外接屏亮度 +/-；⌃⌥← / ⌃⌥→ = 外接屏音量 +/-
+            if consumesCustomLevelShortcut(type: type, event: event) { return nil }
             keycode = event.getIntegerValueField(.keyboardEventKeycode)
             isDown = type == .keyDown
         } else {
