@@ -70,6 +70,13 @@ final class AdaptiveCenterManager {
 
     /// 轮询间隔（秒）：检测窗口切换、跨屏、尺寸变化。
     private let pollInterval: TimeInterval = 0.1
+    /// 空闲心跳（秒）：没有用户交互、没有待办动作时降到 1Hz。
+    /// 状态机的快节奏判定（拖边补偿、松手吸附、边缘动画门禁）只在鼠标交互期间有意义，
+    /// 交互期间由鼠标事件 / 激活通知把轮询拉回 `pollInterval`，语义与常驻 100ms 完全一致。
+    private let idlePollInterval: TimeInterval = 1.0
+    /// 最近一次鼠标事件 / 激活事件之后保持快轮询的时长（秒）：
+    /// 覆盖松手后的 releaseGrace、拖拽会话超时判定与边缘动画安静期（0.35s）。
+    private let fastPollHold: TimeInterval = 2.0
     /// 磁吸半径由设置里的「吸附率」决定（见 `Preferences.snapRatio`），
     /// 按屏幕可见区宽 / 高的百分比实时读取，默认 8%。
     /// 判定「已居中」的容差（逻辑分辨率 / 点）。
@@ -149,6 +156,9 @@ final class AdaptiveCenterManager {
     private var timer: Timer?
     private var mouseMonitor: Any?
     private var activationObserver: NSObjectProtocol?
+    private var screenObserver: NSObjectProtocol?
+    /// 最近一次用户交互（鼠标按键 / 激活 / 屏幕配置变化）的时刻，决定是否保持快轮询。
+    private var lastInteractionAt = Date.distantPast
 
     /// 未授权时的低频探测定时器。只调 `AXIsProcessTrusted()`，**绝不碰任何 AX API**：
     /// macOS 15 对「未授权却访问其他 App 窗口」的反应是弹「设备控制和数据访问」对话框，
@@ -246,13 +256,11 @@ final class AdaptiveCenterManager {
     }
 
     private func beginPolling() {
-        let t = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
-            self?.poll()
-        }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        // 单次定时器自续：每轮结束后按「当前是否需要快节奏」决定下一轮间隔。
+        lastInteractionAt = Date()
+        scheduleNextPoll()
 
-        // 全局鼠标事件（只读）：拖动中判磁吸、松开时判吸附。
+        // 全局鼠标事件（只读）：拖动中判磁吸、松开时判吸附；并把轮询拉回快节奏。
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
         ) { [weak self] event in
@@ -264,8 +272,47 @@ final class AdaptiveCenterManager {
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil, queue: .main
         ) { [weak self] _ in
-            self?.poll()
+            guard let self else { return }
+            self.lastInteractionAt = Date()
+            self.poll()
         }
+        // 显示器增减 / 分辨率变化同理：立刻按新布局重算一次并保持短时快轮询。
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.lastInteractionAt = Date()
+            self.poll()
+        }
+    }
+
+    /// 安排下一轮轮询。快节奏（0.1s）= 用户交互中 / 状态机有待办（拖拽、挂起吸附、焦点读不到等）；
+    /// 空闲（无交互、无待办）降到 1s 心跳：此时窗口几何不会自己变，1s 只用于兜底发现
+    /// 非交互引起的窗口切换 / 关闭。
+    private func scheduleNextPoll() {
+        let fast = wantsFastPolling
+        let t = Timer(timeInterval: fast ? pollInterval : idlePollInterval, repeats: false) { [weak self] _ in
+            guard let self, self.enabled, self.timer != nil else { return }
+            self.timer = nil
+            self.poll()
+            // poll 内可能已 stop + 转入未授权探测：此时不能再续定时器。
+            guard self.enabled, self.permissionTimer == nil, self.timer == nil else { return }
+            self.scheduleNextPoll()
+        }
+        t.tolerance = fast ? 0.01 : 0.1
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private var wantsFastPolling: Bool {
+        if isDragging || isPointerHeld || pendingCrossScreen || pendingSnap || pendingMoveCheck != nil {
+            return true
+        }
+        if emptyFocusCount > 0 || isResizing { return true }
+        if Date().timeIntervalSince(lastInteractionAt) < fastPollHold { return true }
+        if Date().timeIntervalSince(lastSizeChangeAt) < edgeAnimationQuietPeriod { return true }
+        return false
     }
 
     private func stop() {
@@ -280,6 +327,10 @@ final class AdaptiveCenterManager {
         if let observer = activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
             activationObserver = nil
+        }
+        if let observer = screenObserver {
+            NotificationCenter.default.removeObserver(observer)
+            screenObserver = nil
         }
         clearState()
     }
@@ -760,6 +811,8 @@ final class AdaptiveCenterManager {
 
     private func handleMouse(_ type: NSEvent.EventType) {
         guard enabled else { return }
+        // 任何鼠标按键事件都意味着用户正在交互：保持快轮询（拖拽、松手吸附、边缘动画）。
+        lastInteractionAt = Date()
         switch type {
         case .leftMouseDown:
             isDragging = true

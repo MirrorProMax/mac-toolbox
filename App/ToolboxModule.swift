@@ -39,9 +39,10 @@ struct StatusItemSpec {
     /// 菜单栏可能在系统浅色模式下因深色壁纸自动变暗，与 NSApp 外观不一致，
     /// 必须用按钮自己的外观来选前景色。返回 nil 表示本轮保持原图。
     let imageProvider: ((NSAppearance?) -> NSImage?)?
-    /// 动态刷新间隔（秒）。仅在 imageProvider 非 nil 时生效；
-    /// 同一个模块的多个动态图标共用宿主的一个定时器，取其中最小间隔。
-    let refreshInterval: TimeInterval
+    /// 可选的兜底轮询间隔（秒）：nil = 完全由 changeNotification 推送，宿主不起定时器
+    /// （#07 四个圆环由图标引擎在数值变化 / 动画帧时主动发通知）。
+    /// 仅对需要「采样值自己会变、又没有事件源」的动态图标才填。多个动态图标取最小间隔。
+    let refreshInterval: TimeInterval?
     /// 左键点击图标执行的功能。需要以按钮为锚点弹 popover 时用 onAnchorClick。
     let onClick: (() -> Void)?
     let onAnchorClick: ((NSView) -> Void)?
@@ -54,7 +55,7 @@ struct StatusItemSpec {
          enabledKey: String? = nil, enabledDefault: Bool = true,
          changeNotification: Notification.Name? = nil,
          imageProvider: ((NSAppearance?) -> NSImage?)? = nil,
-         refreshInterval: TimeInterval = 1.0,
+         refreshInterval: TimeInterval? = nil,
          onClick: (() -> Void)? = nil,
          onAnchorClick: ((NSView) -> Void)? = nil,
          onRightClick: (() -> Void)? = nil,

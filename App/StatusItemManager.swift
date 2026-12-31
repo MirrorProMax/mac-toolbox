@@ -44,9 +44,12 @@ final class StatusItemManager {
 
     func start() {
         let center = NotificationCenter.default
+        // 同一模块的多个子项常共用同一个通知名（#07 四个圆环），按名字去重只注册一次，
+        // 否则一次推送会触发 N 次全量 refreshAll。
+        var seen: Set<Notification.Name> = []
         for module in ModuleRegistry.shared.modules(with: .statusItem) {
             for spec in module.statusItemSpecs {
-                guard let note = spec.changeNotification else { continue }
+                guard let note = spec.changeNotification, seen.insert(note).inserted else { continue }
                 observers.append(center.addObserver(
                     forName: note, object: nil, queue: .main
                 ) { [weak self] _ in self?.refreshAll() })

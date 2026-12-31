@@ -101,6 +101,7 @@ final class StatusIconEngine {
         for kind in changedKinds {
             draw(start, kind: kind, appearance: appearanceOf[kind])
         }
+        notifyChanged()
         let timer = Timer(timeInterval: 1.0 / 10, repeats: true) { [weak self] _ in
             self?.animateTick()
         }
@@ -108,18 +109,27 @@ final class StatusIconEngine {
         animationTimer = timer
     }
 
+    /// 推送式刷新：由引擎在图像真的变了的那一帧通知宿主，宿主不再 0.1s 定时问一遍。
+    private func notifyChanged() {
+        NotificationCenter.default.post(name: .systemMonitorIconsDidChange, object: nil)
+    }
+
     private func animateTick() {
         animationFrames += 1
         let current = metrics.displaySnapshot()
+        var drew = false
         for kind in IndicatorKind.allCases.filter(isEnabled) {
             guard let last = lastDrawn[kind] else {
                 draw(current, kind: kind, appearance: appearanceOf[kind])
+                drew = true
                 continue
             }
             if Self.changed(current, last, kind: kind) {
                 draw(current, kind: kind, appearance: appearanceOf[kind])
+                drew = true
             }
         }
+        if drew { notifyChanged() }
         if animationFrames >= SystemMetrics.displayFrames {
             animationTimer?.invalidate()
             animationTimer = nil
@@ -170,4 +180,9 @@ final class StatusIconEngine {
         lastDrawn[kind] = s
         return image
     }
+}
+
+extension Notification.Name {
+    /// 四个圆环中任一图像已更新（采样变化 / 动画帧），宿主收到后重取图像。
+    static let systemMonitorIconsDidChange = Notification.Name("systemMonitorIconsDidChange")
 }

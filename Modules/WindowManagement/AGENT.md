@@ -38,7 +38,7 @@
 
 ## 4. 核心算法（`AdaptiveCenterManager.swift`，约 1000 行，改动成本最高）
 
-常驻服务，`setEnabled` 开关；开启时起 100ms 轮询 Timer + 全局鼠标监听 + 应用激活通知；关闭时全部拆除并 `clearState()`。关键常量：`pollInterval=0.1s`（2026-12-10 由 0.06s 调大）、`centerTolerance=2`、`manualMoveTolerance=12`、`verticalCompensationDivisor=6`、`edgeAnimationQuietPeriod=0.35s`、`dragSessionTimeout=5s`、`releaseGrace=0.1s`、`edgeFillStableThreshold=3`、`hapticBoundaryCooldown=0.15s`、`emptyFocusGrace=5`、`edgeGestureValidFor=1.5s`（边缘手势有效期）、`edgeGrabTolerance=10`（边缘抓取容差 pt）。
+常驻服务，`setEnabled` 开关；开启时起单次自续 Timer（交互/待办期间 0.1s 快轮询，空闲降到 1s 心跳，`idlePollInterval=1s`、`fastPollHold=2s`）+ 全局鼠标监听（按下/拖动/抬起都会把轮询拉回快节奏并刷新 `lastInteractionAt`）+ 应用激活通知 + 屏幕参数变化通知；关闭时全部拆除并 `clearState()`。关键常量：`pollInterval=0.1s`（2026-12-10 由 0.06s 调大）、`centerTolerance=2`、`manualMoveTolerance=12`、`verticalCompensationDivisor=6`、`edgeAnimationQuietPeriod=0.35s`、`dragSessionTimeout=5s`、`releaseGrace=0.1s`、`edgeFillStableThreshold=3`、`hapticBoundaryCooldown=0.15s`、`emptyFocusGrace=5`、`edgeGestureValidFor=1.5s`（边缘手势有效期）、`edgeGrabTolerance=10`（边缘抓取容差 pt）。
 
 九条核心行为（改前务必理解，都是踩坑后固化的）：
 
@@ -82,7 +82,7 @@
 
 - **背景**：照片等 App 会把窗口缩回自己存档的旧帧——既发生在重开时（实测退出帧宽 1710、重开恢复 1686），也发生在运行中的内部时机（日志实录：复位拉宽后 12s 自己缩回并重新居中）。该存档不吸收外部 AX 写入，#01-2 的复位结果会被覆盖。用户拍板方案 3：只在激活瞬间拉一次，不做常驻抢窗口控制权。
 - **机制**：`didActivateApplication` → 延迟 0.6s（AX 焦点窗口激活瞬间经常没就绪）→ 焦点窗口宽度**比该 App 该模式的「有效布局帧」窄超过 2pt** 才拉回（写整帧走 #01-2 的 `applyFrame`，含平滑动画与记忆更新）。**只拉大、不拉小（2026-12-07）**：窗口比记忆宽绝不缩小——按 App 记忆的帧可能被对话框尺寸污染（日志实录：迅雷新建任务 596×422 污染 com.xunlei.Thunder，激活 1710×960 主窗口被缩成 596×422），单向拉回后该污染最多导致「该拉大时不拉」，不会再把大窗口缩小；小窗口反向被拉大有面积阈值挡着。**目标选择（2026-12-08 定稿）**：先按当前台前调度状态算模式目标 `modeTarget`（关掉台前调度 → margin=0 → 宽模式顶到头 x=0）；只有当记忆帧「存在、合法（落在某屏可见区内）、且不比 modeTarget 窄」时才沿用记忆帧（治回缩、尊重手动布局），否则一律用 modeTarget。这解决「关掉台前调度后切换窗口仍维持旧窄宽度、不顶头」。
-- **手动 vs App 回缩的区分（关键约定）**：0.5s 低频采样焦点窗口宽度；尺寸变化期间 1.5s 内有指针按下/抬起（全局鼠标监听只记时刻，不发权限请求）或采样瞬间指针按住 → 归为用户手动，稳定后把新帧记忆为有效布局帧；无指针参与的回缩（照片 06:12:47 实录）**不更新记忆**，留给下次激活拉回。双击标题栏 / 绿色按钮的缩放在指针活动 1.5s 窗口内，会被正确记忆。
+- **手动 vs App 回缩的区分（关键约定）**：指针活动后的 0.5s 采样会话内观察焦点窗口宽度（`ensureWatching()` 单次自续定时器，指针静止 2.5s 且无进行中的变化就停表，空闲零唤醒，不再常驻 0.5s 轮询）；尺寸变化期间 1.5s 内有指针按下/抬起（全局鼠标监听只记时刻，不发权限请求）或采样瞬间指针按住 → 归为用户手动，稳定后把新帧记忆为有效布局帧；无指针参与的回缩（照片 06:12:47 实录）**不更新记忆**，留给下次激活拉回。双击标题栏 / 绿色按钮的缩放在指针活动 1.5s 窗口内，会被正确记忆。
 - **门禁（不介入清单）**：**没有记忆帧的 App 也介入**（2026-12-08）——`windowMode(for:)` 默认 .wide，按模式目标顶到头；此前「无记忆帧不碰」会让关掉台前调度后这类 App 切换不顶头；例外 App（skipReset）跳过；面积阈值内小窗跳过（列表优先于面积，同 #01-2）；**系统浮层与空格预览 Quick Look 面板跳过**（2026-12-22，`alignIfNeeded` 与 `sample()` 两处都经 `WindowManager.isSystemOverlay` 判定；预览面板归属 Finder 且尺寸随图片变化，不排除会污染 Finder 布局记忆并触发复位，日志 `activateAlign skip overlay`）；**与屏幕等大的窗口（Finder 桌面视图等）跳过**——AX 不可见小浮窗（Steam 拖动安装器 2026-12-07 实录）前台时 AX 焦点窗口会落到桌面窗口，采样会把桌面误记为用户布局、拉回会把桌面拖走，`adjustCurrentWindow` / `alignIfNeeded` / `sample()` 三处都有等大守卫；竖屏自适应跳过；`chaserState() != nil`（#01-2 动画中）、`isCentering`（#01-1 居中动画中）、指针按住时不插手；自己 App 的窗口跳过。
 - **权限**：观察定时器与激活检查都在 `AXIsProcessTrusted()` 门禁内，未授权只空转，绝不弹授权框；授权由 #01-1 / #01-2 的显式动作承担。
 - 开关真相是 `Preferences.reopenRealign`（键 `reopenRealign`，默认开）；设置面板在「复位窗口」标签页的「开关」组，Toggle setter 里三件事：写偏好、`ReopenRealignment.shared.setEnabled`、更新 `@AppStorage`。

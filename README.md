@@ -58,7 +58,7 @@ Modules/              功能模块，每个目录自带 manifest.json
 
 - **#04 PDF 宽度对齐**：`.fileHandling` —— 接收文件并处理（接收区域开关归 App 层）。
 - **#01 窗口管理**：`.menu + .settings + .lifecycle + .statusItem` —— 菜单里是 #01-1/#01-2 两个开关，菜单栏上是独立复位按钮（复合）。
-- **#07 系统监控**：`.settings + .statusItem + .lifecycle` —— 一个模块声明四个动态图标（`statusItemSpecs` + `imageProvider`），由宿主定时器统一刷新。
+- **#07 系统监控**：`.settings + .statusItem + .lifecycle` —— 一个模块声明四个动态图标（`statusItemSpecs` + `imageProvider`），由图标引擎在图像变化时发 `changeNotification` 推送宿主刷新（宿主 `refreshInterval` 仅在模块显式给出时才起定时器）。
 - **#05 Safari 图片保存**：`.browserExtension` —— 扩展随工具箱一起构建并内嵌（`Contents/PlugIns/`），装一次 App 即可在 Safari 启用，宿主统一渲染引导。
 
 ## 功能编号

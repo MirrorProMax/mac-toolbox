@@ -32,7 +32,28 @@ final class ReopenRealignment {
     private let alignMaxAttempts = 8
     private let alignRetryDelay: TimeInterval = 0.7
     /// 0.5s 低频观察：识别「用户手动调整」并更新记忆。有 App 记忆帧时才碰 AX。
+    /// 只在指针活动后的短会话里运行（单次定时器自续），空闲时不起任何定时器。
     private var watchTimer: Timer?
+    private let watchInterval: TimeInterval = 0.5
+    /// 指针最后一次活动之后继续观察的时长（秒）：覆盖「松手后宽度稳定 → 连续两轮一致」的判定。
+    private let watchHold: TimeInterval = 2.5
+
+    private func ensureWatching() {
+        guard enabled, watchTimer == nil else { return }
+        let t = Timer(timeInterval: watchInterval, repeats: false) { [weak self] _ in
+            guard let self, self.enabled, self.watchTimer != nil else { return }
+            self.watchTimer = nil
+            self.sample()
+            if self.changeInProgress
+                || Date().timeIntervalSince(self.lastPointerActivityAt) < self.watchHold {
+                self.ensureWatching()
+            } else {
+                self.resetSample()
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        watchTimer = t
+    }
     /// 最近一次全局指针按下/抬起的时刻（判定尺寸变化是否用户手动）。
     private var lastPointerActivityAt = Date.distantPast
     /// 浮层跳过日志节流，避免预览期间每 0.5s 一条。
@@ -55,13 +76,15 @@ final class ReopenRealignment {
                 self?.handleActivation(note)
             }
             mouseMonitor = NSEvent.addGlobalMonitorForEvents(
-                matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
-                           .otherMouseDown, .otherMouseUp]) { [weak self] _ in
-                self?.lastPointerActivityAt = Date()
+                matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp,
+                           .rightMouseDown, .rightMouseDragged, .rightMouseUp,
+                           .otherMouseDown, .otherMouseDragged, .otherMouseUp]) { [weak self] _ in
+                guard let self else { return }
+                self.lastPointerActivityAt = Date()
+                self.ensureWatching()
             }
-            let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.sample() }
-            RunLoop.main.add(t, forMode: .common)
-            watchTimer = t
+            // 0.5s 观察不改常驻轮询：只有指针活动后的短会话才起定时器，空闲零唤醒。
+            ensureWatching()
             Diag.log("activateAlign enabled")
         } else {
             if let activationObserver { nc.removeObserver(activationObserver) }

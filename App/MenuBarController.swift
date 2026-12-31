@@ -161,6 +161,9 @@ final class MenuBarController: NSObject {
 /// 发现新会话开始。低频轮询无侵入感知，不拦截任何事件。
 private final class DragSessionWatcher {
     private var timer: Timer?
+    private var armMonitor: Any?
+    /// 装不上全局鼠标监听时退回常驻 0.25s 轮询（monitor 失效时仍能弹出拖拽面板）。
+    private var fallbackAlwaysOn = false
     private var lastChangeCount = 0
     /// 已确认处于文件拖拽会话中（count 变化 + 左键按着 + 类型含文件）。
     private var sessionActive = false
@@ -172,16 +175,53 @@ private final class DragSessionWatcher {
         // 启动时先记录基线：空闲时 changeCount 不为 0（残留上次拖拽），
         // 不记录会导致启动首轮 tick 就误报一次会话开始。
         lastChangeCount = NSPasteboard(name: .drag).changeCount
-        // 必须加进 .common mode：文件拖拽期间主 RunLoop 处于 eventTracking mode，
-        // 默认 mode 下的 timer 会停摆，恰好错过整个拖拽会话（本类的全部意义所在）。
-        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            self?.tick()
+        // 事件驱动：只在左键按下后才高频探测拖拽板，空闲时零唤醒
+        // （原先是常驻 0.25s 轮询，每秒 4 次空转）。
+        armMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        ) { [weak self] event in
+            self?.handleMouse(event.type)
         }
+        if armMonitor == nil {
+            fallbackAlwaysOn = true
+            let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+        }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        if let armMonitor {
+            NSEvent.removeMonitor(armMonitor)
+            self.armMonitor = nil
+        }
+    }
+
+    private func handleMouse(_ type: NSEvent.EventType) {
+        switch type {
+        case .leftMouseDown, .leftMouseDragged:
+            startPolling()
+        case .leftMouseUp:
+            tick()
+            stopPolling()
+        default:
+            break
+        }
+    }
+
+    /// 定时器同样加进 .common mode：文件拖拽期间主 RunLoop 处于 eventTracking mode，
+    /// 默认 mode 下的 timer 会停摆，恰好错过整个拖拽会话（本类的全部意义所在）。
+    private func startPolling() {
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
 
-    func stop() {
+    private func stopPolling() {
+        guard !fallbackAlwaysOn else { return }
         timer?.invalidate()
         timer = nil
     }

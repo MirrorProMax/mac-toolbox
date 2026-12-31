@@ -32,10 +32,11 @@ final class SystemMonitorModule: ToolboxModule {
             symbolName: "gauge.medium",
             enabledKey: kind.preferenceKey,
             enabledDefault: true,
+            // 图标引擎在采样值变化 / 动画帧时推送通知，宿主不再 0.1s 定时轮询。
+            changeNotification: .systemMonitorIconsDidChange,
             imageProvider: { appearance in
                 StatusIconEngine.shared.image(for: kind, appearance: appearance)
             },
-            refreshInterval: 0.1,
             onAnchorClick: { button in
                 StatusIconEngine.shared.toggleRanking(kind: kind, anchor: button)
             },
