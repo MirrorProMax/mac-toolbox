@@ -21,6 +21,22 @@ struct WindowManager {
     /// 上次弹「辅助功能」授权框的时间：用户连点复位按钮时只弹一次，不再刷屏。
     private static var lastPermissionPromptAt = Date.distantPast
 
+    /// 窗口稳定身份：CGWindowID（`_AXUIElementGetWindow`，Rectangle / yabai 同款私有接口）。
+    ///
+    /// 背景：systemwide AX 焦点查询在部分机器上常态失败（-25212），`focusedWindow()` 会
+    /// 在「systemwide 主链路」与「前台 App 兜底链路」之间来回切换；Electron 应用（如微信
+    /// 开发者工具，bundle 仍是默认 `com.github.Electron`）的 AX 窗口节点还会重建。同一扇
+    /// 窗口在不同时刻可能拿到 `CFEqual` 不相等的 AXUIElement 实例，调用方若按实例比较
+    /// 会把它误判成「窗口切换 / 首次激活」。CGWindowID 跨实例、跨链路稳定；读取失败
+    /// 返回 nil，调用方回退 `CFEqual`。
+    @_silgen_name("_AXUIElementGetWindow")
+    private static func axGetWindowID(_ window: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+    static func windowID(_ window: AXUIElement) -> CGWindowID? {
+        var id: CGWindowID = 0
+        return axGetWindowID(window, &id) == .success ? id : nil
+    }
+
     static func adjustCurrentWindow() {
         // 需要辅助功能权限；未授权则弹出系统授权提示后返回。
         if !AXIsProcessTrusted() {

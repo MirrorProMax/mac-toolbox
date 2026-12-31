@@ -779,12 +779,24 @@ final class AdaptiveCenterManager {
         return bid.isEmpty ? nil : bid
     }
 
-    /// 按 AX 元素查找记录；首次遇到该窗口时创建一份（userPositioned 默认 false ⇒ 允许首次居中）。    /// 用 `CFEqual` 而不是对象地址：同一个窗口每次取到的 AXUIElement 可能是不同实例。
+    /// 按「稳定身份」查找记录：优先 CGWindowID（跨链路 / 跨 AX 实例稳定，见
+    /// `WindowManager.windowID`），取不到 ID 时回退 `CFEqual`。
+    ///
+    /// 背景（2026-12-31）：systemwide AX 焦点查询常态失败（-25212）时 `focusedWindow()`
+    /// 在主链路与前台 App 兜底链路间切换，加上 Electron（微信开发者工具）AX 节点重建，
+    /// 同一窗口会拿到 `CFEqual` 不等的实例 —— 旧实现按实例查记录会查不到，导致
+    /// 「用户已手动定位」标记丢失，点击窗口就被当成首次激活重新居中。
+    /// 命中已有记录时顺带把 `window` 刷新为新实例，避免长期持有失效元素。
     private func record(for window: AXUIElement) -> WindowRecord {
-        if let rec = records.first(where: { CFEqual($0.window, window) }) {
+        let id = WindowManager.windowID(window)
+        if let rec = records.first(where: { rec in
+            if let rid = rec.windowID, let id { return rid == id }
+            return CFEqual(rec.window, window)
+        }) {
+            rec.window = window
             return rec
         }
-        let rec = WindowRecord(window)
+        let rec = WindowRecord(window, windowID: id)
         records.append(rec)
         return rec
     }
@@ -818,10 +830,10 @@ final class AdaptiveCenterManager {
             isDragging = true
             lastDragEventAt = Date()
             isResizing = false
-            let start = currentFrame()
+            // AX 瞬时失败时用上一轮帧兜底：拿不到起点会让松手后的「用户手动定位」
+            // 判定整个失效，拖到一侧的窗口仍会在下次激活时被居中。
+            let start = currentFrame() ?? lastFrame
             dragStartFrame = start
-            // 以「按下这一刻窗口是否已在范围内」为基准，而不是硬置 false：
-            // 只有真正跨越边界才震动，否则在范围内按下鼠标的第一次 dragged 会误报「进入」。
             inSnapZone = snapZoneBaseline(start)
         case .leftMouseDragged:
             // 系统级拖移（触控板三指拖移、拖动锁定等）可能不给到 leftMouseDown：
@@ -829,7 +841,7 @@ final class AdaptiveCenterManager {
             if !isDragging {
                 isDragging = true
                 isResizing = false
-                let start = currentFrame()
+                let start = currentFrame() ?? lastFrame
                 dragStartFrame = start
                 inSnapZone = snapZoneBaseline(start)
             }
@@ -841,7 +853,10 @@ final class AdaptiveCenterManager {
             // （这是动画被打断的原因之一）。无 dragged 的纯双击由 poll 里的动画门禁再兜一层。
             if inSnapZone && !isResizing { pendingSnap = true }
             // 把这次拖拽的起点留给下一轮轮询判定「用户是否手动挪离中心」。
-            if let start = dragStartFrame, let w = trackedWindow() {
+            // trackedWindow() 瞬时失败（AX cannotComplete 常态化）时退回 focusedWindow()：
+            // 消费端会用 sameWindow（CGWindowID 优先）校验，多取到的元素不会错标别的窗口。
+            if let start = dragStartFrame,
+               let w = trackedWindow() ?? WindowManager.focusedWindow() {
                 pendingMoveCheck = MoveCheck(window: w, start: start, resizing: isResizing)
             }
             isDragging = false
@@ -1025,17 +1040,28 @@ final class AdaptiveCenterManager {
 
     private func sameWindow(_ a: AXUIElement?, _ b: AXUIElement) -> Bool {
         guard let a else { return false }
+        // 稳定身份优先：同一窗口经不同 AX 链路 / Electron 节点重建后实例可能不等，
+        // 但 CGWindowID 一致（见 record(for:) 的背景说明）。
+        if let ia = WindowManager.windowID(a), let ib = WindowManager.windowID(b) {
+            return ia == ib
+        }
         return CFEqual(a, b)
     }
 }
 
 /// 一个窗口的「自动居中」状态记录（仅内存，随 app 退出 / 关闭开关清空）。
 private final class WindowRecord {
-    let window: AXUIElement
+    /// 最近一次取到的 AX 元素（可能随链路 / Electron 节点重建而变，仅作 AX 读写入口）。
+    var window: AXUIElement
+    /// 稳定身份：CGWindowID（创建时取，窗口生命周期内不变；取不到时为 nil）。
+    let windowID: CGWindowID?
     /// 用户已手动把窗口挪离中心（固定在某一侧）：此后不再因「激活」而自动居中。
     /// 只有拖回中心附近、触发磁吸吸附、或换到另一块屏幕时才恢复。
     var userPositioned = false
-    init(_ window: AXUIElement) { self.window = window }
+    init(_ window: AXUIElement, windowID: CGWindowID?) {
+        self.window = window
+        self.windowID = windowID
+    }
 }
 
 /// 一次拖拽松手后待判定的信息：哪个窗口、按下时的帧、这次是不是拉伸。
