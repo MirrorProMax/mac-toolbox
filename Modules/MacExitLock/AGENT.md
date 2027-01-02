@@ -1,20 +1,14 @@
 # AGENT.md — #03 退出锁模块
 
-本文件是 `Modules/MacExitLock/` 的模块级协作约定。**本目录混有独立 App 时代的历史残留，改动前必须先读完第 1 节。**
+本文件是 `Modules/MacExitLock/` 的模块级协作约定。
 
-## 1. 编译边界（最重要：哪些文件真正生效）
+## 1. 编译边界
 
-- `manifest.json`：`code = "06"`、`name = "退出锁"`、`symbol = "lock"`、`kind = "feature"`、`moduleClass = "ExitLockModule"`。
-- **真正参与工具箱编译的只有 `manifest.json` 的 `sources` 列出的 8 个文件**（均在 `Sources/MacExitLock/`）：
-  `BezelWindow.swift`、`DiagnosticLog.swift`、`EventMonitor.swift`、`HealthMonitor.swift`、`Settings.swift`、`Version.swift`、`ExitLockModule.swift`、`ExitLockService.swift`。
+- `manifest.json`：`code = "03"`、`name = "退出锁"`、`symbol = "lock"`、`kind = "feature"`、`moduleClass = "ExitLockModule"`。
+- 参与工具箱编译的只有 `manifest.json` 的 `sources` 列出的 7 个文件（均在 `Sources/MacExitLock/`）：
+  `BezelWindow.swift`、`DiagnosticLog.swift`、`EventMonitor.swift`、`HealthMonitor.swift`、`Settings.swift`、`ExitLockModule.swift`、`ExitLockService.swift`。
   新增文件必须登记到 `sources`，否则不会被编译。
-- **历史残留，不参与工具箱编译，不要当成现状**（保留仅为考古）：
-  - `Package.swift`：整个 `Package` 定义被注释；实际编译走仓库根 `build.sh`。
-  - `build.sh`：独立 App 的旧脚本，已失效——它引用的 `Sources/MacExitLock/PreferencesWindow.swift` **已不存在**（#03 设置已并入总设置窗口）。产物名/bundle id 也与工具箱不同。
-  - `Sources/MacExitLock/main.swift`、`AppDelegate.swift`：旧独立 App 入口与菜单栏逻辑。AppDelegate 里 `updateRunningUI`（图标随状态变化）、权限重试、诊断鼠标监听等**在工具箱版都不生效**：`ExitLockService.start()` 把 `eventMonitor.onRunningStateChanged` 设为空闭包，不刷新任何 UI。
-  - `README.md`：描述独立 App 时代（`./build.sh` 部署 `/Applications/Mac退出锁.app`、登录自启等）。其中仍有效的只有会话感知/长按语义、诊断日志说明。登录自启现在归 App 层（`App/LoginItemManager.swift`），**本模块不管**。
-  - `.gitignore`：残留 SPM/Xcode 忽略项。
-- 结论：**#03 的菜单/设置/生命周期只有 `ExitLockModule` + `ExitLockService` 这一条链路**；不要去改 `AppDelegate`/`main.swift` 期待生效。
+- 菜单/设置/生命周期只有 `ExitLockModule` + `ExitLockService` 这一条链路；登录自启归 App 层（`App/LoginItemManager.swift`），本模块不管。
 
 ## 2. 模块接入（`ExitLockModule.swift`）
 
@@ -70,7 +64,7 @@
 - 签名必须稳定（固定自签名 `MacToolbox Local Signing`）+ 固定安装路径 `/Applications/Mac 工具箱.app`，否则 TCC 静默失效反复弹框。
 - 会话切换/睡眠唤醒会重建 tap + bezel；显示器变化只重定位 bezel。
 - 获取日志：设置面板「打开诊断日志」或菜单项 → Finder 选中文件。
-- **不要**照抄旧 README/AppDelegate 的描述当成现状（独立图标状态刷新、模块内登录自启都已不存在）。
+- 独立图标状态刷新、模块内登录自启都已不存在，不要加回。
 
 ## 6. 修改指引与验证
 

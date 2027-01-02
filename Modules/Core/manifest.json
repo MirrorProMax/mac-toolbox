@@ -19,6 +19,7 @@
     "DisplayResolver.swift",
     "DisplayAudioGate.swift",
     "NativeLevel.swift",
+    "LevelOSD.swift",
     "VolumeOSD.swift",
     "BrightnessOSD.swift",
     "OSDCoordinator.swift",
