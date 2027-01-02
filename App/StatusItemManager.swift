@@ -46,14 +46,23 @@ final class StatusItemManager {
         let center = NotificationCenter.default
         // 同一模块的多个子项常共用同一个通知名（#07 四个圆环），按名字去重只注册一次，
         // 否则一次推送会触发 N 次全量 refreshAll。
-        var seen: Set<Notification.Name> = []
+        // 若该通知名下的所有 spec 都有 imageProvider（纯图像变化通知，如 #07 圆环动画帧），
+        // 只走轻量 tickDynamic 换图，不重建全部槽位、不重绘静态图标。
+        var declares: [(Notification.Name, Bool)] = []
         for module in ModuleRegistry.shared.modules(with: .statusItem) {
             for spec in module.statusItemSpecs {
-                guard let note = spec.changeNotification, seen.insert(note).inserted else { continue }
-                observers.append(center.addObserver(
-                    forName: note, object: nil, queue: .main
-                ) { [weak self] _ in self?.refreshAll() })
+                if let note = spec.changeNotification {
+                    declares.append((note, spec.imageProvider != nil))
+                }
             }
+        }
+        let dynamicOnly = Dictionary(declares, uniquingKeysWith: { $0 && $1 })
+        for (note, isDynamicOnly) in dynamicOnly {
+            observers.append(center.addObserver(
+                forName: note, object: nil, queue: .main
+            ) { [weak self] _ in
+                if isDynamicOnly { self?.tickDynamic() } else { self?.refreshAll() }
+            })
         }
         observers.append(center.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main

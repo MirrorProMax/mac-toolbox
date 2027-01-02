@@ -13,7 +13,6 @@ final class MediaLevelService {
     private var brightnessAvailable = false
     private var volumeAvailable = false
     private var started = false
-    private var statusTimer: Timer?
     private var brightnessSteps = 0
     private var volumeSteps = 0
 
@@ -49,8 +48,6 @@ final class MediaLevelService {
         NativeKeyRemap.shared.uninstall()
         KeyMonitor.shared.stop()
         HIDKeyMonitor.shared.stop()
-        statusTimer?.invalidate()
-        statusTimer = nil
         NotificationCenter.default.removeObserver(self)
         LevelKeyEngine.brightness.onStep = nil
         LevelKeyEngine.volume.onStep = nil
@@ -73,8 +70,6 @@ final class MediaLevelService {
             NativeKeyRemap.shared.uninstall()
             KeyMonitor.shared.stop()
             HIDKeyMonitor.shared.stop()
-            statusTimer?.invalidate()
-            statusTimer = nil
             writeStatusFile()
             return
         }
@@ -85,11 +80,6 @@ final class MediaLevelService {
         for display in DDCController.shared.externalDisplays() {
             if brightnessOn { NativeLevel.brightness.syncFromDisplay(display) }
             if volumeOn { NativeLevel.volume.syncFromDisplay(display) }
-        }
-        if statusTimer == nil {
-            statusTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-                self?.writeStatusFile()
-            }
         }
         writeStatusFile()
     }
@@ -165,14 +155,15 @@ final class MediaLevelService {
     func targetDisplay() -> DisplayDevice? { DisplayResolver.target() }
 
     func noteStep(_ channel: LevelChannel) {
-        // LevelKeyEngine 在私有队列上回调，而步数计数由主线程的 statusTimer 读取，
-        // 切回主线程更新避免非原子读写竞争。
+        // LevelKeyEngine 在私有队列上回调，切回主线程更新步数并即时写诊断文件，
+        // 避免非原子读写竞争（原先靠 2s 定时器轮询写文件，空闲 0.5 次/秒唤醒）。
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             switch channel {
             case .brightness: self.brightnessSteps += 1
             case .volume: self.volumeSteps += 1
             }
+            self.writeStatusFile()
         }
     }
 

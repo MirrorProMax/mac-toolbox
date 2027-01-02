@@ -114,6 +114,18 @@ final class SystemMetrics {
 
     // 温度单独在后台队列采集：全扫 40 节点约 42ms，不能占主线程。
     private let tempQueue = DispatchQueue(label: "toolbox.temp", qos: .utility)
+    /// 复用 IOHID client 与 services 数组：温度节点集合在一台机器上固定，
+    /// 每次重建 client + matching + copyServices 约 6ms（占全扫的 12%）。
+    /// 只在首次或读数为空（句柄失效）时重建；仅在 tempQueue 串行访问。
+    private var tempClient: UnsafeMutableRawPointer?
+    private var tempServices: UnsafeMutableRawPointer?
+
+    deinit { releaseTempHandles() }
+
+    private func releaseTempHandles() {
+        if let services = tempServices { cfRelease(services); tempServices = nil }
+        if let client = tempClient { cfRelease(client); tempClient = nil }
+    }
     private var tempMin = 0.0
     private var tempMax = 0.0
     /// 全部测温点温度（传感器顺序），#07-4 叠加环用；主线程只读这份缓存。
@@ -206,17 +218,23 @@ final class SystemMetrics {
     /// 全扫 IOHID 温度传感器，返回每个测温点的摄氏度（保持传感器顺序）。
     /// 约 42ms，只在后台队列调用；无效读数（≤0）剔除，避免叠加环出现 0 长度段。
     private func sampleTemperature() -> [Double] {
-        guard let client = iohidCreate(nil) else { return [] }
-        defer { cfRelease(client) }
-        let page: Int32 = 0xff00       // kHIDPage_AppleVendor
-        let usage: Int32 = 0x05        // kHIDUsage_AppleVendor_TemperatureSensor
-        let matching: CFDictionary = [
-            "PrimaryUsagePage" as CFString: NSNumber(value: page),
-            "PrimaryUsage" as CFString: NSNumber(value: usage),
-        ] as CFDictionary
-        iohidSetMatching(client, matching)
-        guard let services = iohidCopyServices(client) else { return [] }
-        defer { cfRelease(services) }
+        if tempClient == nil {
+            guard let client = iohidCreate(nil) else { return [] }
+            let page: Int32 = 0xff00       // kHIDPage_AppleVendor
+            let usage: Int32 = 0x05        // kHIDUsage_AppleVendor_TemperatureSensor
+            let matching: CFDictionary = [
+                "PrimaryUsagePage" as CFString: NSNumber(value: page),
+                "PrimaryUsage" as CFString: NSNumber(value: usage),
+            ] as CFDictionary
+            iohidSetMatching(client, matching)
+            guard let services = iohidCopyServices(client) else {
+                cfRelease(client)
+                return []
+            }
+            tempClient = client
+            tempServices = services
+        }
+        guard let services = tempServices else { return [] }
 
         var values: [Double] = []
         for index in 0..<cfArrayCount(services) {
@@ -227,6 +245,8 @@ final class SystemMetrics {
             cfRelease(event)
             if value > 0 { values.append(value) }
         }
+        // 一个读数都没有 ⇒ 句柄可能已失效，下次重建（不影响本轮沿用上一轮缓存）。
+        if values.isEmpty { releaseTempHandles() }
         return values
     }
 

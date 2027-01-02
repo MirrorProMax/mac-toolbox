@@ -32,7 +32,9 @@ struct StatusItemSpec {
     let enabledKey: String?
     /// 键未写入时的默认开关值。
     let enabledDefault: Bool
-    /// 开关变化通知，宿主监听后即时刷新图标。
+    /// 开关 / 图像变化通知，宿主监听后即时刷新图标。
+    /// 若该通知名下所有 spec 都提供 imageProvider，宿主只调用轻量 `tickDynamic` 换图
+    /// （不重建槽位、不重绘静态图标）；否则走全量 `refreshAll`。
     let changeNotification: Notification.Name?
     /// 动态图标提供者：非 nil 时宿主按 refreshInterval 定时调用它更新图标图像
     /// （#07 的四个圆环用它）。参数是菜单栏按钮的 effectiveAppearance——

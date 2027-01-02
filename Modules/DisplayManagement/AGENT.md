@@ -36,7 +36,7 @@
 
 ## 4. 可观测输出与验证
 
-- `/tmp/mactoolbox_media_status.txt`（每 2s）、`/tmp/media_assistant_hid_events.log`、`/tmp/mactoolbox_diag.log`（grep `MQTT` / `息屏`）。
+- `/tmp/mactoolbox_media_status.txt`（事件触发）、`/tmp/media_assistant_hid_events.log`、`/tmp/mactoolbox_diag.log`（grep `MQTT` / `息屏`）。
 - 验证：`./build.sh --modules all` 0 error / 0 warning；外接屏上按键亮度渐变与音量跳档、关开关后按键放行系统、HA broker 连上后出现 2 个 light 实体（亮度、音量）且 0 息屏 / 非零唤醒调光；**键盘改亮度后家庭 App 滑条在约 0.2~0.5 秒内跟上，按住连发时滑条不抖动**。单独打包 `01` / `02` 也要能编译。
 - 脱敏红线见仓库根 `AGENT.md` 第 2 节。
 
