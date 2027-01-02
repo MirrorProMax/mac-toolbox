@@ -89,15 +89,6 @@ final class MQTTClient {
         }
     }
 
-    func subscribe(topic: String) {
-        queue.async { [weak self] in
-            guard let self else { return }
-            if !self.subscriptions.contains(topic) { self.subscriptions.append(topic) }
-            guard self.state == .connected else { return }
-            self.sendSubscribeLocked(topic)
-        }
-    }
-
     // MARK: - 内部：连接
 
     private func connectLocked() {

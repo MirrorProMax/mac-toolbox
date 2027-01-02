@@ -39,7 +39,7 @@
 
 ## 4. 绘制（`RingIcon.swift`）
 
-- 18×18pt，`@2x` 位图手绘（`NSBitmapImageRep`），环半径 7.5pt、线宽 2pt、起始角 90° 顺时针。
+- 18×18pt，`@2x` 位图手绘（`NSBitmapImageRep`），环半径 7.5pt、线宽 2pt、起始角 90° 顺时针；三种画法共享私有 `render(label:foreground:arcs:)` 画布与 `strokeArc` 工具，只各自决定弧长与颜色。
 - 轨道 = 前景色 22% 透明；主弧 = 压力色 / 温度色；尾段 = 前景色（内存用）；中间标签 = 窄体 6pt semibold compressed（"RAM" 宽 10.1pt；温度用 "TMP"）。
 - **#07-4 温度双环（2026-12-12 用户定，E 方案增强）**：`RingIcon.makeTemperatureWithPeak(label:"TMP", pressure: s.tempPressure, peak: s.tempMax/100, color: 按平均温阈值, foreground)`。**双层同心圆弧叠加**：底层 = 最高温环，`fraction = tempMax / 100`，用 `foreground`（不透明），先画、位于 z 轴下一层；上层 = 平均温压力率环，`fraction = tempPressure = temps 之和/(count×100) = 平均温度/100`，按绝对温度阈值着色，后画盖住底层前半段。平均温 ≤ 最高温，所以底层尾部露出一段，即「单点峰值超出整体平均」的部分——用户要的是「看整体压力的同时顺便看到最高温」。**颜色是中性色不是彩色**：峰值环用 `foreground`（深色菜单栏→白、浅色→黑），刻意与上层彩色（绿/橙/红）区分；必须跟随 `effectiveAppearance`，不要用纯 `.white`——浅色菜单栏上会隐形（同前景色铁律）。
   - **变化检测**：`changed` 的 `.temp` 阈值同时看平均压力率与最高温——`abs(tempPressure) > 0.004` 或 `abs(tempMax) > 0.4`（都是 0.4℃ 精度），任一超限才重绘。

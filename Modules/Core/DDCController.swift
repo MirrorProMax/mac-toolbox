@@ -364,15 +364,4 @@ final class DDCController {
         Diag.log("DDC：\(what) display=\(id) IOReturn=0x\(String(result, radix: 16))")
     }
 
-    func setVCP(_ code: UInt8, value: Int, on displayID: CGDirectDisplayID) -> Result<DDCValue, DDCError> {
-        switch readVCP(code, on: displayID) {
-        case .failure(let e): return .failure(e)
-        case .success(let v):
-            let clamped = Swift.max(0, Swift.min(value, v.max))
-            switch writeVCPOnly(code, value: clamped, on: displayID) {
-            case .failure(let e): return .failure(e)
-            case .success: return readVCP(code, on: displayID)
-            }
-        }
-    }
 }

@@ -529,10 +529,6 @@ enum Preferences {
         return (1...1000).contains(v) ? v : chaseStepIntervalMsDefault
     }
 
-    static func setChaseStepIntervalMs(_ v: Int) {
-        UserDefaults.standard.set(v, forKey: chaseStepIntervalMsKey)
-    }
-
     // MARK: - #02-1 亮度按键步幅
 
     /// 亮度键每次按下调整的 DDC 满量程百分比（1~50），**默认 5%**（2026-12-08 用户要求）。
@@ -549,10 +545,6 @@ enum Preferences {
         }
         let v = UserDefaults.standard.integer(forKey: brightnessStepPercentKey)
         return min(50, max(1, v))
-    }
-
-    static func setBrightnessStepPercent(_ v: Int) {
-        UserDefaults.standard.set(min(50, max(1, v)), forKey: brightnessStepPercentKey)
     }
 
     /// #01-1 离散居中每帧步长的默认值（单位 pt）。
